@@ -314,7 +314,7 @@ struct PassengerAuthView: View {
                 .font(YabaTypography.bodyLargeMedium)
                 .yabaTabularNumerals()
                 .foregroundColor(palette.onSurface)
-                .multilineTextAlignment((isPhoneFieldFocused || !phoneInput.isEmpty) ? .leading : (isArabic ? .trailing : .leading))
+                .multilineTextAlignment(.leading)
                 .environment(\.layoutDirection, (isPhoneFieldFocused || !phoneInput.isEmpty) ? .leftToRight : (isArabic ? .rightToLeft : .leftToRight))
             }
             .padding(.horizontal, 14)
