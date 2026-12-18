@@ -25,14 +25,17 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       - name: Configure Mapbox Downloads Token
-        if: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN != '' }}
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
         run: |
-          cat <<EOF > ~/.netrc
+          if [ -n "$MAPBOX_DOWNLOADS_TOKEN" ]; then
+            cat <<EOF > ~/.netrc
           machine api.mapbox.com
           login mapbox
-          password ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          password $MAPBOX_DOWNLOADS_TOKEN
           EOF
-          chmod 600 ~/.netrc
+            chmod 600 ~/.netrc
+          fi
 
       - name: Build YabaCore (iOS Simulator)
         working-directory: Packages/YabaCore
@@ -110,14 +113,17 @@ jobs:
           done
 
       - name: Configure Mapbox Downloads Token
-        if: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN != '' }}
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
         run: |
-          cat <<EOF > ~/.netrc
+          if [ -n "$MAPBOX_DOWNLOADS_TOKEN" ]; then
+            cat <<EOF > ~/.netrc
           machine api.mapbox.com
           login mapbox
-          password ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          password $MAPBOX_DOWNLOADS_TOKEN
           EOF
-          chmod 600 ~/.netrc
+            chmod 600 ~/.netrc
+          fi
 
       - name: Restore GoogleService-Info.plist & Inject MAPBOX_ACCESS_TOKEN
         env:
