@@ -59,9 +59,9 @@ public enum ArabicTextNormalizer {
             case 0x0624: mapped = "و"                         // ؤ -> و
             case 0x06A9: mapped = "ك"                         // ک -> ك
             case 0x0660...0x0669:
-                mapped = Character(UnicodeScalar(scalar.value - 0x0660 + 0x0030)!)
+                mapped = UnicodeScalar(scalar.value - 0x0660 + 0x0030).map(Character.init)
             case 0x06F0...0x06F9:
-                mapped = Character(UnicodeScalar(scalar.value - 0x06F0 + 0x0030)!)
+                mapped = UnicodeScalar(scalar.value - 0x06F0 + 0x0030).map(Character.init)
             default:
                 if CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar) {
                     let lower = String(scalar).lowercased()

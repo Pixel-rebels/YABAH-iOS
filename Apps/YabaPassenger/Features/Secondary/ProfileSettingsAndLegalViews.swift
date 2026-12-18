@@ -33,21 +33,29 @@ struct ProfileSettingsAndLegalView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Account Hero Card
+                    let safeName = (session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                        ? (session?.fullName ?? "")
+                        : "مستخدم يابه"
+                    let safePhone = (session?.phoneE164.isEmpty == false)
+                        ? (session?.phoneE164 ?? "")
+                        : "بدون رقم هاتف"
+                    let avatarInitial = String((session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).first).map(String.init) ?? "م")
+
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
                             Circle()
                                 .fill(palette.accentBg)
                                 .frame(width: 54, height: 54)
                                 .overlay(
-                                    Text(String((session?.fullName.isEmpty == false ? session!.fullName : "م").prefix(1)))
+                                    Text(avatarInitial)
                                         .font(YabaTypography.titleLargeExtraBold)
                                         .foregroundColor(YabaColors.turquoiseDeep)
                                 )
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text((session?.fullName.isEmpty == false) ? session!.fullName : "مستخدم يابه")
+                                Text(safeName)
                                     .font(YabaTypography.titleMediumExtraBold)
-                                Text((session?.phoneE164.isEmpty == false) ? session!.phoneE164 : "بدون رقم هاتف")
+                                Text(safePhone)
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                                     .yabaTabularNumerals()

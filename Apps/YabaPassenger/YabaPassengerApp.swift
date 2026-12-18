@@ -55,8 +55,8 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         #if canImport(FirebaseMessaging)
         Messaging.messaging().apnsToken = deviceToken
         Messaging.messaging().token { [weak self] fcmToken, _ in
-            let tokenToUse = (fcmToken?.isEmpty == false) ? fcmToken! : hexToken
-            Task { @MainActor in
+            let tokenToUse = (fcmToken?.isEmpty == false ? fcmToken : nil) ?? hexToken
+            Task { @MainActor [weak self] in
                 await self?.sessionStore?.registerPushToken(tokenToUse)
             }
         }
@@ -72,8 +72,8 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let userInfo = notification.request.content.userInfo
-        Task { @MainActor in
-            await sessionStore?.handleIncomingPush(userInfo: userInfo, opened: false, appState: "foreground")
+        Task { @MainActor [weak self] in
+            await self?.sessionStore?.handleIncomingPush(userInfo: userInfo, opened: false, appState: "foreground")
         }
         return [.banner, .sound, .badge]
     }
@@ -83,8 +83,8 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
-        Task { @MainActor in
-            await sessionStore?.handleIncomingPush(userInfo: userInfo, opened: true, appState: "background")
+        Task { @MainActor [weak self] in
+            await self?.sessionStore?.handleIncomingPush(userInfo: userInfo, opened: true, appState: "background")
         }
     }
 }
@@ -187,13 +187,10 @@ struct YabaPassengerApp: App {
                 }
             )
 
-        case .authenticated(let session):
+        case .authenticated:
             PassengerHomeView()
                 .environmentObject(sessionStore)
-                .sheet(isPresented: Binding(
-                    get: { session.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
-                    set: { _ in }
-                )) {
+                .sheet(isPresented: $sessionStore.showCompleteProfileSheet) {
                     YabaCompleteProfileNameSheet { name in
                         await sessionStore.saveRequiredFullName(name)
                     }
@@ -238,6 +235,8 @@ final class PassengerSessionStore: ObservableObject {
     @Published var isRestoringPendingAccount: Bool = false
     @Published var hasProtectedActiveTrip: Bool = false
     @Published var pendingDeepLink: PassengerPushDeepLink?
+    @Published var isMapboxTokenReady: Bool = false
+    @Published var showCompleteProfileSheet: Bool = false
 
     @Published var interactiveSoundsEnabled: Bool {
         didSet { UserDefaults.standard.set(interactiveSoundsEnabled, forKey: "yaba_interactive_sounds") }
@@ -291,6 +290,11 @@ final class PassengerSessionStore: ObservableObject {
         self.interactiveSoundsEnabled = defaults.object(forKey: "yaba_interactive_sounds") as? Bool ?? true
         self.tripNotificationSoundsEnabled = defaults.object(forKey: "yaba_trip_notif_sounds") as? Bool ?? true
         self.vibrationEnabled = defaults.object(forKey: "yaba_vibration") as? Bool ?? true
+        #if canImport(MapboxMaps)
+        self.isMapboxTokenReady = !MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        #else
+        self.isMapboxTokenReady = true
+        #endif
     }
 
     func setLanguage(_ newLanguage: YabaAppLanguage) {
@@ -301,8 +305,8 @@ final class PassengerSessionStore: ObservableObject {
     func bootstrap() async {
         Task { await placesSearchService.preload() }
         startMaintenanceMonitor()
-        await restoreSession()
         await refreshRemoteMapTokenIfMissing()
+        await restoreSession()
     }
 
     func restoreSession() async {
@@ -341,8 +345,24 @@ final class PassengerSessionStore: ObservableObject {
             gateState = .pendingDeletion(session: session, remainingDays: 30, scheduledFor: nil)
             return
         }
+        await refreshRemoteMapTokenIfMissing()
         gateState = .authenticated(session)
-        requestPushPermissionAndRegister()
+
+        if session.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard let self, case .authenticated(let active) = self.gateState,
+                      active.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self.showCompleteProfileSheet = true
+            }
+        } else {
+            showCompleteProfileSheet = false
+        }
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            self?.requestPushPermissionAndRegister()
+        }
     }
 
     func restorePendingDeletionAccount() async {
@@ -361,6 +381,7 @@ final class PassengerSessionStore: ObservableObject {
             try await apiClient.updateProfileName(fullName: name)
             if let refreshed = await apiClient.currentSession() {
                 currentSession = refreshed
+                showCompleteProfileSheet = false
                 gateState = .authenticated(refreshed)
             }
             return nil
@@ -374,11 +395,14 @@ final class PassengerSessionStore: ObservableObject {
     /// Falls back to backend `taxi-map-config` public token when `MBXAccessToken` is not injected at build time.
     func refreshRemoteMapTokenIfMissing() async {
         #if canImport(MapboxMaps)
-        guard MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        if !MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            isMapboxTokenReady = true
             return
         }
-        if let cfg = try? await apiClient.fetchMapConfig(), !cfg.publicToken.isEmpty {
-            MapboxOptions.accessToken = cfg.publicToken
+        if let cfg = try? await apiClient.fetchMapConfig(),
+           !cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            MapboxOptions.accessToken = cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            isMapboxTokenReady = true
         }
         #endif
     }
@@ -410,7 +434,7 @@ final class PassengerSessionStore: ObservableObject {
     private func requestPushPermissionAndRegister() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 UIApplication.shared.registerForRemoteNotifications()
             }
         }

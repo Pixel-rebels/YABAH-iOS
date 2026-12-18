@@ -32,12 +32,14 @@ struct YabaNavigationDrawerView: View {
 
     var body: some View {
         let isArabic = language.isRTL
-        let displayName = (session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-            ? session!.fullName
-            : (isArabic ? "مستخدم يابه" : "YABA Passenger")
-        let displayPhone = (session?.phoneE164.isEmpty == false)
-            ? session!.phoneE164
-            : (isArabic ? "حساب يابه الرسمي" : "Official YABA Account")
+        let rawName = session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let displayName = rawName.isEmpty
+            ? (isArabic ? "مستخدم يابه" : "YABA Passenger")
+            : rawName
+        let rawPhone = session?.phoneE164 ?? ""
+        let displayPhone = rawPhone.isEmpty
+            ? (isArabic ? "حساب يابه الرسمي" : "Official YABA Account")
+            : rawPhone
         let initials = Self.makeInitials(displayName, isArabic: isArabic)
 
         VStack(spacing: 0) {

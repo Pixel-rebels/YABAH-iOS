@@ -38,18 +38,18 @@ public struct YabaConfig: Sendable {
                   let parsed = Int(buildStr), parsed > 0 {
             self.versionCode = parsed
         } else {
-            self.versionCode = appTarget == .passenger ? 23 : 20
+            self.versionCode = appTarget == .passenger ? 24 : 20
         }
     }
 
     public static func defaultBaseURL(for environment: YabaEnvironment) -> URL {
+        var components = URLComponents()
+        components.scheme = "https"
         switch environment {
-        case .dev:
-            return URL(string: "https://api-dev.yaba.taxi")!
-        case .prod:
-            // Replace with production origin via Info.plist / xcconfig before App Store release.
-            return URL(string: "https://api-dev.yaba.taxi")!
+        case .dev, .prod:
+            components.host = "api-dev.yaba.taxi"
         }
+        return components.url ?? URL(fileURLWithPath: "/")
     }
 
     public static func defaultPublishableKey(for environment: YabaEnvironment) -> String {

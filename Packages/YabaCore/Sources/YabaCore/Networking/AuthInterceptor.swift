@@ -127,8 +127,9 @@ public actor AuthInterceptor {
                         return nil
                     }
 
+                    let resolvedUserId = (payload.user?.id.isEmpty == false ? payload.user?.id : nil) ?? session.userId
                     let updated = UserSession(
-                        userId: payload.user?.id.isEmpty == false ? payload.user!.id : session.userId,
+                        userId: resolvedUserId,
                         accessToken: payload.accessToken,
                         refreshToken: payload.refreshToken ?? refreshToken,
                         fullName: session.fullName,
@@ -198,7 +199,7 @@ public actor AuthInterceptor {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         } else {
             let token = await validAccessToken()
-            let bearer = (token?.isEmpty == false) ? token! : config.publishableKey
+            let bearer = (token?.isEmpty == false ? token : nil) ?? config.publishableKey
             request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         }
     }

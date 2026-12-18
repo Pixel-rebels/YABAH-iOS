@@ -209,6 +209,7 @@ struct PassengerHomeView: View {
                     handleCameraIdle(at: center)
                 }
             )
+            .id(sessionStore.isMapboxTokenReady)
             .ignoresSafeArea()
 
             // 2. Centered Crosshair OR Step 5 Radar Pulse Overlay (`YabaSearchingRadarPulse`)
@@ -623,9 +624,12 @@ struct PassengerHomeView: View {
     private func routeTrafficStatusBar(route: VerifiedRoutePayload, isArabic: Bool) -> some View {
         let minutes = max(1, Int(ceil(route.durationSeconds / 60.0)))
         let kmText = String(format: "%.1f", route.distanceMeters / 1000.0)
-        let ratio = (route.staticDurationSeconds ?? 0) > 0
-            ? route.durationSeconds / max(1, route.staticDurationSeconds!)
-            : 1.0
+        let ratio: Double
+        if let staticDuration = route.staticDurationSeconds, staticDuration > 0 {
+            ratio = route.durationSeconds / max(1, staticDuration)
+        } else {
+            ratio = 1.0
+        }
         let trafficColor: Color = ratio >= 1.45
             ? YabaColors.dangerRed
             : (ratio >= 1.18 ? YabaColors.warningAmber : YabaColors.successGreen)
@@ -1002,9 +1006,8 @@ struct PassengerHomeView: View {
                     )
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(dropoffPoint == nil
-                         ? (isArabic ? "إلى أين تذهب؟" : "Where to?")
-                         : (isArabic ? dropoffPoint!.addressAr : dropoffPoint!.addressEn))
+                    Text(dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
+                         ?? (isArabic ? "إلى أين تذهب؟" : "Where to?"))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)

@@ -303,7 +303,7 @@ struct PassengerAuthView: View {
 
                     // OTP digit boxes (always LTR for digits)
                     HStack(spacing: otpLength > 4 ? 8 : YabaMetrics.Spacing.md) {
-                        ForEach(0..<otpLength, id: \.self) { index in
+                        ForEach(0..<min(otpLength, otpDigits.count), id: \.self) { index in
                             let value = otpDigits[index]
                             let isFilled = !value.isEmpty
                             let boxSize: CGFloat = otpLength > 4 ? 46 : YabaMetrics.Size.otpBox
@@ -316,7 +316,7 @@ struct PassengerAuthView: View {
                                 }
 
                                 TextField("", text: Binding(
-                                    get: { otpDigits[index] },
+                                    get: { index < otpDigits.count ? otpDigits[index] : "" },
                                     set: { raw in
                                         handleOtpChange(raw, at: index)
                                     }
@@ -423,17 +423,19 @@ struct PassengerAuthView: View {
     // MARK: - Actions
 
     private func handleOtpChange(_ raw: String, at index: Int) {
+        guard index >= 0, index < otpDigits.count else { return }
         let clean = raw.filter(\.isNumber)
         if clean.count >= 4 {
-            if clean.count >= 6 { otpLength = 6 }
-            let chars = Array(clean.prefix(otpLength))
-            for i in 0..<chars.count {
+            let nextLength = min(otpDigits.count, clean.count >= 6 ? 6 : otpLength)
+            otpLength = nextLength
+            let chars = Array(clean.prefix(nextLength))
+            for i in 0..<min(chars.count, otpDigits.count) {
                 otpDigits[i] = String(chars[i])
             }
-            focusedOtpIndex = max(0, chars.count - 1)
+            focusedOtpIndex = max(0, min(otpDigits.count - 1, chars.count - 1))
         } else if let last = clean.last {
             otpDigits[index] = String(last)
-            if index + 1 < otpLength {
+            if index + 1 < min(otpLength, otpDigits.count) {
                 focusedOtpIndex = index + 1
             }
         } else {
@@ -496,6 +498,8 @@ struct PassengerAuthView: View {
                     rawPhone: phoneInput,
                     fullName: effectiveName
                 )
+                showPhoneConfirmAlert = false
+                showTermsSheet = false
                 await sessionStore.finalizeAuthenticatedSession(session)
                 return
             }
@@ -534,6 +538,8 @@ struct PassengerAuthView: View {
                     session = updated
                 }
             }
+            showPhoneConfirmAlert = false
+            showTermsSheet = false
             await sessionStore.finalizeAuthenticatedSession(session)
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(isArabic: isArabic)

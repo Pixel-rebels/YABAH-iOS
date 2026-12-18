@@ -77,6 +77,14 @@ public enum YabaTypography {
                 fontCache.availableFontNames.insert(name)
             }
         }
+
+        for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
+            if let url = Bundle.module.url(forResource: extraFont, withExtension: "ttf", subdirectory: "Fonts")
+                ?? Bundle.module.url(forResource: extraFont, withExtension: "ttf") {
+                var errorRef: Unmanaged<CFError>?
+                _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+            }
+        }
     }
 
     public static func font(size: CGFloat, weight: IBMPlexWeight = .regular) -> Font {

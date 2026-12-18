@@ -115,15 +115,42 @@ public struct VerifyOtpRequest: Codable, Sendable {
 public struct DevAuthRequest: Codable, Sendable {
     public let phone: String
     public let fullName: String
+    public let installationId: String?
+    public let deviceId: String?
+    public let appType: String?
+    public let deviceModel: String?
+    public let osVersion: String?
+    public let appVersion: String?
 
     enum CodingKeys: String, CodingKey {
         case phone
         case fullName = "full_name"
+        case installationId = "installation_id"
+        case deviceId = "device_id"
+        case appType = "app_type"
+        case deviceModel = "device_model"
+        case osVersion = "os_version"
+        case appVersion = "app_version"
     }
 
-    public init(phone: String, fullName: String) {
+    public init(
+        phone: String,
+        fullName: String,
+        installationId: String? = nil,
+        deviceId: String? = nil,
+        appType: String? = nil,
+        deviceModel: String? = nil,
+        osVersion: String? = nil,
+        appVersion: String? = nil
+    ) {
         self.phone = phone
         self.fullName = fullName
+        self.installationId = installationId
+        self.deviceId = deviceId
+        self.appType = appType
+        self.deviceModel = deviceModel
+        self.osVersion = osVersion
+        self.appVersion = appVersion
     }
 }
 
@@ -197,20 +224,49 @@ public struct AuthSessionResponse: Codable, Sendable {
         }
     }
 
+    public struct SessionEnvelope: Codable, Sendable {
+        public let accessToken: String?
+        public let refreshToken: String?
+        public let expiresIn: TimeInterval?
+        public let expiresAt: TimeInterval?
+
+        enum CodingKeys: String, CodingKey {
+            case accessToken = "access_token"
+            case refreshToken = "refresh_token"
+            case expiresIn = "expires_in"
+            case expiresAt = "expires_at"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.accessToken = c.decodeNonBlankStringIfPresent(forKey: .accessToken)
+            self.refreshToken = c.decodeNonBlankStringIfPresent(forKey: .refreshToken)
+            self.expiresIn = c.decodeFlexibleDoubleIfPresent(forKey: .expiresIn)
+            self.expiresAt = c.decodeFlexibleDoubleIfPresent(forKey: .expiresAt)
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
         case refreshToken = "refresh_token"
         case expiresIn = "expires_in"
         case expiresAt = "expires_at"
         case user
+        case session
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.accessToken = c.decodeNonBlankStringIfPresent(forKey: .accessToken) ?? ""
+        let nested = try? c.decodeIfPresent(SessionEnvelope.self, forKey: .session)
+        self.accessToken = c.decodeNonBlankStringIfPresent(forKey: .accessToken)
+            ?? nested?.accessToken
+            ?? ""
         self.refreshToken = c.decodeNonBlankStringIfPresent(forKey: .refreshToken)
+            ?? nested?.refreshToken
         self.expiresIn = c.decodeFlexibleDoubleIfPresent(forKey: .expiresIn)
+            ?? nested?.expiresIn
         self.expiresAt = c.decodeFlexibleDoubleIfPresent(forKey: .expiresAt)
+            ?? nested?.expiresAt
         self.user = try? c.decodeIfPresent(AuthUserRecord.self, forKey: .user)
     }
 

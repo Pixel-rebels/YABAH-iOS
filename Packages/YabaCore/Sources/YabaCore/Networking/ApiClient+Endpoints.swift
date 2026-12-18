@@ -36,19 +36,32 @@ public extension ApiClient {
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {
             throw ApiError.invalidPhoneNumber
         }
+        let meta = await AuthInterceptor.trustedDeviceMetadata(config: config)
         let payload = DevAuthRequest(
             phone: normalized,
-            fullName: fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+            fullName: fullName.trimmingCharacters(in: .whitespacesAndNewlines),
+            installationId: meta.installationId,
+            deviceId: meta.deviceId,
+            appType: config.appTarget.rawValue,
+            deviceModel: meta.deviceModel,
+            osVersion: meta.osVersion,
+            appVersion: meta.appVersion
         )
         let authResponse: AuthSessionResponse = try await send(
             path: YabaEndpoints.Auth.devAuth,
             method: "POST",
             body: payload,
-            requireUserToken: false
+            requireUserToken: false,
+            includeTrustedDeviceHeaders: true
         )
+        let accessToken = authResponse.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userId = (authResponse.user?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accessToken.isEmpty, !userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
         let session = UserSession(
-            userId: authResponse.user?.id ?? "",
-            accessToken: authResponse.accessToken,
+            userId: userId,
+            accessToken: accessToken,
             refreshToken: authResponse.refreshToken,
             fullName: authResponse.user?.userMetadata?.fullName ?? payload.fullName,
             phoneE164: normalized,
@@ -58,7 +71,7 @@ public extension ApiClient {
             expiresAtEpochSeconds: authResponse.resolvedExpiresAtEpochSeconds
         )
         try await authInterceptor.saveSession(session)
-        return session
+        return await enrichSession(session)
     }
 
     func startPhoneLink(rawPhone: String) async throws -> String {
@@ -1453,7 +1466,17 @@ public extension ApiClient {
                 messageKu: env.messageKu ?? "بەدواداچوونی خێزانی کۆتایی هات."
             ))
         }
-        return .active(env.snapshot!)
+        if let snapshot = env.snapshot {
+            return .active(snapshot)
+        }
+        return .ended(FamilyTrackingEndedInfo(
+            sessionId: env.sessionId ?? sessionId,
+            reason: env.reason,
+            stageCode: env.stageCode,
+            messageAr: env.messageAr ?? "انتهت جلسة المتابعة العائلية لهذه الرحلة.",
+            messageEn: env.messageEn ?? "Family tracking session has ended.",
+            messageKu: env.messageKu ?? "بەدواداچوونی خێزانی کۆتایی هات."
+        ))
     }
 
     func fetchScheduledRides() async throws -> [ScheduledRideItem] {

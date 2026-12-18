@@ -142,11 +142,23 @@ public struct MapboxMapView: UIViewRepresentable {
     }
 
     #if canImport(MapboxMaps)
-    public func makeUIView(context: Context) -> MapView {
+    private static func isMapboxTokenConfigured() -> Bool {
+        let token = MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !token.isEmpty && !token.contains("$(")
+    }
+
+    public func makeUIView(context: Context) -> UIView {
+        // Guard against Mapbox v11 fatal assertion when accessToken is empty/slow to fetch.
+        guard Self.isMapboxTokenConfigured() else {
+            let fallback = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            fallback.backgroundColor = UIColor(hex: 0xFAF8F4)
+            return fallback
+        }
+
         let pitch: CGFloat = show3dBuildings && cameraZoom >= 14.0 ? 35.0 : 0.0
         let initialCamera = CameraOptions(center: cameraTarget, zoom: cameraZoom, pitch: pitch)
         let initOptions = MapInitOptions(cameraOptions: initialCamera)
-        let mapView = MapView(frame: .zero, mapInitOptions: initOptions)
+        let mapView = MapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), mapInitOptions: initOptions)
 
         let isDark = effectiveDark
         mapView.mapboxMap.loadStyle(isDark ? .dark : .streets)
@@ -171,8 +183,9 @@ public struct MapboxMapView: UIViewRepresentable {
         return mapView
     }
 
-    public func updateUIView(_ mapView: MapView, context: Context) {
+    public func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self
+        guard let mapView = uiView as? MapView else { return }
         let isDark = effectiveDark
         context.coordinator.syncStyleIfNeeded(isDark: isDark, mapView: mapView)
         context.coordinator.syncCameraIfNeeded(mapView: mapView)
@@ -181,7 +194,7 @@ public struct MapboxMapView: UIViewRepresentable {
     }
     #else
     public func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView(frame: .zero)
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         map.showsUserLocation = true
         map.delegate = context.coordinator
         let region = MKCoordinateRegion(
@@ -215,6 +228,11 @@ public struct MapboxMapView: UIViewRepresentable {
         private var pinManager: PointAnnotationManager?
         private var captainManager: PointAnnotationManager?
         private var cancelables: [Cancelable] = []
+
+        deinit {
+            cancelables.forEach { $0.cancel() }
+            cancelables.removeAll()
+        }
 
         func configure(
             mapView: MapView,
@@ -494,16 +512,16 @@ public struct MapboxMapView: UIViewRepresentable {
 extension MapboxMapView.Coordinator: GestureManagerDelegate {
     public func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
         if gestureType == .pan {
-            DispatchQueue.main.async {
-                self.parent.onDragStateChanged(true)
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onDragStateChanged(true)
             }
         }
     }
 
     public func gestureManager(_ gestureManager: GestureManager, didEnd gestureType: GestureType, willAnimate: Bool) {
         if gestureType == .pan && !willAnimate {
-            DispatchQueue.main.async {
-                self.parent.onDragStateChanged(false)
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onDragStateChanged(false)
             }
         }
     }

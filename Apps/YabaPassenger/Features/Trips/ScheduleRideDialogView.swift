@@ -24,7 +24,7 @@ struct CreateScheduledRideDialog: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    private let baghdadTimeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600)!
+    private let baghdadTimeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600) ?? .current
 
     init(
         initialPickup: LatLngPoint,
@@ -39,7 +39,7 @@ struct CreateScheduledRideDialog: View {
         self._pickupPoint = State(initialValue: initialPickup)
         self._dropoffPoint = State(initialValue: initialDropoff)
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600)!
+        cal.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600) ?? .current
         let oneHourLater = Date().addingTimeInterval(3600)
         let comps = cal.dateComponents([.hour, .minute], from: oneHourLater)
         self._selectedHour = State(initialValue: comps.hour ?? 9)

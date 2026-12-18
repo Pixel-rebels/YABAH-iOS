@@ -58,24 +58,38 @@ public final class ApiClient: Sendable {
             throw ApiError.invalidPhoneNumber
         }
 
+        let meta = await AuthInterceptor.trustedDeviceMetadata(config: config)
         let payload = VerifyOtpPayload(
             phone: normalized,
             token: code.trimmingCharacters(in: .whitespacesAndNewlines),
-            type: "sms"
+            type: "sms",
+            installationId: meta.installationId,
+            deviceId: meta.deviceId,
+            appType: config.appTarget.rawValue,
+            deviceModel: meta.deviceModel,
+            osVersion: meta.osVersion,
+            appVersion: meta.appVersion
         )
         let authResponse: VerifyOtpResponse = try await send(
             path: YabaEndpoints.Auth.verify,
             method: "POST",
             body: payload,
-            requireUserToken: false
+            requireUserToken: false,
+            includeTrustedDeviceHeaders: true
         )
+
+        let accessToken = authResponse.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userId = (authResponse.user?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accessToken.isEmpty, !userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
 
         let expiresAt = authResponse.expiresAt
             ?? (Date().timeIntervalSince1970 + (authResponse.expiresIn ?? 3600))
 
         let initialSession = UserSession(
-            userId: authResponse.user?.id ?? "",
-            accessToken: authResponse.accessToken,
+            userId: userId,
+            accessToken: accessToken,
             refreshToken: authResponse.refreshToken,
             fullName: authResponse.user?.userMetadata?.fullName ?? "",
             phoneE164: normalized,
@@ -115,7 +129,7 @@ public final class ApiClient: Sendable {
             )
 
             let userId = userRow.id.isEmpty ? working.userId : userRow.id
-            let resolvedPhone = userRow.phone?.isEmpty == false ? userRow.phone! : working.phoneE164
+            let resolvedPhone = (userRow.phone?.isEmpty == false ? userRow.phone : nil) ?? working.phoneE164
             let metaName = userRow.userMetadata?.fullName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let baseSession = UserSession(
                 userId: userId,
@@ -134,9 +148,8 @@ public final class ApiClient: Sendable {
             if let statusInfo = try? await fetchMyAccountStatus() {
                 let status = (statusInfo.accountStatus ?? "").lowercased()
                 if status == "banned" || status == "suspended" || statusInfo.isBanned {
-                    let reason = statusInfo.banReasonAr?.isEmpty == false
-                        ? statusInfo.banReasonAr!
-                        : "مخالفة سياسات وشروط استخدام تطبيق يابه."
+                    let reason = (statusInfo.banReasonAr?.isEmpty == false ? statusInfo.banReasonAr : nil)
+                        ?? "مخالفة سياسات وشروط استخدام تطبيق يابه."
                     try? await authInterceptor.clearSession()
                     return .accountBanned(phone: enriched.phoneE164, reasonAr: reason)
                 }
@@ -537,6 +550,22 @@ private struct VerifyOtpPayload: Encodable {
     let phone: String
     let token: String
     let type: String
+    let installationId: String
+    let deviceId: String
+    let appType: String
+    let deviceModel: String
+    let osVersion: String
+    let appVersion: String
+
+    enum CodingKeys: String, CodingKey {
+        case phone, token, type
+        case installationId = "installation_id"
+        case deviceId = "device_id"
+        case appType = "app_type"
+        case deviceModel = "device_model"
+        case osVersion = "os_version"
+        case appVersion = "app_version"
+    }
 }
 
 private struct VerifyOtpResponse: Decodable {
@@ -546,12 +575,50 @@ private struct VerifyOtpResponse: Decodable {
     let expiresAt: TimeInterval?
     let user: VerifyUser?
 
+    struct SessionBox: Decodable {
+        let accessToken: String?
+        let refreshToken: String?
+        let expiresIn: TimeInterval?
+        let expiresAt: TimeInterval?
+
+        enum CodingKeys: String, CodingKey {
+            case accessToken = "access_token"
+            case refreshToken = "refresh_token"
+            case expiresIn = "expires_in"
+            case expiresAt = "expires_at"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.accessToken = c.decodeNonBlankStringIfPresent(forKey: .accessToken)
+            self.refreshToken = c.decodeNonBlankStringIfPresent(forKey: .refreshToken)
+            self.expiresIn = c.decodeFlexibleDoubleIfPresent(forKey: .expiresIn)
+            self.expiresAt = c.decodeFlexibleDoubleIfPresent(forKey: .expiresAt)
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
         case refreshToken = "refresh_token"
         case expiresIn = "expires_in"
         case expiresAt = "expires_at"
         case user
+        case session
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let nested = try? c.decodeIfPresent(SessionBox.self, forKey: .session)
+        self.accessToken = c.decodeNonBlankStringIfPresent(forKey: .accessToken)
+            ?? nested?.accessToken
+            ?? ""
+        self.refreshToken = c.decodeNonBlankStringIfPresent(forKey: .refreshToken)
+            ?? nested?.refreshToken
+        self.expiresIn = c.decodeFlexibleDoubleIfPresent(forKey: .expiresIn)
+            ?? nested?.expiresIn
+        self.expiresAt = c.decodeFlexibleDoubleIfPresent(forKey: .expiresAt)
+            ?? nested?.expiresAt
+        self.user = try? c.decodeIfPresent(VerifyUser.self, forKey: .user)
     }
 
     struct VerifyUser: Decodable {
@@ -562,6 +629,12 @@ private struct VerifyOtpResponse: Decodable {
             case id
             case userMetadata = "user_metadata"
         }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? ""
+            self.userMetadata = try? c.decodeIfPresent(UserMeta.self, forKey: .userMetadata)
+        }
     }
 
     struct UserMeta: Decodable {
@@ -569,6 +642,11 @@ private struct VerifyOtpResponse: Decodable {
 
         enum CodingKeys: String, CodingKey {
             case fullName = "full_name"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.fullName = c.decodeNonBlankStringIfPresent(forKey: .fullName)
         }
     }
 }

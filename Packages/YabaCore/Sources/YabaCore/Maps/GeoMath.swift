@@ -73,8 +73,10 @@ public enum GeoMath {
             if let scalar = ch.unicodeScalars.first {
                 switch scalar.value {
                 case 0x0030...0x0039: return ch
-                case 0x0660...0x0669: return Character(UnicodeScalar(scalar.value - 0x0660 + 0x0030)!)
-                case 0x06F0...0x06F9: return Character(UnicodeScalar(scalar.value - 0x06F0 + 0x0030)!)
+                case 0x0660...0x0669:
+                    return UnicodeScalar(scalar.value - 0x0660 + 0x0030).map(Character.init)
+                case 0x06F0...0x06F9:
+                    return UnicodeScalar(scalar.value - 0x06F0 + 0x0030).map(Character.init)
                 default: return nil
                 }
             }
