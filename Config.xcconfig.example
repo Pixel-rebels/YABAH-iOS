@@ -1,0 +1,2 @@
+# انسخ هذا الملف إلى Config.xcconfig (مستبعد في .gitignore) وضع مفتاح Mapbox العام للتشغيل المحلي في Xcode
+MAPBOX_ACCESS_TOKEN = pk.REPLACE_WITH_YOUR_MAPBOX_PUBLIC_TOKEN

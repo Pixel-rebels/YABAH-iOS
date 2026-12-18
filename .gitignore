@@ -1,0 +1,26 @@
+# macOS & Xcode
+.DS_Store
+*.xcuserstate
+*.xcuserdata/
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Signing & Secrets (Never commit)
+*.p12
+*.cer
+*.mobileprovision
+*.p8
+GoogleService-Info.plist
+ExportOptions.plist
+*.xcconfig
+.netrc
+.env

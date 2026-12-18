@@ -1,0 +1,208 @@
+import Foundation
+
+// MARK: - Phone Ban & Account Status (`check_phone_ban_status`, `get_my_account_status`)
+
+public struct CheckPhoneBanRequest: Codable, Sendable {
+    public let phone: String
+
+    enum CodingKeys: String, CodingKey {
+        case phone = "p_phone"
+    }
+
+    public init(phone: String) {
+        self.phone = phone
+    }
+}
+
+public struct PhoneBanStatus: Codable, Sendable, Equatable {
+    public let isBanned: Bool
+    public let phoneE164: String?
+    public let reasonAr: String?
+    public let accountStatus: String?
+
+    enum CodingKeys: String, CodingKey {
+        case isBanned = "is_banned"
+        case phoneE164 = "phone_e164"
+        case reasonAr = "reason_ar"
+        case banReasonAr = "ban_reason_ar"
+        case accountStatus = "account_status"
+    }
+
+    public init(
+        isBanned: Bool = false,
+        phoneE164: String? = nil,
+        reasonAr: String? = nil,
+        accountStatus: String? = nil
+    ) {
+        self.isBanned = isBanned
+        self.phoneE164 = phoneE164
+        self.reasonAr = reasonAr
+        self.accountStatus = accountStatus
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let status = c.decodeNonBlankStringIfPresent(forKey: .accountStatus)
+        let rawBanned = c.decodeFlexibleBoolIfPresent(forKey: .isBanned) ?? false
+        self.isBanned = rawBanned || (status?.caseInsensitiveCompare("suspended") == .orderedSame)
+        self.phoneE164 = c.decodeNonBlankStringIfPresent(forKey: .phoneE164)
+        self.reasonAr = c.decodeNonBlankStringIfPresent(forKey: .reasonAr)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .banReasonAr)
+        self.accountStatus = status
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(isBanned, forKey: .isBanned)
+        try c.encodeIfPresent(phoneE164, forKey: .phoneE164)
+        try c.encodeIfPresent(reasonAr, forKey: .reasonAr)
+        try c.encodeIfPresent(accountStatus, forKey: .accountStatus)
+    }
+}
+
+// MARK: - Service & Maintenance Status (`taxi_rider_service_status`, `get_app_maintenance_status`)
+
+public struct RiderServiceStatus: Codable, Sendable, Equatable {
+    public let pricingEnabled: Bool
+    public let paymentMethod: String?
+
+    enum CodingKeys: String, CodingKey {
+        case pricingEnabled = "pricing_enabled"
+        case paymentMethod = "payment_method"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.pricingEnabled = c.decodeFlexibleBoolIfPresent(forKey: .pricingEnabled) ?? true
+        self.paymentMethod = c.decodeNonBlankStringIfPresent(forKey: .paymentMethod)
+    }
+}
+
+public struct AppMaintenanceRequest: Codable, Sendable {
+    public let appType: String
+    public let versionCode: Int
+
+    enum CodingKeys: String, CodingKey {
+        case appType = "p_app_type"
+        case versionCode = "p_version_code"
+    }
+
+    public init(appType: YabaAppTarget, versionCode: Int) {
+        self.appType = appType.rawValue
+        self.versionCode = versionCode
+    }
+}
+
+public struct AppMaintenanceStatus: Codable, Sendable, Equatable {
+    public let appType: String
+    public let isActive: Bool
+    public let maintenanceId: String?
+    public let endsAtIso: String?
+    public let baghdadEndTimeAr: String?
+    public let remainingSeconds: Int
+    public let messageAr: String
+    public let messageEn: String
+    public let minSupportedVersionCode: Int
+    public let updateRequired: Bool
+    public let updateUrl: String?
+    public let updatedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case appType = "app_type"
+        case isActive = "is_active"
+        case maintenanceId = "maintenance_id"
+        case endsAtIso = "ends_at"
+        case baghdadEndTimeAr = "baghdad_end_time_ar"
+        case remainingSeconds = "remaining_seconds"
+        case messageAr = "message_ar"
+        case messageEn = "message_en"
+        case minSupportedVersionCode = "min_supported_version_code"
+        case updateRequired = "update_required"
+        case updateUrl = "update_url"
+        case updatedAt = "updated_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.appType = c.decodeNonBlankStringIfPresent(forKey: .appType) ?? "passenger"
+        self.isActive = c.decodeFlexibleBoolIfPresent(forKey: .isActive) ?? false
+        self.maintenanceId = c.decodeNonBlankStringIfPresent(forKey: .maintenanceId)
+        self.endsAtIso = c.decodeNonBlankStringIfPresent(forKey: .endsAtIso)
+        self.baghdadEndTimeAr = c.decodeNonBlankStringIfPresent(forKey: .baghdadEndTimeAr)
+        self.remainingSeconds = max(0, c.decodeFlexibleIntIfPresent(forKey: .remainingSeconds) ?? 0)
+        self.messageAr = c.decodeNonBlankStringIfPresent(forKey: .messageAr) ?? ""
+        self.messageEn = c.decodeNonBlankStringIfPresent(forKey: .messageEn) ?? ""
+        self.minSupportedVersionCode = max(1, c.decodeFlexibleIntIfPresent(forKey: .minSupportedVersionCode) ?? 1)
+        self.updateRequired = c.decodeFlexibleBoolIfPresent(forKey: .updateRequired) ?? false
+        self.updateUrl = c.decodeNonBlankStringIfPresent(forKey: .updateUrl)
+        self.updatedAt = c.decodeNonBlankStringIfPresent(forKey: .updatedAt)
+    }
+}
+
+// MARK: - Account Deletion & Settings
+
+public struct AccountDeletionRequest: Codable, Sendable {
+    public let reason: String
+
+    enum CodingKeys: String, CodingKey {
+        case reason = "p_reason"
+    }
+
+    public init(reason: String = "user_requested") {
+        let trimmed = String(reason.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
+        self.reason = trimmed.isEmpty ? "user_requested" : trimmed
+    }
+}
+
+public struct AppSettingRow: Codable, Sendable {
+    public let value: Bool?
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.value = c.decodeFlexibleBoolIfPresent(forKey: .value)
+    }
+}
+
+// MARK: - Passenger Enforcement (`taxi-trips`: `enforcement_status` / `submit_enforcement_appeal`)
+
+public struct EnforcementAppealRequest: Codable, Sendable {
+    public let action: String
+    public let role: String
+    public let restrictionId: String
+    public let tripId: String?
+    public let reasonText: String
+
+    enum CodingKeys: String, CodingKey {
+        case action, role
+        case restrictionId = "restriction_id"
+        case tripId = "trip_id"
+        case reasonText = "reason_text"
+    }
+
+    public init(restrictionId: String, tripId: String?, reasonText: String) {
+        self.action = YabaEndpoints.Trips.Action.submitEnforcementAppeal.rawValue
+        self.role = "passenger"
+        self.restrictionId = restrictionId
+        self.tripId = tripId
+        self.reasonText = String(reasonText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+    }
+}
+
+public struct EnforcementAppealResponse: Codable, Sendable {
+    public let ok: Bool
+    public let appealId: String?
+    public let ticketId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case appealId = "appeal_id"
+        case ticketId = "ticket_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = c.decodeFlexibleBoolIfPresent(forKey: .ok) ?? true
+        self.appealId = c.decodeNonBlankStringIfPresent(forKey: .appealId)
+        self.ticketId = c.decodeNonBlankStringIfPresent(forKey: .ticketId)
+    }
+}

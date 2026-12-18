@@ -1,0 +1,73 @@
+name: Build YabaPassenger (iOS)
+
+on:
+  push:
+    branches: [ main, dev ]
+    paths:
+      - 'Packages/YabaCore/**'
+      - 'Apps/YabaPassenger/**'
+      - 'project.yml'
+      - '.github/workflows/build-passenger.yml'
+  pull_request:
+    paths:
+      - 'Packages/YabaCore/**'
+      - 'Apps/YabaPassenger/**'
+      - 'project.yml'
+  workflow_dispatch:
+
+jobs:
+  build-passenger:
+    name: Verify YabaCore & YabaPassenger
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Configure Mapbox Downloads Token
+        if: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN != '' }}
+        run: |
+          cat <<EOF > ~/.netrc
+          machine api.mapbox.com
+          login mapbox
+          password ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          EOF
+          chmod 600 ~/.netrc
+
+      - name: Build YabaCore (iOS Simulator)
+        working-directory: Packages/YabaCore
+        run: |
+          xcodebuild build \
+            -scheme YabaCore \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Install XcodeGen & Generate YABAH.xcodeproj
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Inject MAPBOX_ACCESS_TOKEN into Info.plist (when secret is set)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          if [ -n "$MAPBOX_ACCESS_TOKEN" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaPassenger/Info.plist
+          fi
+
+      - name: Build YabaPassenger (yaba.taxi)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          xcodebuild build \
+            -project YABAH.xcodeproj \
+            -scheme YabaPassenger \
+            -destination 'generic/platform=iOS Simulator' \
+            PRODUCT_BUNDLE_IDENTIFIER=yaba.taxi \
+            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
+            CODE_SIGNING_ALLOWED=NO

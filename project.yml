@@ -1,0 +1,56 @@
+name: YABAH
+options:
+  bundleIdPrefix: yaba
+  deploymentTarget:
+    iOS: "16.0"
+  defaultConfig: Debug
+
+packages:
+  YabaCore:
+    path: Packages/YabaCore
+  MapboxMaps:
+    url: https://github.com/mapbox/mapbox-maps-ios.git
+    from: "11.0.0"
+
+targets:
+  YabaPassenger:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Apps/YabaPassenger
+        excludes:
+          - "**/*.md"
+          - "**/*.template"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: yaba.taxi
+        INFOPLIST_FILE: Apps/YabaPassenger/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.10"
+        MARKETING_VERSION: "1.3.11"
+        CURRENT_PROJECT_VERSION: "15"
+        MAPBOX_ACCESS_TOKEN: ""
+    dependencies:
+      - package: YabaCore
+      - package: MapboxMaps
+
+  YabaCaptain:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Apps/YabaCaptain
+        excludes:
+          - "**/*.md"
+          - "**/*.template"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: taxi.yaba.captain
+        INFOPLIST_FILE: Apps/YabaCaptain/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.10"
+        MARKETING_VERSION: "1.3.16"
+        CURRENT_PROJECT_VERSION: "20"
+    dependencies:
+      - package: YabaCore
