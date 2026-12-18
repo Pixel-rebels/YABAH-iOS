@@ -13,8 +13,6 @@ public final class ApiClient: Sendable {
     public let config: YabaConfig
     public let authInterceptor: AuthInterceptor
     private let session: URLSession
-    private let decoder: JSONDecoder
-    private let encoder: JSONEncoder
 
     public init(
         config: YabaConfig,
@@ -30,8 +28,6 @@ public final class ApiClient: Sendable {
         self.config = config
         self.session = urlSession
         self.authInterceptor = AuthInterceptor(config: config, keychain: keychain, urlSession: urlSession)
-        self.decoder = JSONDecoder()
-        self.encoder = JSONEncoder()
     }
 
     // MARK: - Phone OTP Authentication (`/auth/v1/otp`, `/auth/v1/verify`)
@@ -356,7 +352,7 @@ public final class ApiClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         if let body {
-            request.httpBody = try encoder.encode(body)
+            request.httpBody = try JSONEncoder().encode(body)
         }
         try await authInterceptor.authorize(
             &request,
@@ -437,7 +433,7 @@ public final class ApiClient: Sendable {
                 return empty
             }
             do {
-                return try decoder.decode(ResponseBody.self, from: data)
+                return try JSONDecoder().decode(ResponseBody.self, from: data)
             } catch {
                 throw ApiError.decodingFailed
             }

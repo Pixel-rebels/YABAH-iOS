@@ -167,7 +167,6 @@ public struct MapboxMapView: UIViewRepresentable {
             styleURI: isDark ? .dark : .streets
         )
         let mapView = MapView(frame: initialFrame, mapInitOptions: initOptions)
-        mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mapView.location.options.puckType = .puck2D()
         mapView.gestures.delegate = context.coordinator
 
