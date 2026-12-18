@@ -140,7 +140,24 @@ jobs:
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
-          python3 -c 'import os, base64; raw = "".join(os.environ["GOOGLE_SERVICE_INFO_PLIST_BASE64"].split()); open("Apps/YabaPassenger/Resources/GoogleService-Info.plist", "wb").write(base64.b64decode(raw))'
+          PLIST_PATH="Apps/YabaPassenger/Resources/GoogleService-Info.plist"
+          mkdir -p "$(dirname "$PLIST_PATH")"
+          PLIST_OUT="$PLIST_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["GOOGLE_SERVICE_INFO_PLIST_BASE64"].split()); open(os.environ["PLIST_OUT"], "wb").write(base64.b64decode(raw))'
+
+          if [ ! -s "$PLIST_PATH" ]; then
+            echo "::error::GoogleService-Info.plist is missing or empty after Base64 decode."
+            exit 1
+          fi
+          plutil -lint "$PLIST_PATH"
+
+          FIREBASE_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$PLIST_PATH" 2>/dev/null || true)
+          FIREBASE_PROJECT_ID=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" "$PLIST_PATH" 2>/dev/null || true)
+          echo "GoogleService-Info.plist validated (BUNDLE_ID=$FIREBASE_BUNDLE_ID, PROJECT_ID=$FIREBASE_PROJECT_ID)"
+          if [ "$FIREBASE_BUNDLE_ID" != "yaba.taxi" ]; then
+            echo "::error::GoogleService-Info.plist BUNDLE_ID mismatch: expected 'yaba.taxi', got '$FIREBASE_BUNDLE_ID'"
+            exit 1
+          fi
+
           /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaPassenger/Info.plist
 
       - name: Install Apple Signing Certificate & Provisioning Profile
@@ -228,6 +245,33 @@ jobs:
             -archivePath "$RUNNER_TEMP/YabaPassenger.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath "$RUNNER_TEMP/export"
+
+      - name: Verify IPA Bundle Resources (Firebase & Info.plist)
+        run: |
+          IPA_FILE=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_FILE" ]; then
+            echo "::error::No IPA file generated in $RUNNER_TEMP/export"
+            exit 1
+          fi
+          if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaPassenger.app/GoogleService-Info.plist"; then
+            echo "::error::GoogleService-Info.plist is MISSING from YabaPassenger.app inside $IPA_FILE"
+            exit 1
+          fi
+          TMP_CHECK_DIR="$RUNNER_TEMP/ipa_verify"
+          rm -rf "$TMP_CHECK_DIR"
+          mkdir -p "$TMP_CHECK_DIR"
+          unzip -p "$IPA_FILE" "Payload/YabaPassenger.app/GoogleService-Info.plist" > "$TMP_CHECK_DIR/GoogleService-Info.plist"
+          unzip -p "$IPA_FILE" "Payload/YabaPassenger.app/Info.plist" > "$TMP_CHECK_DIR/Info.plist"
+          APP_FB_BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$TMP_CHECK_DIR/GoogleService-Info.plist" 2>/dev/null || true)
+          APP_FB_PROJ=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" "$TMP_CHECK_DIR/GoogleService-Info.plist" 2>/dev/null || true)
+          APP_CF_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          APP_MBX=$(/usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          echo "Verified IPA GoogleService-Info.plist (BUNDLE_ID=$APP_FB_BUNDLE, PROJECT_ID=$APP_FB_PROJ, CFBundleVersion=$APP_CF_VER)"
+          if [ -z "$APP_MBX" ] || [[ "$APP_MBX" == *'$('* ]]; then
+            echo "::error::MBXAccessToken was not injected properly into YabaPassenger.app/Info.plist"
+            exit 1
+          fi
+          rm -rf "$TMP_CHECK_DIR"
 
       - name: Upload IPA to TestFlight
         env:

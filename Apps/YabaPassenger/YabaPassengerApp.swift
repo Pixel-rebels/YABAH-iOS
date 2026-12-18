@@ -40,9 +40,13 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         #if canImport(FirebaseCore)
-        if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+        if let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let plistDict = NSDictionary(contentsOfFile: plistPath),
+           let googleAppId = plistDict["GOOGLE_APP_ID"] as? String,
+           !googleAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let options = FirebaseOptions(contentsOfFile: plistPath) {
             if FirebaseApp.app() == nil {
-                FirebaseApp.configure()
+                FirebaseApp.configure(options: options)
             }
         }
         #endif
@@ -52,7 +56,21 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hexToken = deviceToken.map { String(format: "%02x", $0) }.joined()
-        #if canImport(FirebaseMessaging)
+        #if canImport(FirebaseMessaging) && canImport(FirebaseCore)
+        if FirebaseApp.app() != nil {
+            Messaging.messaging().apnsToken = deviceToken
+            Messaging.messaging().token { [weak self] fcmToken, _ in
+                let tokenToUse = (fcmToken?.isEmpty == false ? fcmToken : nil) ?? hexToken
+                Task { @MainActor [weak self] in
+                    await self?.sessionStore?.registerPushToken(tokenToUse)
+                }
+            }
+        } else {
+            Task { @MainActor [weak self] in
+                await self?.sessionStore?.registerPushToken(hexToken)
+            }
+        }
+        #elseif canImport(FirebaseMessaging)
         Messaging.messaging().apnsToken = deviceToken
         Messaging.messaging().token { [weak self] fcmToken, _ in
             let tokenToUse = (fcmToken?.isEmpty == false ? fcmToken : nil) ?? hexToken

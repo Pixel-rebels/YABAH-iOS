@@ -22,6 +22,28 @@ targets:
         excludes:
           - "**/*.md"
           - "**/*.template"
+          - "Resources/GoogleService-Info.plist"
+      - path: Apps/YabaPassenger/Resources/GoogleService-Info.plist
+        optional: true
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/tajawal_regular.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/tajawal_medium.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/tajawal_bold.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/tajawal_extrabold.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/ibm_plex_sans_arabic_light.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/ibm_plex_sans_arabic_regular.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/ibm_plex_sans_arabic_medium.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/ibm_plex_sans_arabic_semibold.ttf
+        buildPhase: resources
+      - path: Packages/YabaCore/Sources/YabaCore/Resources/Fonts/ibm_plex_sans_arabic_bold.ttf
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: yaba.taxi
@@ -30,7 +52,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.10"
         MARKETING_VERSION: "1.3.19"
-        CURRENT_PROJECT_VERSION: "25"
+        CURRENT_PROJECT_VERSION: "26"
         MAPBOX_ACCESS_TOKEN: ""
         YABA_PROVISIONING_PROFILE_NAME: ""
       configs:

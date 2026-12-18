@@ -912,7 +912,11 @@ private struct OtpBackingTextField: UIViewRepresentable {
         uiView.isEnabled = !isDisabled
 
         let normalized = Coordinator.asciiDigits(text, maxLength: maxLength)
-        if uiView.text != normalized {
+        if let pending = context.coordinator.pendingText {
+            if normalized == pending {
+                context.coordinator.pendingText = nil
+            }
+        } else if uiView.text != normalized {
             uiView.text = normalized
         }
 
@@ -935,6 +939,7 @@ private struct OtpBackingTextField: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: OtpBackingTextField
+        var pendingText: String?
 
         init(_ parent: OtpBackingTextField) {
             self.parent = parent
@@ -979,9 +984,19 @@ private struct OtpBackingTextField: UIViewRepresentable {
                 sender.text = normalized
             }
             if parent.text != normalized {
+                pendingText = normalized
                 DispatchQueue.main.async { [weak self] in
                     self?.parent.text = normalized
                 }
+            }
+        }
+
+        func textFieldDidChangeSelection(_ textField: UITextField) {
+            guard textField.isFirstResponder else { return }
+            let end = textField.endOfDocument
+            if let range = textField.textRange(from: end, to: end),
+               textField.selectedTextRange != range {
+                textField.selectedTextRange = range
             }
         }
 
@@ -991,13 +1006,22 @@ private struct OtpBackingTextField: UIViewRepresentable {
             replacementString string: String
         ) -> Bool {
             let current = textField.text ?? ""
-            guard let swiftRange = Range(range, in: current) else { return false }
-            let candidate = current.replacingCharacters(in: swiftRange, with: string)
+            let candidate: String
+            if string.isEmpty && range.length == 0 && !current.isEmpty {
+                candidate = String(current.dropLast())
+            } else if string.isEmpty && !current.isEmpty {
+                candidate = String(current.dropLast())
+            } else if let swiftRange = Range(range, in: current) {
+                candidate = current.replacingCharacters(in: swiftRange, with: string)
+            } else {
+                return false
+            }
             let normalized = Self.asciiDigits(candidate, maxLength: parent.maxLength)
             textField.text = normalized
             let end = textField.endOfDocument
             textField.selectedTextRange = textField.textRange(from: end, to: end)
             if parent.text != normalized {
+                pendingText = normalized
                 DispatchQueue.main.async { [weak self] in
                     self?.parent.text = normalized
                 }
@@ -1015,6 +1039,10 @@ private final class OtpNoMenuTextField: UITextField {
         if window != nil {
             onMoveToWindow?()
         }
+    }
+
+    override func closestPosition(to point: CGPoint) -> UITextPosition? {
+        endOfDocument
     }
 
     override func caretRect(for position: UITextPosition) -> CGRect { .zero }

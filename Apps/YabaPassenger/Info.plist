@@ -63,6 +63,18 @@
 	<string>يحتاج تطبيق يابه إلى الوصول للصور لرفع صورة إيصال شحن المحفظة أو مرفقات الدعم.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>يستخدم تطبيق يابه التعرف على الصوت على الجهاز لفهم وجهتك المطلوبة.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>ibm_plex_sans_arabic_light.ttf</string>
+		<string>ibm_plex_sans_arabic_regular.ttf</string>
+		<string>ibm_plex_sans_arabic_medium.ttf</string>
+		<string>ibm_plex_sans_arabic_semibold.ttf</string>
+		<string>ibm_plex_sans_arabic_bold.ttf</string>
+		<string>tajawal_regular.ttf</string>
+		<string>tajawal_medium.ttf</string>
+		<string>tajawal_bold.ttf</string>
+		<string>tajawal_extrabold.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
