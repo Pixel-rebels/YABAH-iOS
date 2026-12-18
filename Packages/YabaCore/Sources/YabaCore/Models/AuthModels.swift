@@ -186,19 +186,19 @@ public struct ProfileNameUpdateRequest: Codable, Sendable {
 
 // MARK: - Auth & Profile Responses
 
-public struct AuthSessionResponse: Codable, Sendable {
+public struct AuthSessionResponse: Decodable, Sendable {
     public let accessToken: String
     public let refreshToken: String?
     public let expiresIn: TimeInterval?
     public let expiresAt: TimeInterval?
     public let user: AuthUserRecord?
 
-    public struct AuthUserRecord: Codable, Sendable {
+    public struct AuthUserRecord: Decodable, Sendable {
         public let id: String
         public let phone: String?
         public let userMetadata: UserMetadata?
 
-        public struct UserMetadata: Codable, Sendable {
+        public struct UserMetadata: Decodable, Sendable {
             public let fullName: String?
 
             enum CodingKeys: String, CodingKey {
@@ -224,7 +224,7 @@ public struct AuthSessionResponse: Codable, Sendable {
         }
     }
 
-    public struct SessionEnvelope: Codable, Sendable {
+    public struct SessionEnvelope: Decodable, Sendable {
         public let accessToken: String?
         public let refreshToken: String?
         public let expiresIn: TimeInterval?
