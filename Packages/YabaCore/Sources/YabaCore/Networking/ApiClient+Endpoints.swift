@@ -1003,7 +1003,8 @@ public extension ApiClient {
             ),
             requireUserToken: true
         )
-        return res.places ?? (try? await fetchSavedPlaces()) ?? []
+        if let places = res.places { return places }
+        return (try? await fetchSavedPlaces()) ?? []
     }
 
     func deleteSavedPlace(id: String) async throws {

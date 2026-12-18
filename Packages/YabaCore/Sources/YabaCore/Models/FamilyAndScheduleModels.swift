@@ -111,7 +111,7 @@ public struct FamilyShareRecipientItem: Codable, Sendable, Equatable, Identifiab
     }
 }
 
-public struct FamilyShareOwnerStatusResult: Codable, Sendable, Equatable {
+public struct FamilyShareOwnerStatusResult: Decodable, Sendable, Equatable {
     public let active: Bool
     public let sessionId: String?
     public let sessionStatus: String?
@@ -148,7 +148,7 @@ public struct FamilyShareOwnerStatusResult: Codable, Sendable, Equatable {
     }
 }
 
-public struct FamilyShareInviteResult: Codable, Sendable, Equatable {
+public struct FamilyShareInviteResult: Decodable, Sendable, Equatable {
     public let sessionId: String
     public let tripId: String
     public let inviteCode: String
@@ -179,7 +179,7 @@ public struct FamilyShareInviteResult: Codable, Sendable, Equatable {
     }
 }
 
-public struct FamilyTrackedLocation: Codable, Sendable, Equatable {
+public struct FamilyTrackedLocation: Decodable, Sendable, Equatable {
     public let lat: Double
     public let lng: Double
     public let bearing: Double?
@@ -362,7 +362,7 @@ public enum FamilySnapshotResult: Sendable, Equatable {
     case ended(FamilyTrackingEndedInfo)
 }
 
-public struct FollowedTripSummary: Codable, Sendable, Equatable, Identifiable {
+public struct FollowedTripSummary: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { sessionId }
     public let sessionId: String
     public let ownerFirstName: String
@@ -403,7 +403,7 @@ public struct FollowedTripSummary: Codable, Sendable, Equatable, Identifiable {
 
 // MARK: - Scheduled Rides (`taxi-trips` `vc23`)
 
-public struct ScheduledRideItem: Codable, Sendable, Equatable, Identifiable {
+public struct ScheduledRideItem: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let pickupAddress: String
     public let dropoffAddress: String
@@ -506,7 +506,7 @@ public struct CreateScheduledRideRequest: Codable, Sendable {
 
 // MARK: - Favorite Captains & Share Link (`vc23`)
 
-public struct FavoriteCaptainItem: Codable, Sendable, Equatable, Identifiable {
+public struct FavoriteCaptainItem: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { captainId }
     public let captainId: String
     public let captainName: String
@@ -541,7 +541,7 @@ public struct FavoriteCaptainItem: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-public struct TripShareLinkResult: Codable, Sendable, Equatable {
+public struct TripShareLinkResult: Decodable, Sendable, Equatable {
     public let url: String
     public let token: String?
     public let expiresAt: String?

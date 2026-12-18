@@ -19,6 +19,10 @@ public struct PhoneBanStatus: Codable, Sendable, Equatable {
     public let phoneE164: String?
     public let reasonAr: String?
     public let accountStatus: String?
+    public let remainingGraceDays: Int?
+    public let deletionScheduledFor: String?
+
+    public var banReasonAr: String? { reasonAr }
 
     enum CodingKeys: String, CodingKey {
         case isBanned = "is_banned"
@@ -26,18 +30,24 @@ public struct PhoneBanStatus: Codable, Sendable, Equatable {
         case reasonAr = "reason_ar"
         case banReasonAr = "ban_reason_ar"
         case accountStatus = "account_status"
+        case remainingGraceDays = "remaining_grace_days"
+        case deletionScheduledFor = "deletion_scheduled_for"
     }
 
     public init(
         isBanned: Bool = false,
         phoneE164: String? = nil,
         reasonAr: String? = nil,
-        accountStatus: String? = nil
+        accountStatus: String? = nil,
+        remainingGraceDays: Int? = nil,
+        deletionScheduledFor: String? = nil
     ) {
         self.isBanned = isBanned
         self.phoneE164 = phoneE164
         self.reasonAr = reasonAr
         self.accountStatus = accountStatus
+        self.remainingGraceDays = remainingGraceDays
+        self.deletionScheduledFor = deletionScheduledFor
     }
 
     public init(from decoder: Decoder) throws {
@@ -49,6 +59,8 @@ public struct PhoneBanStatus: Codable, Sendable, Equatable {
         self.reasonAr = c.decodeNonBlankStringIfPresent(forKey: .reasonAr)
             ?? c.decodeNonBlankStringIfPresent(forKey: .banReasonAr)
         self.accountStatus = status
+        self.remainingGraceDays = c.decodeFlexibleIntIfPresent(forKey: .remainingGraceDays)
+        self.deletionScheduledFor = c.decodeNonBlankStringIfPresent(forKey: .deletionScheduledFor)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -57,6 +69,8 @@ public struct PhoneBanStatus: Codable, Sendable, Equatable {
         try c.encodeIfPresent(phoneE164, forKey: .phoneE164)
         try c.encodeIfPresent(reasonAr, forKey: .reasonAr)
         try c.encodeIfPresent(accountStatus, forKey: .accountStatus)
+        try c.encodeIfPresent(remainingGraceDays, forKey: .remainingGraceDays)
+        try c.encodeIfPresent(deletionScheduledFor, forKey: .deletionScheduledFor)
     }
 }
 

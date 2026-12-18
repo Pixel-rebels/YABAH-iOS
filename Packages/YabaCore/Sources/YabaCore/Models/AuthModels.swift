@@ -250,6 +250,10 @@ public struct ProfileRow: Codable, Sendable {
 public struct UserRoleRow: Codable, Sendable {
     public let role: String?
 
+    enum CodingKeys: String, CodingKey {
+        case role
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.role = c.decodeNonBlankStringIfPresent(forKey: .role)

@@ -142,6 +142,8 @@ public enum YabaTypography {
     public static let labelMedium = font(size: 12, weight: .medium)
     /// 12pt SemiBold
     public static let labelMediumBold = font(size: 12, weight: .semiBold)
+    /// 12pt Bold
+    public static let labelMediumExtraBold = font(size: 12, weight: .bold)
     /// 11pt Medium + tnum (lineHeight 15pt)
     public static let labelSmall = font(size: 11, weight: .medium)
     /// 11pt SemiBold

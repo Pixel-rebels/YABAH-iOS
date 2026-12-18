@@ -132,7 +132,7 @@ public final class ApiClient: Sendable {
 
             // Check account ban / pending deletion status from server
             if let statusInfo = try? await fetchMyAccountStatus() {
-                let status = statusInfo.accountStatus.lowercased()
+                let status = (statusInfo.accountStatus ?? "").lowercased()
                 if status == "banned" || status == "suspended" || statusInfo.isBanned {
                     let reason = statusInfo.banReasonAr?.isEmpty == false
                         ? statusInfo.banReasonAr!
@@ -217,7 +217,7 @@ public final class ApiClient: Sendable {
 
         let fullName = (await nameRows)?.first?.fullName ?? session.fullName
         let accountStatus = (await statusRows)?.first?.accountStatus ?? session.accountStatus
-        let roles = (await roleRows)?.map(\.role) ?? []
+        let roles = (await roleRows)?.compactMap(\.role) ?? []
         let resolvedRole = roles.contains(config.appTarget.rawValue)
             ? config.appTarget.rawValue
             : (roles.first ?? session.role)
@@ -354,7 +354,7 @@ public final class ApiClient: Sendable {
             request.setValue(value, forHTTPHeaderField: header)
         }
 
-        var (data, httpResponse) = try await performWithTransientRetry(request)
+        let (data, httpResponse) = try await performWithTransientRetry(request)
 
         // Retry once after refreshing token if unauthorized (401 or 403 bad_jwt).
         if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) && requireUserToken {
@@ -617,14 +617,5 @@ private struct ProfileStatusRow: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.accountStatus = c.decodeNonBlankStringIfPresent(forKey: .accountStatus) ?? "active"
-    }
-}
-
-private struct UserRoleRow: Decodable {
-    let role: String
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.role = c.decodeNonBlankStringIfPresent(forKey: .role) ?? "passenger"
     }
 }
