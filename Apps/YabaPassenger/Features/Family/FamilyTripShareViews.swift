@@ -88,7 +88,7 @@ struct FamilyTripShareOwnerDialog: View {
                         YabaPrimaryButton(
                             isArabic ? "إرسال وإنشاء رمز المتابعة" : "Create Invite Code",
                             isLoading: isMutating,
-                            isDisabled: GeoMath.normalizeIraqiPhone(phoneInput) == nil
+                            isEnabled: GeoMath.normalizeIraqiPhone(phoneInput) != nil
                         ) {
                             Task { await inviteRecipient() }
                         }
@@ -316,7 +316,7 @@ struct FamilyTrackingJoinDialog: View {
                         YabaPrimaryButton(
                             isArabic ? "متابعة الرحلة الآن" : "Track Ride Now",
                             isLoading: isJoining,
-                            isDisabled: GeoMath.normalizeIraqiPhone(ownerPhone) == nil || inviteCode.trimmingCharacters(in: .whitespaces).count < 4
+                            isEnabled: GeoMath.normalizeIraqiPhone(ownerPhone) != nil && inviteCode.trimmingCharacters(in: .whitespaces).count >= 4
                         ) {
                             Task { await joinTrip() }
                         }
@@ -523,7 +523,7 @@ struct FamilyTrackingScreenView: View {
                                 }
                                 Spacer()
                                 if let plate = snapshot.plateNumber, !plate.isEmpty {
-                                    IraqiLicensePlateBadge(plateText: plate)
+                                    IraqiLicensePlateBadge(plateNumber: plate)
                                 }
                             }
                         }

@@ -1361,7 +1361,7 @@ struct PassengerHomeView: View {
         YabaPrimaryButton(
             isArabic ? "عرض الأسعار واختيار الفئة" : "View Fares & Choose Vehicle",
             isLoading: isLoadingQuote,
-            isDisabled: dropoffPoint == nil || (tripMode == .twoStops && secondStopPoint == nil)
+            isEnabled: dropoffPoint != nil && (tripMode != .twoStops || secondStopPoint != nil)
         ) {
             Task { await loadQuoteAndAdvanceToTiers() }
         }
@@ -1583,7 +1583,7 @@ struct PassengerHomeView: View {
 
         YabaPrimaryButton(
             isArabic ? "التالي: الدفع وتأكيد الطلب" : "Next: Payment & Confirm",
-            isDisabled: fareQuote == nil || tiers.isEmpty
+            isEnabled: fareQuote != nil && !tiers.isEmpty
         ) {
             withAnimation {
                 bookingStep = .paymentAndPromo
@@ -1707,7 +1707,7 @@ struct PassengerHomeView: View {
         YabaPrimaryButton(
             isArabic ? "اطلب الكابتن الآن" : "Request Ride Now",
             isLoading: isSubmittingTrip,
-            isDisabled: fareQuote == nil || enforcement.restricted
+            isEnabled: fareQuote != nil && !enforcement.restricted
         ) {
             Task { await submitTripRequest() }
         }
@@ -2099,7 +2099,12 @@ struct PassengerHomeView: View {
         if let prev = liveCaptainCoordinate {
             let movedMeters = GeoMath.distanceMeters(lat1: prev.latitude, lng1: prev.longitude, lat2: next.latitude, lng2: next.longitude)
             if movedMeters >= 4 {
-                liveCaptainBearing = GeoMath.bearingDegrees(from: prev, to: next)
+                liveCaptainBearing = GeoMath.bearingDegrees(
+                    lat1: prev.latitude,
+                    lng1: prev.longitude,
+                    lat2: next.latitude,
+                    lng2: next.longitude
+                )
                 previousCaptainCoordinate = prev
             }
         }
@@ -2734,7 +2739,7 @@ private struct EnforcementAppealSheet: View {
                 YabaPrimaryButton(
                     isArabic ? "إرسال الاعتراض" : "Submit Appeal",
                     isLoading: isSubmitting,
-                    isDisabled: reasonText.trimmingCharacters(in: .whitespacesAndNewlines).count < 6
+                    isEnabled: reasonText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6
                 ) {
                     Task { await submit() }
                 }
@@ -2759,7 +2764,7 @@ private struct EnforcementAppealSheet: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            try await sessionStore.apiClient.submitPassengerEnforcementAppeal(
+            _ = try await sessionStore.apiClient.submitPassengerEnforcementAppeal(
                 EnforcementAppealRequest(
                     restrictionId: restriction.id,
                     tripId: activeTripId,

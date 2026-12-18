@@ -556,6 +556,20 @@ struct PassengerAuthView: View {
             errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: isArabic)
         }
     }
+
+    private func formattedInternationalPhone() -> String {
+        guard let e164 = GeoMath.normalizeIraqiPhone(phoneInput) else { return "+964 \(phoneInput)" }
+        let digits = String(e164.dropFirst(4)) // 7XXXXXXXXX
+        guard digits.count == 10 else { return e164 }
+        return "+964 \(digits.prefix(3)) \(digits.dropFirst(3).prefix(3)) \(digits.dropFirst(6))"
+    }
+
+    private func formattedLocalPhone() -> String {
+        guard let e164 = GeoMath.normalizeIraqiPhone(phoneInput) else { return phoneInput }
+        let digits = String(e164.dropFirst(4))
+        guard digits.count == 10 else { return "0\(digits)" }
+        return "0\(digits.prefix(3)) \(digits.dropFirst(3).prefix(3)) \(digits.dropFirst(6))"
+    }
 }
 
 // MARK: - Stylized Car Illustration Card (`YabaCarIllustrationCard` in `AuthFlowScreens.kt`)
@@ -635,20 +649,6 @@ private struct YabaCarIllustrationCard: View {
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.illustration, style: .continuous)
                 .stroke(YabaColors.baghdadGreen.opacity(0.22), lineWidth: 1)
         )
-    }
-
-    private func formattedInternationalPhone() -> String {
-        guard let e164 = GeoMath.normalizeIraqiPhone(phoneInput) else { return "+964 \(phoneInput)" }
-        let digits = String(e164.dropFirst(4)) // 7XXXXXXXXX
-        guard digits.count == 10 else { return e164 }
-        return "+964 \(digits.prefix(3)) \(digits.dropFirst(3).prefix(3)) \(digits.dropFirst(6))"
-    }
-
-    private func formattedLocalPhone() -> String {
-        guard let e164 = GeoMath.normalizeIraqiPhone(phoneInput) else { return phoneInput }
-        let digits = String(e164.dropFirst(4))
-        guard digits.count == 10 else { return "0\(digits)" }
-        return "0\(digits.prefix(3)) \(digits.dropFirst(3).prefix(3)) \(digits.dropFirst(6))"
     }
 }
 

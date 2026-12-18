@@ -194,7 +194,7 @@ struct CreateScheduledRideDialog: View {
                     YabaPrimaryButton(
                         isArabic ? "تأكيد جدولة الرحلة" : "Confirm Scheduled Ride",
                         isLoading: isSubmitting,
-                        isDisabled: dropoffPoint == nil
+                        isEnabled: dropoffPoint != nil
                     ) {
                         Task { await submit(isArabic: isArabic) }
                     }

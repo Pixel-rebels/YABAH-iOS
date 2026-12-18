@@ -436,7 +436,7 @@ struct ProfileSettingsAndLegalView: View {
 
 // MARK: - Privacy, Rules & Delete Account Sheets (`LegalAndAccountDialogs.kt`)
 
-private struct PrivacyAndTermsSheet: View {
+struct PrivacyAndTermsSheet: View {
     @Environment(\.yabaPalette) private var palette
     @Environment(\.dismiss) private var dismiss
 

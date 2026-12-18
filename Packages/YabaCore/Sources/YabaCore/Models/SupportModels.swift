@@ -300,6 +300,26 @@ public struct TripChatMessage: Codable, Sendable, Equatable, Identifiable {
         case readAt = "read_at"
     }
 
+    public init(
+        id: String = UUID().uuidString,
+        tripId: String,
+        senderId: String,
+        senderRole: String = "passenger",
+        clientMessageId: String? = nil,
+        body: String,
+        createdAt: String,
+        readAt: String? = nil
+    ) {
+        self.id = id
+        self.tripId = tripId
+        self.senderId = senderId
+        self.senderRole = senderRole
+        self.body = body
+        self.clientMessageId = clientMessageId
+        self.createdAt = createdAt
+        self.readAt = readAt
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
