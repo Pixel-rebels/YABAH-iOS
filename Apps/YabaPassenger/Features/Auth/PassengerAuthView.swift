@@ -25,6 +25,7 @@ struct PassengerAuthView: View {
     @State private var errorMessage: String?
     @State private var showLostItemSheet: Bool = false
     @State private var capabilities: AuthCapabilities?
+    @FocusState private var isPhoneFieldFocused: Bool
 
     private let otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -56,6 +57,10 @@ struct PassengerAuthView: View {
             } else {
                 otpVerificationView(isArabic: isArabic)
             }
+
+            if showPhoneConfirmAlert {
+                phoneConfirmDialogOverlay(isArabic: isArabic)
+            }
         }
         .environment(\.layoutDirection, language.layoutDirection)
         .onReceive(otpTimer) { tick in
@@ -75,40 +80,25 @@ struct PassengerAuthView: View {
         .sheet(isPresented: $showTermsSheet) {
             PrivacyAndTermsSheet()
         }
-        .alert(isArabic ? "هل هذا رقمك؟" : "Is this your number?", isPresented: $showPhoneConfirmAlert) {
-            Button(isArabic ? "لا، تعديل" : "No, edit", role: .cancel) {}
-            Button(isArabic ? "نعم، موافق" : "Yes, confirm") {
-                Task { await proceedAfterPhoneConfirmed(isArabic: isArabic) }
-            }
-        } message: {
-            let intl = formattedInternationalPhone()
-            let local = formattedLocalPhone()
-            Text(
-                isArabic
-                    ? "يرجى التأكد من صحة رقم موبايلك قبل المتابعة:\n\(intl)\n(\(local))"
-                    : "Please verify your mobile number before continuing:\n\(intl)\n(\(local))"
-            )
-        }
     }
 
     // MARK: - WelcomeLoginView (`AuthFlowScreens.kt`)
 
+    private var sanitizedPhoneDigits: String {
+        let digits = Self.normalizeAsciiDigits(phoneInput, maxLength: 16)
+        if digits.hasPrefix("964"), digits.count > 10 {
+            return String(digits.dropFirst(3).prefix(10))
+        }
+        if digits.hasPrefix("0") {
+            return String(digits.drop(while: { $0 == "0" }).prefix(10))
+        }
+        return String(digits.prefix(10))
+    }
+
     @ViewBuilder
     private func welcomeLoginView(isArabic: Bool) -> some View {
-        ScrollView {
-            VStack(spacing: YabaMetrics.Spacing.lg) {
-                HStack {
-                    Spacer()
-                    Button(isArabic ? "EN" : "عربي") {
-                        sessionStore.setLanguage(isArabic ? .english : .arabic)
-                    }
-                    .font(YabaTypography.labelLargeExtraBold)
-                    .foregroundColor(palette.accentText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(palette.accentBg))
-                }
-
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
                 // Official #03 Baghdad Green Vector Wordmark (`160x74dp`)
                 YabaBrandWordmark(
                     lightOnDark: false,
@@ -117,7 +107,7 @@ struct PassengerAuthView: View {
                     height: 74
                 )
 
-                // Car Illustration Card (142pt height, 24pt radius)
+                // Stylized Baghdad Route Car Illustration Card (`142dp` height, `24dp` radius)
                 YabaCarIllustrationCard()
 
                 Text(isArabic ? "وين وجهتك اليوم؟" : "Where to today?")
@@ -128,27 +118,15 @@ struct PassengerAuthView: View {
                 Text(
                     isArabic
                         ? "مشاوير سريعة وآمنة في كل العراق بتسعيرة واضحة"
-                        : "Fast, safe rides across Iraq with transparent fares"
+                        : "Fast, safe rides across all of Iraq with clear pricing"
                 )
                 .font(YabaTypography.bodyMedium)
                 .foregroundColor(palette.onSurfaceVariant)
                 .multilineTextAlignment(.center)
 
-                // Auth Form Card (24pt radius)
-                VStack(alignment: .leading, spacing: YabaMetrics.Spacing.md) {
-                    YabaTextField(
-                        title: isArabic ? "رقم الموبايل" : "Mobile number",
-                        placeholder: "770 123 4567",
-                        text: $phoneInput,
-                        keyboardType: .phonePad,
-                        textContentType: .telephoneNumber,
-                        systemImage: "phone.fill",
-                        prefixBadge: "+964 🇮🇶",
-                        cornerRadius: YabaMetrics.Radius.button,
-                        errorMessage: (!phoneInput.isEmpty && !isPhoneValid)
-                            ? (isArabic ? "أدخل رقم موبايل عراقي صحيح (مثال: 07701234567)" : "Enter a valid Iraqi mobile number")
-                            : nil
-                    )
+                // Elevated #FFFFFF 24.dp Login Card matching `AuthFlowScreens.kt`
+                VStack(alignment: .leading, spacing: 12) {
+                    iraqiPhoneOutlinedField(isArabic: isArabic)
 
                     if isSignUpMode {
                         YabaTextField(
@@ -168,31 +146,45 @@ struct PassengerAuthView: View {
                         } label: {
                             Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
                                 .font(.system(size: 19, weight: .bold))
-                                .foregroundColor(acceptedTerms ? YabaColors.baghdadGreen : palette.onSurfaceVariant)
+                                .foregroundColor(acceptedTerms ? YabaColors.baghdadGreen : YabaColors.historicGold)
                         }
                         .buttonStyle(.plain)
 
-                        Text(isArabic ? "بالمتابعة أنت توافق على " : "By continuing you agree to ")
-                            .font(YabaTypography.bodySmall)
-                            .foregroundColor(palette.onSurfaceVariant)
+                        HStack(spacing: 0) {
+                            Text(isArabic ? "بالمتابعة أنت توافق على " : "By continuing you agree to ")
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
 
-                        Button {
-                            showTermsSheet = true
-                        } label: {
-                            Text(isArabic ? "الشروط والخصوصية" : "Terms & Privacy")
-                                .font(YabaTypography.bodySmallBold)
-                                .underline()
-                                .foregroundColor(YabaColors.baghdadGreen)
+                            Button {
+                                showTermsSheet = true
+                            } label: {
+                                Text(isArabic ? "الشروط والخصوصية" : "Terms & Privacy")
+                                    .font(YabaTypography.labelSmallBold)
+                                    .underline()
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         Spacer(minLength: 0)
                     }
+                    .padding(.vertical, 2)
 
                     if let errorMessage, !errorMessage.isEmpty {
                         Text(errorMessage)
                             .font(YabaTypography.bodySmallBold)
                             .foregroundColor(YabaColors.dangerRed)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(YabaColors.dangerSurface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1)
+                            )
                     }
 
                     YabaPrimaryButton(
@@ -224,7 +216,7 @@ struct PassengerAuthView: View {
                     .buttonStyle(.plain)
                     .disabled(isLoading)
                 }
-                .padding(YabaMetrics.Spacing.sheetHorizontal)
+                .padding(18)
                 .background(
                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
                         .fill(palette.surface)
@@ -239,21 +231,234 @@ struct PassengerAuthView: View {
                     Button {
                         showLostItemSheet = true
                     } label: {
-                        Text(
-                            isArabic
-                                ? "فقدت غرضك؟ بلّغ من جهاز آخر"
-                                : "Lost an item? Report from another device"
-                        )
-                        .font(YabaTypography.labelLarge)
-                        .foregroundColor(palette.accentText)
+                        HStack(spacing: 6) {
+                            Image(systemName: "briefcase")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
+                            Text(
+                                isArabic
+                                    ? "فقدت غرضك؟ بلّغ من جهاز آخر"
+                                    : "Lost an item? Report from another device"
+                            )
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(YabaColors.baghdadGreen)
+                        }
                     }
+                    .buttonStyle(.plain)
                     .padding(.top, 4)
                 }
             }
-            .padding(.horizontal, YabaMetrics.Spacing.authHorizontal)
-            .padding(.vertical, YabaMetrics.Spacing.xl)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func iraqiPhoneOutlinedField(isArabic: Bool) -> some View {
+        let digitsCount = sanitizedPhoneDigits.count
+        let showInvalid = !phoneInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isPhoneValid
+        let borderColor: Color = showInvalid
+            ? YabaColors.dangerRed
+            : (isPhoneFieldFocused ? YabaColors.baghdadGreen : palette.outline)
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "phone.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(YabaColors.baghdadGreen)
+
+                if isPhoneFieldFocused || !phoneInput.isEmpty {
+                    Text("+964 🇮🇶")
+                        .font(YabaTypography.labelLargeExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(YabaColors.sandBeigeSoft)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .stroke(palette.outline, lineWidth: 1)
+                        )
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+
+                TextField(
+                    "",
+                    text: Binding(
+                        get: { phoneInput },
+                        set: { incoming in
+                            let ascii = Self.normalizeAsciiDigits(incoming, maxLength: 16)
+                            if ascii.hasPrefix("964"), ascii.count > 10 {
+                                phoneInput = String(ascii.dropFirst(3).prefix(10))
+                            } else if ascii.hasPrefix("0") {
+                                phoneInput = String(ascii.drop(while: { $0 == "0" }).prefix(10))
+                            } else {
+                                phoneInput = String(ascii.prefix(10))
+                            }
+                        }
+                    ),
+                    prompt: Text(
+                        isPhoneFieldFocused
+                            ? "7701234567"
+                            : (isArabic ? "رقم الموبايل (10 أرقام)" : "Mobile number (10 digits)")
+                    )
+                    .foregroundColor(palette.onSurfaceVariant.opacity(0.85))
+                )
+                .keyboardType(.phonePad)
+                .textContentType(.telephoneNumber)
+                .focused($isPhoneFieldFocused)
+                .font(YabaTypography.bodyLargeMedium)
+                .yabaTabularNumerals()
+                .foregroundColor(palette.onSurface)
+                .multilineTextAlignment((isPhoneFieldFocused || !phoneInput.isEmpty) ? .leading : (isArabic ? .trailing : .leading))
+                .environment(\.layoutDirection, (isPhoneFieldFocused || !phoneInput.isEmpty) ? .leftToRight : (isArabic ? .rightToLeft : .leftToRight))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 56)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .fill(palette.surfaceVariant)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .stroke(borderColor, lineWidth: isPhoneFieldFocused || showInvalid ? 1.5 : 1)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isPhoneFieldFocused = true
+            }
+
+            HStack {
+                Text(
+                    showInvalid
+                        ? (isArabic ? "أدخل 10 أرقام تبدأ بـ 7 (يُحذف الصفر تلقائياً)" : "10 digits starting with 7")
+                        : (isArabic ? "مثال: 7701234567 (الصفر يُحذف تلقائياً)" : "e.g. 7701234567 (leading 0 optional)")
+                )
+                .font(YabaTypography.labelSmall)
+                .foregroundColor(showInvalid ? YabaColors.dangerRed : palette.onSurfaceVariant)
+
+                Spacer(minLength: 8)
+
+                Text("\(digitsCount)/10")
+                    .font(YabaTypography.labelSmallBold)
+                    .yabaTabularNumerals()
+                    .foregroundColor(isPhoneValid ? YabaColors.baghdadGreen : palette.onSurfaceVariant)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    @ViewBuilder
+    private func phoneConfirmDialogOverlay(isArabic: Bool) -> some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    showPhoneConfirmAlert = false
+                }
+
+            VStack(spacing: 14) {
+                Circle()
+                    .fill(YabaColors.sandBeigeSoft)
+                    .frame(width: 52, height: 52)
+                    .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    .overlay(
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
+                    )
+
+                Text(isArabic ? "هل هذا رقمك؟" : "Is this your number?")
+                    .font(YabaTypography.headlineMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
+                    .multilineTextAlignment(.center)
+
+                Text(
+                    isArabic
+                        ? "يرجى التأكد من صحة رقم موبايلك قبل إرسال رمز التحقق:"
+                        : "Please verify your mobile number before we send the verification code:"
+                )
+                .font(YabaTypography.bodyMedium)
+                .foregroundColor(palette.onSurfaceVariant)
+                .multilineTextAlignment(.center)
+
+                VStack(spacing: 4) {
+                    Text(formattedInternationalPhone())
+                        .font(YabaTypography.titleLargeExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                        .yabaTabularNumerals()
+                    Text(formattedLocalPhone())
+                        .font(YabaTypography.bodySmallBold)
+                        .foregroundColor(palette.onSurfaceVariant)
+                        .yabaTabularNumerals()
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.surfaceVariant)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(YabaColors.baghdadGreen.opacity(0.25), lineWidth: 1)
+                )
+
+                HStack(spacing: 10) {
+                    Button {
+                        showPhoneConfirmAlert = false
+                        isPhoneFieldFocused = true
+                    } label: {
+                        Text(isArabic ? "لا، تعديل" : "No, edit")
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(palette.onSurface)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(palette.surfaceVariant)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(palette.outline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showPhoneConfirmAlert = false
+                        Task { await proceedAfterPhoneConfirmed(isArabic: isArabic) }
+                    } label: {
+                        Text(isArabic ? "نعم، موافق" : "Yes, confirm")
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(YabaColors.pureWhite)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(YabaColors.baghdadGreen)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(22)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(palette.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(palette.outline, lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.18), radius: 18, y: 8)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 420)
         }
     }
 
@@ -627,66 +832,91 @@ private struct YabaCarIllustrationCard: View {
     @Environment(\.yabaPalette) private var palette
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack {
             Canvas { context, size in
-                let haloRadius = min(size.width, size.height) * 0.44
-                let haloCenter = CGPoint(x: size.width * 0.5, y: size.height * 0.48)
-                let haloRect = CGRect(
-                    x: haloCenter.x - haloRadius,
-                    y: haloCenter.y - haloRadius,
-                    width: haloRadius * 2,
-                    height: haloRadius * 2
+                let center = CGPoint(x: size.width * 0.5, y: size.height * 0.44)
+                let minDim = min(size.width, size.height)
+
+                // Concentric Baghdad Green radial circles matching AuthFlowScreens.kt
+                let outerRadius = minDim * 0.56
+                let outerRect = CGRect(
+                    x: center.x - outerRadius,
+                    y: center.y - outerRadius,
+                    width: outerRadius * 2,
+                    height: outerRadius * 2
                 )
-                context.fill(Path(ellipseIn: haloRect), with: .color(YabaColors.turquoise.opacity(0.14)))
+                context.fill(Path(ellipseIn: outerRect), with: .color(YabaColors.baghdadGreen.opacity(0.07)))
 
-                var road = Path()
-                road.move(to: CGPoint(x: size.width * 0.12, y: size.height * 0.78))
-                road.addLine(to: CGPoint(x: size.width * 0.88, y: size.height * 0.78))
-                context.stroke(road, with: .color(YabaColors.turquoise.opacity(0.35)), lineWidth: 3)
+                let innerRadius = minDim * 0.38
+                let innerRect = CGRect(
+                    x: center.x - innerRadius,
+                    y: center.y - innerRadius,
+                    width: innerRadius * 2,
+                    height: innerRadius * 2
+                )
+                context.stroke(
+                    Path(ellipseIn: innerRect),
+                    with: .color(YabaColors.baghdadGreen.opacity(0.14)),
+                    lineWidth: 1.5
+                )
 
-                let bodyW = size.width * 0.44
-                let bodyH = size.height * 0.24
-                let left = (size.width - bodyW) / 2
-                let top = size.height * 0.52
-                let bodyRect = CGRect(x: left, y: top, width: bodyW, height: bodyH)
-                context.fill(Path(roundedRect: bodyRect, cornerRadius: 12), with: .color(YabaColors.turquoise))
+                // Smooth bezier Baghdad route arc behind centerpiece medallion
+                let startPt = CGPoint(x: size.width * 0.14, y: size.height * 0.58)
+                let endPt = CGPoint(x: size.width * 0.86, y: size.height * 0.34)
+                var routePath = Path()
+                routePath.move(to: startPt)
+                routePath.addCurve(
+                    to: endPt,
+                    control1: CGPoint(x: size.width * 0.36, y: size.height * 0.16),
+                    control2: CGPoint(x: size.width * 0.64, y: size.height * 0.72)
+                )
+                context.stroke(
+                    routePath,
+                    with: .color(YabaColors.baghdadGreen.opacity(0.16)),
+                    style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                )
+                context.stroke(
+                    routePath,
+                    with: .color(YabaColors.baghdadGreen.opacity(0.72)),
+                    style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
+                )
 
-                var roof = Path()
-                roof.move(to: CGPoint(x: left + bodyW * 0.18, y: top))
-                roof.addLine(to: CGPoint(x: left + bodyW * 0.32, y: top - bodyH * 0.72))
-                roof.addLine(to: CGPoint(x: left + bodyW * 0.72, y: top - bodyH * 0.72))
-                roof.addLine(to: CGPoint(x: left + bodyW * 0.86, y: top))
-                roof.closeSubpath()
-                context.fill(roof, with: .color(YabaColors.darkCharcoal))
+                // Ringed start pin (Baghdad Green) & end pin (Historic Gold)
+                let startRing = CGRect(x: startPt.x - 6.5, y: startPt.y - 6.5, width: 13, height: 13)
+                let startCore = CGRect(x: startPt.x - 4.2, y: startPt.y - 4.2, width: 8.4, height: 8.4)
+                context.fill(Path(ellipseIn: startRing), with: .color(YabaColors.pureWhite))
+                context.fill(Path(ellipseIn: startCore), with: .color(YabaColors.baghdadGreen))
 
-                let wheelR: CGFloat = 9
-                let leftWheel = CGRect(x: left + bodyW * 0.24 - wheelR, y: top + bodyH - wheelR, width: wheelR * 2, height: wheelR * 2)
-                let rightWheel = CGRect(x: left + bodyW * 0.76 - wheelR, y: top + bodyH - wheelR, width: wheelR * 2, height: wheelR * 2)
-                context.fill(Path(ellipseIn: leftWheel), with: .color(YabaColors.darkCharcoal))
-                context.fill(Path(ellipseIn: rightWheel), with: .color(YabaColors.darkCharcoal))
+                let endRing = CGRect(x: endPt.x - 6.5, y: endPt.y - 6.5, width: 13, height: 13)
+                let endCore = CGRect(x: endPt.x - 4.2, y: endPt.y - 4.2, width: 8.4, height: 8.4)
+                context.fill(Path(ellipseIn: endRing), with: .color(YabaColors.pureWhite))
+                context.fill(Path(ellipseIn: endCore), with: .color(YabaColors.historicGold))
             }
 
-            Circle()
-                .fill(palette.surface)
-                .frame(width: 36, height: 36)
-                .overlay(
-                    Image(systemName: "car.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(YabaColors.turquoise)
-                )
-                .shadow(color: Color.black.opacity(0.08), radius: 4, y: 2)
-                .padding(12)
+            VStack(spacing: 10) {
+                Circle()
+                    .fill(YabaColors.baghdadGreen)
+                    .frame(width: 64, height: 64)
+                    .overlay(
+                        Circle().stroke(YabaColors.pureWhite, lineWidth: 3)
+                    )
+                    .overlay(
+                        Image(systemName: "car.fill")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundColor(YabaColors.sandBeigeLight)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
 
-            VStack {
-                Spacer()
                 Text("بغداد والعراق • مشاوير سريعة وآمنة")
-                    .font(YabaTypography.labelSmallBold)
+                    .font(YabaTypography.labelSmallExtraBold)
                     .foregroundColor(YabaColors.baghdadGreenDeep)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.88)))
-                    .padding(.bottom, 10)
+                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.94)))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.06), radius: 3, y: 1)
             }
+            .padding(.horizontal, 16)
         }
         .frame(maxWidth: .infinity)
         .frame(height: YabaMetrics.Height.carIllustration)
@@ -696,8 +926,9 @@ private struct YabaCarIllustrationCard: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.illustration, style: .continuous)
-                .stroke(YabaColors.baghdadGreen.opacity(0.22), lineWidth: 1)
+                .stroke(palette.outline, lineWidth: 1)
         )
+        .shadow(color: Color.black.opacity(0.07), radius: 6, y: 3)
     }
 }
 

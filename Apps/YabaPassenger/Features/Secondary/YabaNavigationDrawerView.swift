@@ -63,9 +63,10 @@ struct YabaNavigationDrawerView: View {
                                 .font(YabaTypography.labelSmallBold)
                         }
                         .foregroundColor(YabaColors.sandBeigeLight)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(YabaColors.pureWhite.opacity(0.14)))
+                        .background(Capsule().fill(YabaColors.sandBeige.opacity(0.22)))
+                        .overlay(Capsule().stroke(YabaColors.sandBeige.opacity(0.55), lineWidth: 1))
                     }
                 }
 
@@ -245,6 +246,7 @@ struct YabaNavigationDrawerView: View {
         }
         .frame(maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
+        .clipShape(DrawerEndRoundedShape(radius: 28, isRTL: isArabic))
     }
 
     @ViewBuilder
@@ -296,5 +298,20 @@ struct YabaNavigationDrawerView: View {
         let words = name.split(whereSeparator: { $0.isWhitespace }).prefix(2)
         let chars = words.compactMap { $0.first }.map(String.init).joined()
         return chars.isEmpty ? (isArabic ? "ي" : "Y") : chars
+    }
+}
+
+private struct DrawerEndRoundedShape: Shape {
+    let radius: CGFloat
+    let isRTL: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let corners: UIRectCorner = isRTL ? [.topLeft, .bottomLeft] : [.topRight, .bottomRight]
+        let bezier = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: corners,
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(bezier.cgPath)
     }
 }

@@ -457,73 +457,115 @@ struct ActiveTripPanelView: View {
     private func searchingSection(isArabic: Bool) -> some View {
         let elapsedSeconds = max(0, Int(nowDate.timeIntervalSince(searchStartedAt)))
         let waitingHeadline: String = {
-            if elapsedSeconds < 15 {
-                return isArabic ? "نرسل طلبك لأقرب الكباتن الآن..." : "Sending your request to nearby captains..."
+            if let count = trip.availableCaptainsCount, count > 0 {
+                return isArabic
+                    ? "يتم إرسال طلبك الآن إلى \(count) كباتن متاحين بالقرب منك…"
+                    : "Dispatching your ride to \(count) nearby captains…"
             } else if elapsedSeconds < 45 {
-                return isArabic ? "نوسّع نطاق البحث للعثور على كابتن..." : "Expanding search radius for a captain..."
+                return isArabic
+                    ? "نبحث عن أقرب كابتن متاح لنقطة انطلاقك الآن…"
+                    : "Finding the nearest available captain to your pickup…"
             } else {
-                return isArabic ? "البحث مستمر — بعض المناطق مزدحمة الآن" : "Still searching — nearby demand is high"
+                return isArabic
+                    ? "البحث مستمر — بعض المناطق مزدحمة الآن"
+                    : "Still searching — nearby demand is high"
             }
         }()
 
-        stageTimeline(activeIndex: 1, isArabic: isArabic)
+        // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + SandBeigeLight Fare Pill
+        HStack(spacing: 8) {
+            Text(isArabic ? "جاري البحث عن كابتن قريب" : "Searching for a nearby captain")
+                .font(YabaTypography.titleMediumExtraBold)
+                .foregroundColor(palette.onSurface)
+                .lineLimit(1)
 
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(YabaColors.turquoise.opacity(0.22))
-                    .frame(width: 44, height: 44)
-                    .scaleEffect(searchPulse ? 1.32 : 0.92)
-                    .opacity(searchPulse ? 0.25 : 0.85)
-                Circle()
-                    .fill(YabaColors.turquoise)
-                    .frame(width: 26, height: 26)
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(YabaColors.pureWhite)
-            }
-            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: searchPulse)
-            .onAppear {
-                searchStartedAt = Date()
-                searchPulse = true
-            }
+            Spacer(minLength: 4)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(waitingHeadline)
-                    .font(YabaTypography.titleSmallExtraBold)
-                    .foregroundColor(palette.onSurface)
-                Text(String(format: isArabic ? "وقت البحث: %02d:%02d" : "Search time: %02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
-                    .font(YabaTypography.labelSmallBold)
-                    .yabaTabularNumerals()
-                    .foregroundColor(palette.accentText)
-            }
-
-            Spacer(minLength: 0)
+            Text("\(trip.fareIqd) \(isArabic ? "د.ع" : "IQD")")
+                .font(YabaTypography.labelMediumExtraBold)
+                .yabaTabularNumerals()
+                .foregroundColor(YabaColors.baghdadGreenDeep)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(YabaColors.sandBeigeLight))
+                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
         }
-        .padding(.vertical, 4)
+
+        HStack(spacing: 8) {
+            Text(waitingHeadline)
+                .font(YabaTypography.bodySmall)
+                .foregroundColor(palette.onSurfaceVariant)
+
+            Spacer(minLength: 4)
+
+            Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
+                .font(YabaTypography.labelSmallBold)
+                .yabaTabularNumerals()
+                .foregroundColor(YabaColors.baghdadGreen)
+        }
+        .onAppear {
+            searchStartedAt = Date()
+            searchPulse = true
+        }
 
         ProgressView()
             .progressViewStyle(.linear)
-            .tint(YabaColors.turquoise)
+            .tint(YabaColors.baghdadGreen)
+            .frame(height: 6)
+            .background(Capsule().fill(YabaColors.mintSoft))
+            .clipShape(Capsule())
 
-        if let count = trip.availableCaptainsCount {
-            HStack(spacing: 8) {
+        // Pixel-aligned Pickup -> Dropoff Summary Strip (`SearchingCaptainStepCard` vc23)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
                 Circle()
-                    .fill(YabaColors.successGreen)
-                    .frame(width: 8, height: 8)
-                Text(
-                    isArabic
-                        ? "متاح الآن \(count) كابتن ضمن فئة رحلتك"
-                        : "\(count) captains available now in your tier"
-                )
-                .font(YabaTypography.labelLargeBold)
-                .foregroundColor(palette.onSurface)
-                .yabaTabularNumerals()
+                    .fill(YabaColors.mintSoft)
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Circle()
+                            .fill(YabaColors.pureWhite)
+                            .frame(width: 11, height: 11)
+                            .overlay(
+                                Circle()
+                                    .fill(YabaColors.baghdadGreen)
+                                    .frame(width: 7, height: 7)
+                            )
+                    )
+
+                Text(isArabic ? trip.pickup.addressAr : trip.pickup.addressEn)
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
+
+            Divider()
+                .background(palette.outline)
+                .padding(.leading, 32)
+
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(YabaColors.sandBeigeLight)
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(YabaColors.historicGold)
+                    )
+
+                Text(isArabic ? trip.dropoff.addressAr : trip.dropoff.addressEn)
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.outline, lineWidth: 1))
 
         // Stay inside / background notification notice (`searching_stay_inside_yaba_notice`)
         HStack(spacing: 8) {
@@ -541,7 +583,6 @@ struct ActiveTripPanelView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
 
-        tripDetailsCard(isArabic: isArabic)
         cancelTripButton(isArabic: isArabic)
     }
 

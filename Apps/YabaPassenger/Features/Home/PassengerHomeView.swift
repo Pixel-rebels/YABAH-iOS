@@ -227,6 +227,10 @@ struct PassengerHomeView: View {
             VStack(spacing: 8) {
                 topHeaderBar(isArabic: isArabic)
 
+                if let route = routePayload, activeTrip == nil, bookingStep != .plan, mapPickTarget == nil {
+                    routeTrafficStatusBar(route: route, isArabic: isArabic)
+                }
+
                 if locationManager.isApproximateAccuracy {
                     approximateLocationBanner(isArabic: isArabic)
                 }
@@ -522,29 +526,84 @@ struct PassengerHomeView: View {
 
     @ViewBuilder
     private func topHeaderBar(isArabic: Bool) -> some View {
+        let isPlanningSubStep = (activeTrip == nil && bookingStep != .plan && mapPickTarget == nil)
+
         HStack(spacing: 10) {
-            // RTL Side Drawer Trigger
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                    isDrawerOpen = true
-                }
-            } label: {
-                ZStack {
+            // Start slot: Back on map-pick / Steps 2-4, Hamburger Drawer on Step 1 / Active Trip
+            if mapPickTarget != nil || isPlanningSubStep {
+                Button {
+                    if mapPickTarget != nil {
+                        mapPickTarget = nil
+                        pendingMapPickPoint = nil
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            switch bookingStep {
+                            case .paymentAndPromo:
+                                bookingStep = .selectTier
+                            case .selectTier:
+                                bookingStep = .confirmRoute
+                            case .confirmRoute:
+                                bookingStep = .plan
+                                dropoffPoint = nil
+                                routePayload = nil
+                                fareQuote = nil
+                                sheetDetent = .half
+                            case .plan:
+                                break
+                            }
+                        }
+                    }
+                } label: {
                     Circle()
-                        .fill(palette.surface.opacity(0.95))
+                        .fill(palette.surface.opacity(0.96))
                         .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
-                        .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
-
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(palette.onSurface)
+                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                        .overlay(
+                            Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(palette.onSurface)
+                        )
                 }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        isDrawerOpen = true
+                    }
+                } label: {
+                    Circle()
+                        .fill(palette.surface.opacity(0.96))
+                        .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
+                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                        .overlay(
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundColor(palette.onSurface)
+                        )
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
-            // City Selector Pill / Route Summary Status Bar
-            if let route = routePayload, activeTrip == nil, bookingStep != .plan {
-                routeTrafficStatusBar(route: route, isArabic: isArabic)
+            // Center slot: Pick-Target Pill during Map Pick OR Official SandBeige YABA + City Pill
+            if let pick = mapPickTarget {
+                let isPickupStage = (pick == .pickup)
+                Text(
+                    isPickupStage
+                        ? (isArabic ? "1 / 2 · نقطة الانطلاق" : "1 / 2 · Pickup")
+                        : (pick == .secondStop
+                           ? (isArabic ? "التوقف الإضافي" : "Extra stop")
+                           : (isArabic ? "2 / 2 · نقطة الوصول" : "2 / 2 · Destination"))
+                )
+                .font(YabaTypography.labelLargeExtraBold)
+                .foregroundColor(YabaColors.pureWhite)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(height: 42)
+                .background(Capsule().fill(isPickupStage ? YabaColors.baghdadGreen : YabaColors.historicGold))
+                .overlay(Capsule().stroke(YabaColors.pureWhite.opacity(0.35), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
             } else {
                 Menu {
                     ForEach(cities) { city in
@@ -560,63 +619,105 @@ struct PassengerHomeView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(YabaColors.turquoise)
+                    HStack(spacing: 8) {
+                        YabaBrandWordmark(
+                            lightOnDark: false,
+                            isEnglish: language == .english,
+                            width: 48,
+                            height: 24
+                        )
+
+                        Rectangle()
+                            .fill(YabaColors.baghdadGreen.opacity(0.28))
+                            .frame(width: 1, height: 14)
 
                         Text(selectedCity.map { isArabic ? $0.nameAr : $0.nameEn } ?? (isArabic ? "بغداد" : "Baghdad"))
-                            .font(YabaTypography.titleSmallBold)
-                            .foregroundColor(palette.onSurface)
+                            .font(YabaTypography.labelMediumExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreen)
                             .lineLimit(1)
-
-                        if !cities.isEmpty {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(palette.onSurfaceVariant)
-                        }
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(
-                        Capsule()
-                            .fill(palette.surface.opacity(0.95))
-                            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                    )
+                    .frame(height: 42)
+                    .background(Capsule().fill(YabaColors.sandBeige))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
                 }
             }
 
             Spacer(minLength: 0)
 
-            // Notifications Bell Button with Unread Badge
-            Button {
-                tripSheetInitialFilter = .supportAndNotifications
-                presentedRoute = .notifications
-            } label: {
-                ZStack(alignment: .topTrailing) {
+            // End slot: Search inside Map Pick, Home/Reset on Steps 2-4, Notifications on Home
+            if let pick = mapPickTarget {
+                Button {
+                    mapPickTarget = nil
+                    activeSearchSheet = ActiveSearchTarget(target: pick)
+                } label: {
                     Circle()
-                        .fill(palette.surface.opacity(0.95))
-                        .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
-                        .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
+                        .fill(palette.surface.opacity(0.96))
+                        .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
+                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
                         .overlay(
-                            Image(systemName: "bell.fill")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(palette.onSurface)
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
                         )
+                }
+                .buttonStyle(.plain)
+            } else if isPlanningSubStep {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        bookingStep = .plan
+                        dropoffPoint = nil
+                        secondStopPoint = nil
+                        routePayload = nil
+                        fareQuote = nil
+                        sheetDetent = .half
+                    }
+                } label: {
+                    Circle()
+                        .fill(palette.surface.opacity(0.96))
+                        .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
+                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                        .overlay(
+                            Image(systemName: "house.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
+                        )
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    tripSheetInitialFilter = .supportAndNotifications
+                    presentedRoute = .notifications
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Circle()
+                            .fill(palette.surface.opacity(0.96))
+                            .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                            .overlay(
+                                Image(systemName: "bell.fill")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(palette.onSurface)
+                            )
 
-                    if unreadNotificationsCount > 0 {
-                        Text(unreadNotificationsCount > 9 ? "9+" : "\(unreadNotificationsCount)")
-                            .font(YabaTypography.labelSmallExtraBold)
-                            .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.pureWhite)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(YabaColors.dangerRed))
-                            .offset(x: 3, y: -3)
+                        if unreadNotificationsCount > 0 {
+                            Text(unreadNotificationsCount > 9 ? "9+" : "\(unreadNotificationsCount)")
+                                .font(YabaTypography.labelSmallExtraBold)
+                                .yabaTabularNumerals()
+                                .foregroundColor(YabaColors.pureWhite)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(YabaColors.dangerRed))
+                                .offset(x: 3, y: -3)
+                        }
                     }
                 }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -958,13 +1059,13 @@ struct PassengerHomeView: View {
         )
     }
 
-    // MARK: - Step 1: Plan / Where To
+    // MARK: - Step 1: Plan / Where To (`PlanRouteStepCard` vc23)
 
     @ViewBuilder
     private func planStepContent(isArabic: Bool) -> some View {
-        // Header Row + "الآن / جدولة" Pill (`PlanRouteStepCard` vc23)
+        // Minimal calm header row + SandBeige "الآن / جدولة" Pill
         HStack {
-            Text(isArabic ? "خطّط لمشوارك" : "Plan your ride")
+            Text(isArabic ? "جاهز لمشوارك؟" : "Ready to ride?")
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
             Spacer()
@@ -972,79 +1073,121 @@ struct PassengerHomeView: View {
                 Button {
                     showScheduleRideSheet = true
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "clock.fill")
                             .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
                         Text(isArabic ? "الآن / جدولة" : "Now / Schedule")
-                            .font(YabaTypography.labelMediumBold)
+                            .font(YabaTypography.labelSmallExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
                     }
-                    .foregroundColor(YabaColors.baghdadGreen)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(palette.accentBg))
-                    .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.25), lineWidth: 1))
+                    .background(Capsule().fill(YabaColors.sandBeige))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
         }
 
-        // Primary "Where to?" Pill (`YabaMetrics.Height.searchPill`)
+        // Pinned Pickup Reference Strip (`WarmIvory` 14.dp card with Bookmark + "تعديل" pill)
+        HStack(spacing: 8) {
+            Circle()
+                .fill(YabaColors.baghdadGreen)
+                .frame(width: 10, height: 10)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(isArabic ? "نقطة الانطلاق المثبتة" : "Pinned pickup")
+                    .font(YabaTypography.labelSmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .lineLimit(1)
+                Text(isArabic ? pickupPoint.addressAr : pickupPoint.addressEn)
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                tripSheetInitialFilter = .places
+                presentedRoute = .savedPlaces
+            } label: {
+                Image(systemName: "bookmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                beginMapPickMode(for: .pickup)
+            } label: {
+                Text(isArabic ? "تعديل" : "Edit")
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(YabaColors.sandBeigeSoft))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(palette.surfaceVariant)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(palette.outline, lineWidth: 1)
+        )
+
+        // Primary 58pt Baghdad Green CTA: «إلى أين؟» (`yaba_set_trip_btn` vc23)
         Button {
             activeSearchSheet = ActiveSearchTarget(target: .dropoff)
         } label: {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(YabaColors.turquoise.opacity(0.16))
-                    .frame(width: 36, height: 36)
-                    .overlay(
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(YabaColors.turquoise)
-                    )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
-                         ?? (isArabic ? "إلى أين تذهب؟" : "Where to?"))
-                        .font(YabaTypography.titleMediumExtraBold)
-                        .foregroundColor(palette.onSurface)
-                        .lineLimit(1)
-
-                    Text(isArabic ? "انطلق من: \(pickupPoint.addressAr)" : "Pickup: \(pickupPoint.addressEn)")
-                        .font(YabaTypography.labelSmall)
-                        .foregroundColor(palette.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Image(systemName: isArabic ? "chevron.left" : "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(palette.onSurfaceVariant)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(YabaColors.sandBeigeLight)
+                Text(
+                    dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
+                        ?? (isArabic ? "إلى أين؟" : "Where to?")
+                )
+                .font(YabaTypography.titleMediumExtraBold)
+                .foregroundColor(YabaColors.pureWhite)
+                .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .frame(height: YabaMetrics.Height.searchPill)
-            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surfaceVariant))
-            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.border.opacity(0.6), lineWidth: 1))
+            .frame(maxWidth: .infinity)
+            .frame(height: 58)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(YabaColors.baghdadGreen)
+            )
+            .shadow(color: YabaColors.baghdadGreen.opacity(0.28), radius: 8, y: 4)
         }
         .buttonStyle(.plain)
 
-        // Two Action Tiles ("رابط خريطة" | "أطلب لأهلي") + Pickup/Map Row (`vc23`)
-        HStack(spacing: 8) {
+        // Two Action Tiles ("رابط خريطة" | "أطلب لأهلي") + Map quick button matching `vc23`
+        HStack(spacing: 10) {
             Button {
                 showMapsLinkDialog = true
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "link")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(YabaColors.baghdadGreen)
-                    Text(isArabic ? "رابط خريطة" : "Map link")
+                    Text(isArabic ? "رابط خريطة" : "Maps link")
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
+                .frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
 
@@ -1055,17 +1198,18 @@ struct PassengerHomeView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "figure.2.and.child.holdinghands")
-                        .font(.system(size: 13, weight: .bold))
+                    Image(systemName: showInlineFamilyCard ? "checkmark" : "figure.2.and.child.holdinghands")
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : YabaColors.baghdadGreen)
-                    Text(isArabic ? "أطلب لأهلي" : "Book for family")
+                    Text(isArabic ? "أطلب لأهلي" : "For family")
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : palette.onSurface)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(showInlineFamilyCard ? YabaColors.baghdadGreen : palette.surfaceVariant))
+                .frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(showInlineFamilyCard ? YabaColors.baghdadGreen : palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(showInlineFamilyCard ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
 
@@ -1074,7 +1218,7 @@ struct PassengerHomeView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "mappin.and.ellipse")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(YabaColors.historicGold)
                     Text(isArabic ? "الخريطة" : "Map")
                         .font(YabaTypography.labelMediumBold)
@@ -1082,8 +1226,9 @@ struct PassengerHomeView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
+                .frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
         }
