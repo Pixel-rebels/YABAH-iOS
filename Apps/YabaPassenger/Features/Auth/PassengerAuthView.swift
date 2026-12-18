@@ -1,4 +1,6 @@
+import Combine
 import SwiftUI
+import UIKit
 import YabaCore
 
 /// 1:1 SwiftUI parity with `YabaAuthFlowScreen` (`AuthFlowScreens.kt`) + `AlternateDeviceLostItemDialog`.
@@ -15,21 +17,27 @@ struct PassengerAuthView: View {
     @State private var showPhoneConfirmAlert: Bool = false
     @State private var awaitingOtp: Bool = false
     @State private var otpLength: Int = 6
-    @State private var otpDigits: [String] = Array(repeating: "", count: 6)
-    @State private var resendCountdown: Int = 60
+    @State private var otpCode: String = ""
+    @State private var isOtpFieldFocused: Bool = false
+    @State private var resendAvailableAt: Date = Date()
+    @State private var timerNow: Date = Date()
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
     @State private var showLostItemSheet: Bool = false
     @State private var capabilities: AuthCapabilities?
 
-    @FocusState private var focusedOtpIndex: Int?
+    private let otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var isPhoneValid: Bool {
         GeoMath.normalizeIraqiPhone(phoneInput) != nil
     }
 
-    private var combinedOtpCode: String {
-        otpDigits.prefix(otpLength).joined()
+    private var cleanOtpCode: String {
+        Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
+    }
+
+    private var resendSecondsRemaining: Int {
+        max(0, Int(ceil(resendAvailableAt.timeIntervalSince(timerNow))))
     }
 
     var body: some View {
@@ -50,6 +58,11 @@ struct PassengerAuthView: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
+        .onReceive(otpTimer) { tick in
+            if awaitingOtp {
+                timerNow = tick
+            }
+        }
         .task {
             if capabilities == nil {
                 capabilities = try? await sessionStore.apiClient.fetchAuthCapabilities()
@@ -256,7 +269,8 @@ struct PassengerAuthView: View {
                     Button {
                         errorMessage = nil
                         awaitingOtp = false
-                        otpDigits = Array(repeating: "", count: 6)
+                        otpCode = ""
+                        isOtpFieldFocused = false
                     } label: {
                         Image(systemName: "arrow.forward")
                             .font(.system(size: 17, weight: .bold))
@@ -301,55 +315,76 @@ struct PassengerAuthView: View {
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
 
-                    // OTP digit boxes (always LTR for digits)
-                    HStack(spacing: otpLength > 4 ? 8 : YabaMetrics.Spacing.md) {
-                        ForEach(0..<min(otpLength, otpDigits.count), id: \.self) { index in
-                            let value = otpDigits[index]
-                            let isFilled = !value.isEmpty
-                            let boxSize: CGFloat = otpLength > 4 ? 46 : YabaMetrics.Size.otpBox
+                    // OTP digit boxes (fixed LTR, real digits with zero placeholder dots)
+                    let chars = Array(cleanOtpCode)
+                    let boxSize: CGFloat = otpLength > 4 ? 46 : YabaMetrics.Size.otpBox
 
-                            ZStack {
-                                if value.isEmpty {
-                                    Text("•")
-                                        .font(YabaTypography.headlineSmall)
-                                        .foregroundColor(palette.onSurfaceVariant)
-                                }
+                    ZStack {
+                        HStack(spacing: otpLength > 4 ? 8 : YabaMetrics.Spacing.md) {
+                            ForEach(0..<otpLength, id: \.self) { index in
+                                let digit = index < chars.count ? String(chars[index]) : ""
+                                let isFilled = !digit.isEmpty
+                                let isCurrentTarget = isOtpFieldFocused && index == min(chars.count, max(0, otpLength - 1)) && chars.count < otpLength
 
-                                TextField("", text: Binding(
-                                    get: { index < otpDigits.count ? otpDigits[index] : "" },
-                                    set: { raw in
-                                        handleOtpChange(raw, at: index)
+                                ZStack {
+                                    if isFilled {
+                                        Text(digit)
+                                            .font(YabaTypography.headlineSmallExtraBold)
+                                            .foregroundColor(palette.onSurface)
+                                            .yabaTabularNumerals()
+                                    } else if isCurrentTarget {
+                                        RoundedRectangle(cornerRadius: 1)
+                                            .fill(palette.primary)
+                                            .frame(width: 2, height: 22)
                                     }
-                                ))
-                                .keyboardType(.numberPad)
-                                .textContentType(.oneTimeCode)
-                                .multilineTextAlignment(.center)
-                                .font(YabaTypography.headlineSmallExtraBold)
-                                .foregroundColor(palette.onSurface)
-                                .focused($focusedOtpIndex, equals: index)
-                                .yabaTabularNumerals()
+                                }
+                                .frame(width: boxSize, height: YabaMetrics.Size.otpBox)
+                                .background(
+                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                        .fill(isFilled ? palette.accentBg : palette.surfaceVariant)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                        .stroke(
+                                            (isFilled || isCurrentTarget) ? palette.primary : palette.outline,
+                                            lineWidth: (isFilled || isCurrentTarget) ? 2 : 1
+                                        )
+                                )
                             }
-                            .frame(width: boxSize, height: YabaMetrics.Size.otpBox)
-                            .background(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                    .fill(isFilled ? palette.accentBg : palette.surfaceVariant)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                    .stroke(
-                                        isFilled ? palette.primary : palette.outline,
-                                        lineWidth: isFilled ? 2 : 1
-                                    )
-                            )
                         }
+
+                        OtpBackingTextField(
+                            text: Binding(
+                                get: { cleanOtpCode },
+                                set: { next in
+                                    let normalized = Self.normalizeAsciiDigits(next, maxLength: otpLength)
+                                    if otpCode != normalized {
+                                        otpCode = normalized
+                                    }
+                                    if errorMessage != nil {
+                                        errorMessage = nil
+                                    }
+                                }
+                            ),
+                            isFocused: $isOtpFieldFocused,
+                            maxLength: otpLength,
+                            isDisabled: isLoading
+                        )
+                        .frame(maxWidth: .infinity)
+                        .frame(height: YabaMetrics.Size.otpBox)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        isOtpFieldFocused = true
                     }
                     .environment(\.layoutDirection, .leftToRight)
 
                     // Switch between 4-digit (AWS SNS/WhatsApp OTP) and 6-digit (Supabase SMS) cleanly
                     Button {
+                        errorMessage = nil
                         otpLength = (otpLength == 4) ? 6 : 4
-                        otpDigits = Array(repeating: "", count: 6)
-                        focusedOtpIndex = 0
+                        otpCode = Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
+                        isOtpFieldFocused = true
                     } label: {
                         Text(
                             otpLength == 4
@@ -369,21 +404,23 @@ struct PassengerAuthView: View {
                     YabaPrimaryButton(
                         isArabic ? "تأكيد الدخول" : "Verify & sign in",
                         isLoading: isLoading,
-                        isEnabled: combinedOtpCode.count >= 4
+                        isEnabled: !isLoading && cleanOtpCode.count == otpLength
                     ) {
                         Task { await handleVerifyOtp(isArabic: isArabic) }
                     }
 
+                    let remaining = resendSecondsRemaining
                     Button {
                         Task { await handleResendOtp(isArabic: isArabic) }
                     } label: {
                         Text(
-                            resendCountdown > 0
-                                ? (isArabic ? "إعادة الإرسال بعد \(resendCountdown) ثانية" : "Resend in \(resendCountdown)s")
+                            remaining > 0
+                                ? (isArabic ? "إعادة الإرسال بعد \(remaining) ثانية" : "Resend in \(remaining)s")
                                 : (isArabic ? "إعادة إرسال الرمز" : "Resend code")
                         )
                         .font(YabaTypography.labelLarge)
-                        .foregroundColor(resendCountdown == 0 ? palette.accentText : palette.onSurfaceVariant)
+                        .foregroundColor(remaining == 0 ? palette.accentText : palette.onSurfaceVariant)
+                        .yabaTabularNumerals()
                         .frame(maxWidth: .infinity)
                         .frame(height: YabaMetrics.Height.resendButton)
                         .background(
@@ -392,7 +429,7 @@ struct PassengerAuthView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .disabled(isLoading || resendCountdown > 0)
+                    .disabled(isLoading || remaining > 0)
                 }
                 .padding(YabaMetrics.Spacing.xl)
                 .background(
@@ -409,41 +446,35 @@ struct PassengerAuthView: View {
             .padding(.vertical, YabaMetrics.Spacing.xl)
         }
         .onAppear {
-            focusedOtpIndex = 0
-        }
-        .task(id: awaitingOtp) {
-            guard awaitingOtp else { return }
-            while awaitingOtp && resendCountdown > 0 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if resendCountdown > 0 { resendCountdown -= 1 }
-            }
+            isOtpFieldFocused = true
         }
     }
 
     // MARK: - Actions
 
-    private func handleOtpChange(_ raw: String, at index: Int) {
-        guard index >= 0, index < otpDigits.count else { return }
-        let clean = raw.filter(\.isNumber)
-        if clean.count >= 4 {
-            let nextLength = min(otpDigits.count, clean.count >= 6 ? 6 : otpLength)
-            otpLength = nextLength
-            let chars = Array(clean.prefix(nextLength))
-            for i in 0..<min(chars.count, otpDigits.count) {
-                otpDigits[i] = String(chars[i])
+    private static func normalizeAsciiDigits(_ raw: String, maxLength: Int) -> String {
+        var result = ""
+        result.reserveCapacity(min(raw.count, maxLength))
+        for scalar in raw.unicodeScalars {
+            switch scalar.value {
+            case 0x0030...0x0039:
+                if let ch = UnicodeScalar(scalar.value) {
+                    result.append(Character(ch))
+                }
+            case 0x0660...0x0669:
+                if let ch = UnicodeScalar(scalar.value - 0x0660 + 0x0030) {
+                    result.append(Character(ch))
+                }
+            case 0x06F0...0x06F9:
+                if let ch = UnicodeScalar(scalar.value - 0x06F0 + 0x0030) {
+                    result.append(Character(ch))
+                }
+            default:
+                continue
             }
-            focusedOtpIndex = max(0, min(otpDigits.count - 1, chars.count - 1))
-        } else if let last = clean.last {
-            otpDigits[index] = String(last)
-            if index + 1 < min(otpLength, otpDigits.count) {
-                focusedOtpIndex = index + 1
-            }
-        } else {
-            otpDigits[index] = ""
-            if index > 0 {
-                focusedOtpIndex = index - 1
-            }
+            if result.count >= maxLength { break }
         }
+        return result
     }
 
     private func handleContinue(isArabic: Bool) async {
@@ -505,8 +536,12 @@ struct PassengerAuthView: View {
             }
 
             _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: phoneInput)
-            resendCountdown = 60
+            otpCode = ""
+            let now = Date()
+            timerNow = now
+            resendAvailableAt = now.addingTimeInterval(60)
             awaitingOtp = true
+            isOtpFieldFocused = true
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(isArabic: isArabic)
         } catch {
@@ -515,8 +550,10 @@ struct PassengerAuthView: View {
     }
 
     private func handleVerifyOtp(isArabic: Bool) async {
+        guard !isLoading else { return }
         errorMessage = nil
-        guard combinedOtpCode.count == otpLength else {
+        let codeToVerify = cleanOtpCode
+        guard codeToVerify.count == otpLength else {
             errorMessage = isArabic
                 ? "أدخل رمز التحقق المكوّن من \(otpLength) أرقام"
                 : "Enter the \(otpLength)-digit verification code"
@@ -529,7 +566,7 @@ struct PassengerAuthView: View {
         do {
             var session = try await sessionStore.apiClient.verifyPhoneOTP(
                 rawPhone: phoneInput,
-                code: combinedOtpCode
+                code: codeToVerify
             )
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if isSignUpMode && trimmedName.count >= 2 && session.fullName.isEmpty {
@@ -540,6 +577,7 @@ struct PassengerAuthView: View {
             }
             showPhoneConfirmAlert = false
             showTermsSheet = false
+            isOtpFieldFocused = false
             await sessionStore.finalizeAuthenticatedSession(session)
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(isArabic: isArabic)
@@ -549,13 +587,18 @@ struct PassengerAuthView: View {
     }
 
     private func handleResendOtp(isArabic: Bool) async {
+        guard !isLoading else { return }
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }
 
         do {
             _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: phoneInput)
-            resendCountdown = 60
+            otpCode = ""
+            let now = Date()
+            timerNow = now
+            resendAvailableAt = now.addingTimeInterval(60)
+            isOtpFieldFocused = true
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(isArabic: isArabic)
         } catch {
@@ -818,5 +861,165 @@ private struct AlternateDeviceLostItemSheet: View {
         } catch {
             errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
         }
+    }
+}
+
+// MARK: - Crash-Proof Single-Field UIKit Backing Input for OTP Boxes
+
+private struct OtpBackingTextField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let maxLength: Int
+    let isDisabled: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> OtpNoMenuTextField {
+        let tf = OtpNoMenuTextField(frame: .zero)
+        tf.delegate = context.coordinator
+        tf.keyboardType = .numberPad
+        tf.textContentType = .oneTimeCode
+        tf.autocorrectionType = .no
+        tf.spellCheckingType = .no
+        tf.smartDashesType = .no
+        tf.smartQuotesType = .no
+        tf.isSecureTextEntry = false
+        tf.textAlignment = .center
+        tf.semanticContentAttribute = .forceLeftToRight
+        tf.textColor = .clear
+        tf.tintColor = .clear
+        tf.backgroundColor = .clear
+        tf.onMoveToWindow = { [weak tf, weak coordinator = context.coordinator] in
+            guard let tf, let coordinator else { return }
+            if coordinator.parent.isFocused && !coordinator.parent.isDisabled && !tf.isFirstResponder {
+                DispatchQueue.main.async {
+                    if !tf.isFirstResponder && tf.window != nil {
+                        tf.becomeFirstResponder()
+                    }
+                }
+            }
+        }
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingDidBegin), for: .editingDidBegin)
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingDidEnd), for: .editingDidEnd)
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        return tf
+    }
+
+    func updateUIView(_ uiView: OtpNoMenuTextField, context: Context) {
+        context.coordinator.parent = self
+        uiView.isEnabled = !isDisabled
+
+        let normalized = Coordinator.asciiDigits(text, maxLength: maxLength)
+        if uiView.text != normalized {
+            uiView.text = normalized
+        }
+
+        if isFocused && !isDisabled {
+            if !uiView.isFirstResponder && uiView.window != nil {
+                DispatchQueue.main.async {
+                    if !uiView.isFirstResponder && uiView.window != nil {
+                        uiView.becomeFirstResponder()
+                    }
+                }
+            }
+        } else if uiView.isFirstResponder {
+            DispatchQueue.main.async {
+                if uiView.isFirstResponder {
+                    uiView.resignFirstResponder()
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: OtpBackingTextField
+
+        init(_ parent: OtpBackingTextField) {
+            self.parent = parent
+        }
+
+        static func asciiDigits(_ raw: String, maxLength: Int) -> String {
+            var out = ""
+            out.reserveCapacity(min(raw.count, maxLength))
+            for scalar in raw.unicodeScalars {
+                switch scalar.value {
+                case 0x0030...0x0039:
+                    if let ch = UnicodeScalar(scalar.value) { out.append(Character(ch)) }
+                case 0x0660...0x0669:
+                    if let ch = UnicodeScalar(scalar.value - 0x0660 + 0x0030) { out.append(Character(ch)) }
+                case 0x06F0...0x06F9:
+                    if let ch = UnicodeScalar(scalar.value - 0x06F0 + 0x0030) { out.append(Character(ch)) }
+                default:
+                    continue
+                }
+                if out.count >= maxLength { break }
+            }
+            return out
+        }
+
+        @objc func editingDidBegin() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.parent.isFocused else { return }
+                self.parent.isFocused = true
+            }
+        }
+
+        @objc func editingDidEnd() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.parent.isFocused else { return }
+                self.parent.isFocused = false
+            }
+        }
+
+        @objc func editingChanged(_ sender: UITextField) {
+            let normalized = Self.asciiDigits(sender.text ?? "", maxLength: parent.maxLength)
+            if sender.text != normalized {
+                sender.text = normalized
+            }
+            if parent.text != normalized {
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.text = normalized
+                }
+            }
+        }
+
+        func textField(
+            _ textField: UITextField,
+            shouldChangeCharactersIn range: NSRange,
+            replacementString string: String
+        ) -> Bool {
+            let current = textField.text ?? ""
+            guard let swiftRange = Range(range, in: current) else { return false }
+            let candidate = current.replacingCharacters(in: swiftRange, with: string)
+            let normalized = Self.asciiDigits(candidate, maxLength: parent.maxLength)
+            textField.text = normalized
+            let end = textField.endOfDocument
+            textField.selectedTextRange = textField.textRange(from: end, to: end)
+            if parent.text != normalized {
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.text = normalized
+                }
+            }
+            return false
+        }
+    }
+}
+
+private final class OtpNoMenuTextField: UITextField {
+    var onMoveToWindow: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            onMoveToWindow?()
+        }
+    }
+
+    override func caretRect(for position: UITextPosition) -> CGRect { .zero }
+    override func selectionRects(for range: UITextRange) -> [UITextSelectionRect] { [] }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(UIResponderStandardEditActions.paste(_:))
     }
 }
