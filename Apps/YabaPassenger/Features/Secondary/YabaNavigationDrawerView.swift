@@ -307,6 +307,7 @@ private struct DrawerEndRoundedShape: Shape {
     let isRTL: Bool
 
     func path(in rect: CGRect) -> Path {
+        guard rect.width > 0, rect.height > 0 else { return Path() }
         let corners: UIRectCorner = isRTL ? [.topLeft, .bottomLeft] : [.topRight, .bottomRight]
         let bezier = UIBezierPath(
             roundedRect: rect,

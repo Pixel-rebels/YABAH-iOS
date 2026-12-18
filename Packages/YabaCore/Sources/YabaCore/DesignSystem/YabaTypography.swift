@@ -55,6 +55,33 @@ public enum YabaTypography {
 
     private static let fontCache = FontCache()
 
+    /// Resolves font URLs from `Bundle.main` or `YabaCore_YabaCore.bundle` without invoking
+    /// SwiftPM `Bundle.module`'s `fatalError` if bundle packaging layout differs in an IPA.
+    private static func safeFontURL(fileName: String) -> URL? {
+        if let url = Bundle.main.url(forResource: fileName, withExtension: "ttf", subdirectory: "Fonts")
+            ?? Bundle.main.url(forResource: fileName, withExtension: "ttf") {
+            return url
+        }
+
+        let candidateParents: [URL?] = [
+            Bundle.main.resourceURL,
+            Bundle.main.bundleURL,
+            Bundle(for: FontCache.self).resourceURL,
+            Bundle(for: FontCache.self).bundleURL
+        ]
+        for parent in candidateParents {
+            guard let bundleURL = parent?.appendingPathComponent("YabaCore_YabaCore.bundle"),
+                  let resourceBundle = Bundle(url: bundleURL) else {
+                continue
+            }
+            if let url = resourceBundle.url(forResource: fileName, withExtension: "ttf", subdirectory: "Fonts")
+                ?? resourceBundle.url(forResource: fileName, withExtension: "ttf") {
+                return url
+            }
+        }
+        return nil
+    }
+
     /// Call once at app launch (`YabaPassengerApp` / `YabaCaptainApp`). Safe to call repeatedly.
     public static func registerBundledFontsIfNeeded() {
         fontCache.lock.lock()
@@ -63,8 +90,7 @@ public enum YabaTypography {
         fontCache.hasRegisteredFonts = true
 
         for variant in IBMPlexWeight.allCases {
-            guard let url = Bundle.module.url(forResource: variant.fileName, withExtension: "ttf", subdirectory: "Fonts")
-                ?? Bundle.module.url(forResource: variant.fileName, withExtension: "ttf") else {
+            guard let url = safeFontURL(fileName: variant.fileName) else {
                 continue
             }
             var errorRef: Unmanaged<CFError>?
@@ -79,8 +105,7 @@ public enum YabaTypography {
         }
 
         for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
-            if let url = Bundle.module.url(forResource: extraFont, withExtension: "ttf", subdirectory: "Fonts")
-                ?? Bundle.module.url(forResource: extraFont, withExtension: "ttf") {
+            if let url = safeFontURL(fileName: extraFont) {
                 var errorRef: Unmanaged<CFError>?
                 _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
             }

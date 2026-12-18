@@ -284,6 +284,10 @@ jobs:
           APP_CF_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
           APP_MBX=$(/usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
           echo "Verified IPA GoogleService-Info.plist (BUNDLE_ID=$APP_FB_BUNDLE, PROJECT_ID=$APP_FB_PROJ, CFBundleVersion=$APP_CF_VER)"
+          if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaPassenger.app/ibm_plex_sans_arabic_regular.ttf"; then
+            echo "::error::Bundled Arabic fonts are MISSING from YabaPassenger.app inside $IPA_FILE"
+            exit 1
+          fi
           if [ -z "$APP_MBX" ] || [[ "$APP_MBX" == *'$('* ]]; then
             echo "::error::MBXAccessToken was not injected properly into YabaPassenger.app/Info.plist"
             exit 1

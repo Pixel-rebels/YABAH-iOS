@@ -286,36 +286,44 @@ struct PassengerAuthView: View {
                         .environment(\.layoutDirection, .leftToRight)
                 }
 
-                TextField(
-                    "",
-                    text: Binding(
-                        get: { phoneInput },
-                        set: { incoming in
-                            let ascii = Self.normalizeAsciiDigits(incoming, maxLength: 16)
-                            if ascii.hasPrefix("964"), ascii.count > 10 {
-                                phoneInput = String(ascii.dropFirst(3).prefix(10))
-                            } else if ascii.hasPrefix("0") {
-                                phoneInput = String(ascii.drop(while: { $0 == "0" }).prefix(10))
-                            } else {
-                                phoneInput = String(ascii.prefix(10))
+                ZStack(alignment: isArabic ? .trailing : .leading) {
+                    if phoneInput.isEmpty {
+                        Text(
+                            isPhoneFieldFocused
+                                ? "7701234567"
+                                : (isArabic ? "رقم الموبايل (10 أرقام)" : "Mobile number (10 digits)")
+                        )
+                        .font(YabaTypography.bodyLargeMedium)
+                        .foregroundColor(palette.onSurfaceVariant.opacity(0.85))
+                        .frame(maxWidth: .infinity, alignment: isPhoneFieldFocused ? .leading : (isArabic ? .trailing : .leading))
+                        .allowsHitTesting(false)
+                    }
+
+                    TextField(
+                        "",
+                        text: Binding(
+                            get: { phoneInput },
+                            set: { incoming in
+                                let ascii = Self.normalizeAsciiDigits(incoming, maxLength: 16)
+                                if ascii.hasPrefix("964"), ascii.count > 10 {
+                                    phoneInput = String(ascii.dropFirst(3).prefix(10))
+                                } else if ascii.hasPrefix("0") {
+                                    phoneInput = String(ascii.drop(while: { $0 == "0" }).prefix(10))
+                                } else {
+                                    phoneInput = String(ascii.prefix(10))
+                                }
                             }
-                        }
-                    ),
-                    prompt: Text(
-                        isPhoneFieldFocused
-                            ? "7701234567"
-                            : (isArabic ? "رقم الموبايل (10 أرقام)" : "Mobile number (10 digits)")
+                        )
                     )
-                    .foregroundColor(palette.onSurfaceVariant.opacity(0.85))
-                )
-                .keyboardType(.phonePad)
-                .textContentType(.telephoneNumber)
-                .focused($isPhoneFieldFocused)
-                .font(YabaTypography.bodyLargeMedium)
-                .yabaTabularNumerals()
-                .foregroundColor(palette.onSurface)
-                .multilineTextAlignment(.leading)
-                .environment(\.layoutDirection, (isPhoneFieldFocused || !phoneInput.isEmpty) ? .leftToRight : (isArabic ? .rightToLeft : .leftToRight))
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                    .focused($isPhoneFieldFocused)
+                    .font(YabaTypography.bodyLargeMedium)
+                    .yabaTabularNumerals()
+                    .foregroundColor(palette.onSurface)
+                    .multilineTextAlignment(.leading)
+                    .environment(\.layoutDirection, .leftToRight)
+                }
             }
             .padding(.horizontal, 14)
             .frame(height: 56)
@@ -1171,6 +1179,7 @@ private struct OtpBackingTextField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: OtpBackingTextField
         var pendingText: String?
+        private var isAdjustingSelection = false
 
         init(_ parent: OtpBackingTextField) {
             self.parent = parent
@@ -1223,11 +1232,13 @@ private struct OtpBackingTextField: UIViewRepresentable {
         }
 
         func textFieldDidChangeSelection(_ textField: UITextField) {
-            guard textField.isFirstResponder else { return }
+            guard !isAdjustingSelection, textField.window != nil, textField.isFirstResponder else { return }
             let end = textField.endOfDocument
             if let range = textField.textRange(from: end, to: end),
                textField.selectedTextRange != range {
+                isAdjustingSelection = true
                 textField.selectedTextRange = range
+                isAdjustingSelection = false
             }
         }
 
@@ -1248,9 +1259,11 @@ private struct OtpBackingTextField: UIViewRepresentable {
                 return false
             }
             let normalized = Self.asciiDigits(candidate, maxLength: parent.maxLength)
+            isAdjustingSelection = true
             textField.text = normalized
             let end = textField.endOfDocument
             textField.selectedTextRange = textField.textRange(from: end, to: end)
+            isAdjustingSelection = false
             if parent.text != normalized {
                 pendingText = normalized
                 DispatchQueue.main.async { [weak self] in

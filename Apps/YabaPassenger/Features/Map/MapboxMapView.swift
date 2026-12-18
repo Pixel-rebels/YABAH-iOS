@@ -148,22 +148,30 @@ public struct MapboxMapView: UIViewRepresentable {
     }
 
     public func makeUIView(context: Context) -> UIView {
+        let isDark = effectiveDark
         // Guard against Mapbox v11 fatal assertion when accessToken is empty/slow to fetch.
         guard Self.isMapboxTokenConfigured() else {
             let fallback = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-            fallback.backgroundColor = UIColor(hex: 0xFAF8F4)
+            fallback.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
             return fallback
         }
 
+        let initialFrame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let container = SafeMapContainerView(frame: initialFrame)
+        container.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
+
         let pitch: CGFloat = show3dBuildings && cameraZoom >= 14.0 ? 35.0 : 0.0
         let initialCamera = CameraOptions(center: cameraTarget, zoom: cameraZoom, pitch: pitch)
-        let initOptions = MapInitOptions(cameraOptions: initialCamera)
-        let mapView = MapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), mapInitOptions: initOptions)
-
-        let isDark = effectiveDark
-        mapView.mapboxMap.loadStyle(isDark ? .dark : .streets)
+        let initOptions = MapInitOptions(
+            cameraOptions: initialCamera,
+            styleURI: isDark ? .dark : .streets
+        )
+        let mapView = MapView(frame: initialFrame, mapInitOptions: initOptions)
+        mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mapView.location.options.puckType = .puck2D()
         mapView.gestures.delegate = context.coordinator
+
+        container.attach(mapView: mapView)
 
         let routeCasingManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-casing")
         let routeLineManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-line")
@@ -180,12 +188,13 @@ public struct MapboxMapView: UIViewRepresentable {
             captainManager: captainManager,
             isDark: isDark
         )
-        return mapView
+        return container
     }
 
     public func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self
-        guard let mapView = uiView as? MapView else { return }
+        guard let container = uiView as? SafeMapContainerView,
+              let mapView = container.mapView else { return }
         let isDark = effectiveDark
         context.coordinator.syncStyleIfNeeded(isDark: isDark, mapView: mapView)
         context.coordinator.syncCameraIfNeeded(mapView: mapView)
@@ -234,6 +243,7 @@ public struct MapboxMapView: UIViewRepresentable {
             cancelables.removeAll()
         }
 
+        @MainActor
         func configure(
             mapView: MapView,
             routeCasingManager: PolylineAnnotationManager,
@@ -253,9 +263,9 @@ public struct MapboxMapView: UIViewRepresentable {
             self.lastCommandId = parent.cameraCommandId
 
             let token = mapView.mapboxMap.onMapIdle.observe { [weak self] _ in
-                guard let self, let mv = self.mapView else { return }
-                let center = mv.mapboxMap.cameraState.center
-                DispatchQueue.main.async {
+                Task { @MainActor [weak self] in
+                    guard let self, let mv = self.mapView else { return }
+                    let center = mv.mapboxMap.cameraState.center
                     self.parent.onDragStateChanged(false)
                     self.parent.onCameraIdle(center)
                 }
@@ -509,24 +519,55 @@ public struct MapboxMapView: UIViewRepresentable {
 }
 
 #if canImport(MapboxMaps)
+/// Protects `MapView` (Metal surface) from Mapbox v11 `size is empty` assertions during zero-frame SwiftUI transitions.
+private final class SafeMapContainerView: UIView {
+    private(set) weak var mapView: MapView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    func attach(mapView: MapView) {
+        self.mapView = mapView
+        if bounds.width >= 1, bounds.height >= 1 {
+            mapView.frame = bounds
+        }
+        addSubview(mapView)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let mapView, bounds.width >= 1, bounds.height >= 1 else { return }
+        if mapView.frame != bounds {
+            mapView.frame = bounds
+        }
+    }
+}
+
 extension MapboxMapView.Coordinator: GestureManagerDelegate {
-    public func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
+    public nonisolated func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
         if gestureType == .pan {
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.parent.onDragStateChanged(true)
             }
         }
     }
 
-    public func gestureManager(_ gestureManager: GestureManager, didEnd gestureType: GestureType, willAnimate: Bool) {
+    public nonisolated func gestureManager(_ gestureManager: GestureManager, didEnd gestureType: GestureType, willAnimate: Bool) {
         if gestureType == .pan && !willAnimate {
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.parent.onDragStateChanged(false)
             }
         }
     }
 
-    public func gestureManager(_ gestureManager: GestureManager, didEndAnimatingFor gestureType: GestureType) {}
+    public nonisolated func gestureManager(_ gestureManager: GestureManager, didEndAnimatingFor gestureType: GestureType) {}
 }
 #else
 extension MapboxMapView.Coordinator: MKMapViewDelegate {

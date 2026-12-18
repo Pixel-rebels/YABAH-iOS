@@ -79,8 +79,8 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
             }
         }
         #else
-        Task { @MainActor in
-            await sessionStore?.registerPushToken(hexToken)
+        Task { @MainActor [weak self] in
+            await self?.sessionStore?.registerPushToken(hexToken)
         }
         #endif
     }
@@ -217,7 +217,7 @@ struct YabaPassengerApp: App {
     }
 
     /// Reads `MBXAccessToken` safely from `Bundle.main` (`Info.plist`) or environment without hardcoding secrets.
-    private static func configureMapboxTokenFromEnvironmentOrPlist() {
+    static func configureMapboxTokenFromEnvironmentOrPlist() {
         let plistToken = (Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let envToken = (ProcessInfo.processInfo.environment["MAPBOX_ACCESS_TOKEN"]
@@ -308,6 +308,7 @@ final class PassengerSessionStore: ObservableObject {
         self.interactiveSoundsEnabled = defaults.object(forKey: "yaba_interactive_sounds") as? Bool ?? true
         self.tripNotificationSoundsEnabled = defaults.object(forKey: "yaba_trip_notif_sounds") as? Bool ?? true
         self.vibrationEnabled = defaults.object(forKey: "yaba_vibration") as? Bool ?? true
+        YabaPassengerApp.configureMapboxTokenFromEnvironmentOrPlist()
         #if canImport(MapboxMaps)
         self.isMapboxTokenReady = !MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         #else
