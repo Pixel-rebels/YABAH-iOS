@@ -256,7 +256,7 @@ public extension ApiClient {
             body: payload,
             requireUserToken: true
         )
-        return envelope.trip
+        return envelope.details ?? envelope.trip
     }
 
     func fetchTripDetails(tripId: String) async throws -> ActiveTripSummary? {
@@ -269,7 +269,7 @@ public extension ApiClient {
             ],
             requireUserToken: true
         )
-        return envelope.trip
+        return envelope.details ?? envelope.trip
     }
 
     func fetchTripHistory() async throws -> [ActiveTripSummary] {
@@ -282,6 +282,33 @@ public extension ApiClient {
         return envelope.trips ?? []
     }
 
+    func previewPromo(code: String, amountIqd: Int, cityId: Int = 1) async throws -> PromoPreviewResult {
+        struct PromoPreviewBody: Encodable {
+            let action: String
+            let promoCode: String
+            let amountIqd: Int
+            let cityId: Int
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case promoCode = "promo_code"
+                case amountIqd = "amount_iqd"
+                case cityId = "city_id"
+            }
+        }
+        return try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: PromoPreviewBody(
+                action: YabaEndpoints.Trips.Action.previewPromo.rawValue,
+                promoCode: code.trimmingCharacters(in: .whitespacesAndNewlines),
+                amountIqd: max(1, amountIqd),
+                cityId: cityId
+            ),
+            requireUserToken: true
+        )
+    }
+
     func transitionTrip(_ request: TransitionTripRequest) async throws {
         let _: TripActionEnvelope = try await send(
             path: YabaEndpoints.Trips.taxiTrips,
@@ -291,11 +318,455 @@ public extension ApiClient {
         )
     }
 
-    func rateCompletedTrip(tripId: String, stars: Int, comment: String? = nil) async throws {
-        let _: TripActionEnvelope = try await send(
+    func cancelPassengerTripControlled(
+        tripId: String,
+        reasonCode: String,
+        reasonNote: String? = nil,
+        reasonText: String? = nil,
+        onlyIfSearching: Bool = false,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> ControlledCancelResult {
+        struct ControlledCancelBody: Encodable {
+            let action: String
+            let tripId: String
+            let tripAction: String
+            let reasonCode: String
+            let reasonNote: String?
+            let reason: String?
+            let idempotencyKey: String
+            let onlyIfSearching: Bool?
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case tripAction = "trip_action"
+                case reasonCode = "reason_code"
+                case reasonNote = "reason_note"
+                case reason
+                case idempotencyKey = "idempotency_key"
+                case onlyIfSearching = "only_if_searching"
+            }
+        }
+
+        return try await send(
             path: YabaEndpoints.Trips.taxiTrips,
             method: "POST",
-            body: RateTripRequest(tripId: tripId, stars: stars, comment: comment),
+            body: ControlledCancelBody(
+                action: YabaEndpoints.Trips.Action.transitionTrip.rawValue,
+                tripId: tripId,
+                tripAction: "cancel",
+                reasonCode: reasonCode,
+                reasonNote: reasonNote,
+                reason: reasonText ?? reasonNote ?? reasonCode,
+                idempotencyKey: idempotencyKey,
+                onlyIfSearching: onlyIfSearching ? true : nil
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func rateCompletedTrip(
+        tripId: String,
+        stars: Int,
+        comment: String? = nil,
+        tags: [String]? = nil,
+        tipIqd: Int? = nil,
+        addFavorite: Bool? = nil
+    ) async throws {
+        struct DirectRateBody: Encodable {
+            let stars: Int
+            let comment: String?
+            let tags: [String]?
+            let addFavorite: Bool?
+
+            enum CodingKeys: String, CodingKey {
+                case stars, comment, tags
+                case addFavorite = "add_favorite"
+            }
+        }
+        do {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.PassengerRest.rateTrip(tripId: tripId),
+                method: "POST",
+                body: DirectRateBody(
+                    stars: stars,
+                    comment: comment,
+                    tags: tags.map { Array($0.prefix(10)) },
+                    addFavorite: (stars == 5 && addFavorite == true) ? true : nil
+                ),
+                requireUserToken: true
+            )
+        } catch let apiError as ApiError where apiError.statusCode == 404 {
+            let _: TripActionEnvelope = try await send(
+                path: YabaEndpoints.Trips.taxiTrips,
+                method: "POST",
+                body: RateTripRequest(tripId: tripId, stars: stars, comment: comment, tags: tags, tipIqd: tipIqd, addFavorite: addFavorite),
+                requireUserToken: true
+            )
+        }
+    }
+
+    func convertRoundTripToOneWay(tripId: String) async throws -> ActiveTripSummary? {
+        let envelope: TripActionEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.convertRoundTripToOneWay.rawValue,
+                "trip_id": tripId
+            ],
+            requireUserToken: true
+        )
+        return envelope.details ?? envelope.trip
+    }
+
+    // MARK: - 4B. Mid-Trip Destination Change, Pickup Spot, Termination & Enforcement
+
+    func initDestinationChange(tripId: String) async throws -> DestinationChangeInitData {
+        try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.initDestinationChange.rawValue,
+                "trip_id": tripId
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func previewDestinationChange(
+        tripId: String,
+        tripMode: TripBookingMode,
+        isReturnToPickupShortcut: Bool = false,
+        returnEndpointType: String? = nil,
+        dropoff: LatLngPoint?,
+        secondStop: LatLngPoint? = nil,
+        anchor: DestinationChangeAnchor? = nil
+    ) async throws -> DestinationChangePreview {
+        struct DestChangeBody: Encodable {
+            let action: String
+            let tripId: String
+            let tripMode: String
+            let isReturnToPickupShortcut: Bool
+            let returnEndpointType: String?
+            let dropoff: QuoteWaypointInput?
+            let secondStop: QuoteWaypointInput?
+            let anchorLatitude: Double?
+            let anchorLongitude: Double?
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case tripMode = "trip_mode"
+                case isReturnToPickupShortcut = "is_return_to_pickup_shortcut"
+                case returnEndpointType = "return_endpoint_type"
+                case dropoff
+                case secondStop = "second_stop"
+                case anchorLatitude = "anchor_latitude"
+                case anchorLongitude = "anchor_longitude"
+            }
+        }
+
+        return try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: DestChangeBody(
+                action: YabaEndpoints.Trips.Action.previewDestinationChange.rawValue,
+                tripId: tripId,
+                tripMode: tripMode.rawValue,
+                isReturnToPickupShortcut: isReturnToPickupShortcut,
+                returnEndpointType: returnEndpointType,
+                dropoff: dropoff.map(QuoteWaypointInput.init(point:)),
+                secondStop: secondStop.map(QuoteWaypointInput.init(point:)),
+                anchorLatitude: anchor?.latitude,
+                anchorLongitude: anchor?.longitude
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func requestDestinationChange(
+        tripId: String,
+        tripMode: TripBookingMode,
+        isReturnToPickupShortcut: Bool = false,
+        returnEndpointType: String? = nil,
+        dropoff: LatLngPoint?,
+        secondStop: LatLngPoint? = nil,
+        anchor: DestinationChangeAnchor? = nil,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> TripDestinationChangeRecord? {
+        struct RequestDestChangeBody: Encodable {
+            let action: String
+            let tripId: String
+            let tripMode: String
+            let isReturnToPickupShortcut: Bool
+            let returnEndpointType: String?
+            let dropoff: QuoteWaypointInput?
+            let secondStop: QuoteWaypointInput?
+            let anchorLatitude: Double?
+            let anchorLongitude: Double?
+            let idempotencyKey: String
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case tripMode = "trip_mode"
+                case isReturnToPickupShortcut = "is_return_to_pickup_shortcut"
+                case returnEndpointType = "return_endpoint_type"
+                case dropoff
+                case secondStop = "second_stop"
+                case anchorLatitude = "anchor_latitude"
+                case anchorLongitude = "anchor_longitude"
+                case idempotencyKey = "idempotency_key"
+            }
+        }
+        struct DestChangeResultEnvelope: Decodable {
+            let change: TripDestinationChangeRecord?
+        }
+
+        let res: DestChangeResultEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: RequestDestChangeBody(
+                action: YabaEndpoints.Trips.Action.requestDestinationChange.rawValue,
+                tripId: tripId,
+                tripMode: tripMode.rawValue,
+                isReturnToPickupShortcut: isReturnToPickupShortcut,
+                returnEndpointType: returnEndpointType,
+                dropoff: dropoff.map(QuoteWaypointInput.init(point:)),
+                secondStop: secondStop.map(QuoteWaypointInput.init(point:)),
+                anchorLatitude: anchor?.latitude,
+                anchorLongitude: anchor?.longitude,
+                idempotencyKey: idempotencyKey
+            ),
+            requireUserToken: true
+        )
+        return res.change
+    }
+
+    func fetchDestinationChangeState(tripId: String) async throws -> DestinationChangeStateSnapshot {
+        try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.getDestinationChangeState.rawValue,
+                "trip_id": tripId
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func fetchOpenFareRevision(tripId: String) async throws -> FareRevision? {
+        let envelope: FareRevisionEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.fareRevision.rawValue,
+                "trip_id": tripId
+            ],
+            requireUserToken: true
+        )
+        return envelope.revision
+    }
+
+    func respondFareRevision(revisionId: String, accept: Bool) async throws {
+        struct RespondBody: Encodable {
+            let action: String
+            let revisionId: String
+            let accept: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case revisionId = "revision_id"
+                case accept
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: RespondBody(
+                action: YabaEndpoints.Trips.Action.respondFareRevision.rawValue,
+                revisionId: revisionId,
+                accept: accept
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func updatePickupSpot(
+        tripId: String,
+        point: LatLngPoint,
+        gateLabel: String? = nil,
+        landmarkNote: String? = nil,
+        venueGateId: String? = nil
+    ) async throws {
+        struct UpdateSpotBody: Encodable {
+            let action: String
+            let tripId: String
+            let pickupLatitude: Double
+            let pickupLongitude: Double
+            let pickupAddress: String
+            let pickupGateLabel: String?
+            let pickupLandmarkNote: String?
+            let pickupVenueGateId: String?
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case pickupLatitude = "pickup_latitude"
+                case pickupLongitude = "pickup_longitude"
+                case pickupAddress = "pickup_address"
+                case pickupGateLabel = "pickup_gate_label"
+                case pickupLandmarkNote = "pickup_landmark_note"
+                case pickupVenueGateId = "pickup_venue_gate_id"
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: UpdateSpotBody(
+                action: YabaEndpoints.Trips.Action.updatePickupSpot.rawValue,
+                tripId: tripId,
+                pickupLatitude: point.lat,
+                pickupLongitude: point.lng,
+                pickupAddress: point.addressAr.isEmpty ? point.addressEn : point.addressAr,
+                pickupGateLabel: gateLabel,
+                pickupLandmarkNote: landmarkNote,
+                pickupVenueGateId: venueGateId
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func dropoffAction(
+        tripId: String,
+        action: String,
+        lat: Double? = nil,
+        lng: Double? = nil,
+        reason: String? = nil
+    ) async throws {
+        struct DropoffBody: Encodable {
+            let pTripId: String
+            let pAction: String
+            let pLat: Double?
+            let pLng: Double?
+            let pReason: String?
+
+            enum CodingKeys: String, CodingKey {
+                case pTripId = "p_trip_id"
+                case pAction = "p_action"
+                case pLat = "p_lat"
+                case pLng = "p_lng"
+                case pReason = "p_reason"
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.dropoffAction,
+            method: "POST",
+            body: DropoffBody(pTripId: tripId, pAction: action, pLat: lat, pLng: lng, pReason: reason),
+            requireUserToken: true
+        )
+    }
+
+    func requestPassengerEarlyTermination(tripId: String, reason: String? = nil, lat: Double? = nil, lng: Double? = nil) async throws {
+        struct EarlyTermBody: Encodable {
+            let action: String
+            let tripId: String
+            let reason: String?
+            let latitude: Double?
+            let longitude: Double?
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case reason, latitude, longitude
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: EarlyTermBody(
+                action: YabaEndpoints.Trips.Action.requestEarlyTermination.rawValue,
+                tripId: tripId,
+                reason: reason,
+                latitude: lat,
+                longitude: lng
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func confirmPassengerEarlyTermination(tripId: String, confirm: Bool) async throws {
+        struct ConfirmBody: Encodable {
+            let action: String
+            let tripId: String
+            let confirm: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case confirm
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ConfirmBody(
+                action: YabaEndpoints.Trips.Action.confirmEarlyTermination.rawValue,
+                tripId: tripId,
+                confirm: confirm
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func emergencyTerminatePassengerTrip(tripId: String, reasonCode: String = "safety_emergency", notes: String? = nil, lat: Double? = nil, lng: Double? = nil) async throws {
+        struct EmergencyBody: Encodable {
+            let action: String
+            let tripId: String
+            let reasonCode: String
+            let notes: String?
+            let latitude: Double?
+            let longitude: Double?
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case reasonCode = "reason_code"
+                case notes, latitude, longitude
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: EmergencyBody(
+                action: YabaEndpoints.Trips.Action.emergencyTerminateTrip.rawValue,
+                tripId: tripId,
+                reasonCode: reasonCode,
+                notes: notes,
+                latitude: lat,
+                longitude: lng
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func fetchPassengerEnforcementStatus() async throws -> EnforcementStatusSnapshot {
+        try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.enforcementStatus.rawValue,
+                "role": "passenger"
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func submitPassengerEnforcementAppeal(_ request: EnforcementAppealRequest) async throws -> EnforcementAppealResponse {
+        try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: request,
             requireUserToken: true
         )
     }
@@ -335,8 +806,34 @@ public extension ApiClient {
         )
     }
 
-    func fetchActiveTripContact(tripId: String) async throws -> TripContactInfo {
+    func markTripMessagesRead(tripId: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.markTripMessagesRead,
+            method: "POST",
+            body: ["p_trip_id": tripId],
+            requireUserToken: true
+        )
+    }
+
+    func fetchTripUnreadCount(tripId: String) async throws -> Int {
         try await send(
+            path: YabaEndpoints.Trips.tripChatUnreadCount,
+            method: "POST",
+            body: ["p_trip_id": tripId],
+            requireUserToken: true
+        )
+    }
+
+    func fetchActiveTripContact(tripId: String) async throws -> TripContactInfo {
+        if let list: [TripContactInfo] = try? await send(
+            path: YabaEndpoints.Trips.activeTripContact,
+            method: "POST",
+            body: ["p_trip_id": tripId],
+            requireUserToken: true
+        ), let first = list.first {
+            return first
+        }
+        return try await send(
             path: YabaEndpoints.Trips.activeTripContact,
             method: "POST",
             body: ["p_trip_id": tripId],
@@ -351,6 +848,60 @@ public extension ApiClient {
             path: YabaEndpoints.Places.mapConfig,
             method: "POST",
             body: ["action": "public_map_token"],
+            requireUserToken: false
+        )
+    }
+
+    func fetchNearbyCaptains(lat: Double, lng: Double, radiusM: Int = 5000) async throws -> [NearbyCaptainMarker] {
+        struct NearbyCaptainsEnvelope: Decodable {
+            let captains: [NearbyCaptainMarker]?
+            let drivers: [NearbyCaptainMarker]?
+            let items: [NearbyCaptainMarker]?
+            let data: [NearbyCaptainMarker]?
+        }
+        let envelope: NearbyCaptainsEnvelope = try await send(
+            path: YabaEndpoints.Places.nearbyCaptains(lat: lat, lng: lng, radiusM: radiusM),
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: true
+        )
+        return envelope.captains ?? envelope.drivers ?? envelope.items ?? envelope.data ?? []
+    }
+
+    func fetchNearbyVenueGates(lat: Double, lng: Double, radiusM: Int = 350) async throws -> [VenueGateItem] {
+        struct VenueGatesBody: Encodable {
+            let action: String
+            let latitude: Double
+            let longitude: Double
+            let radiusM: Int
+
+            enum CodingKeys: String, CodingKey {
+                case action, latitude, longitude
+                case radiusM = "radius_m"
+            }
+        }
+        struct VenueGatesEnvelope: Decodable {
+            let gates: [VenueGateItem]?
+        }
+        let res: VenueGatesEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: VenueGatesBody(
+                action: YabaEndpoints.Trips.Action.listNearbyVenueGates.rawValue,
+                latitude: lat,
+                longitude: lng,
+                radiusM: radiusM
+            ),
+            requireUserToken: true
+        )
+        return res.gates ?? []
+    }
+
+    func fetchRecentDestinations(passengerId: String, limit: Int = 20) async throws -> [RecentDestinationItem] {
+        try await send(
+            path: YabaEndpoints.Places.recentDestinations(passengerId: passengerId, limit: limit),
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
             requireUserToken: true
         )
     }
@@ -383,7 +934,18 @@ public extension ApiClient {
     }
 
     func fetchSavedPlaces() async throws -> [SavedPlaceItem] {
-        try await send(
+        struct SavedPlacesEnvelope: Decodable {
+            let places: [SavedPlaceItem]?
+        }
+        if let res: SavedPlacesEnvelope = try? await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ["action": YabaEndpoints.Trips.Action.listSavedPlaces.rawValue],
+            requireUserToken: true
+        ), let places = res.places {
+            return places
+        }
+        return try await send(
             path: YabaEndpoints.Places.savedPlaces,
             method: "GET",
             body: Optional<EmptyCodable>.none,
@@ -391,7 +953,189 @@ public extension ApiClient {
         )
     }
 
-    // MARK: - 6. Wallet, Subscriptions & Cash Settlement
+    func upsertSavedPlace(
+        id: String? = nil,
+        label: String,
+        kind: String = "other",
+        address: String,
+        latitude: Double,
+        longitude: Double,
+        gateLabel: String? = nil,
+        landmarkNote: String? = nil,
+        venueGateId: String? = nil
+    ) async throws -> [SavedPlaceItem] {
+        struct UpsertPlaceBody: Encodable {
+            let action: String
+            let id: String?
+            let label: String
+            let kind: String
+            let address: String
+            let latitude: Double
+            let longitude: Double
+            let gateLabel: String?
+            let landmarkNote: String?
+            let venueGateId: String?
+
+            enum CodingKeys: String, CodingKey {
+                case action, id, label, kind, address, latitude, longitude
+                case gateLabel = "gate_label"
+                case landmarkNote = "landmark_note"
+                case venueGateId = "venue_gate_id"
+            }
+        }
+        struct UpsertPlaceEnvelope: Decodable {
+            let places: [SavedPlaceItem]?
+        }
+        let res: UpsertPlaceEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: UpsertPlaceBody(
+                action: YabaEndpoints.Trips.Action.upsertSavedPlace.rawValue,
+                id: id,
+                label: label,
+                kind: kind,
+                address: address,
+                latitude: latitude,
+                longitude: longitude,
+                gateLabel: gateLabel,
+                landmarkNote: landmarkNote,
+                venueGateId: venueGateId
+            ),
+            requireUserToken: true
+        )
+        return res.places ?? (try? await fetchSavedPlaces()) ?? []
+    }
+
+    func deleteSavedPlace(id: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.deleteSavedPlace.rawValue,
+                "id": id
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func fetchSavedCommutes() async throws -> [SavedCommuteItem] {
+        struct CommutesEnvelope: Decodable {
+            let commutes: [SavedCommuteItem]?
+        }
+        let res: CommutesEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ["action": YabaEndpoints.Trips.Action.listSavedCommutes.rawValue],
+            requireUserToken: true
+        )
+        return res.commutes ?? []
+    }
+
+    func upsertSavedCommute(
+        label: String,
+        pickup: LatLngPoint,
+        dropoff: LatLngPoint,
+        preferredVehicleClass: String = "taxi"
+    ) async throws {
+        struct UpsertCommuteBody: Encodable {
+            let action: String
+            let label: String
+            let pickupAddress: String
+            let pickupLatitude: Double
+            let pickupLongitude: Double
+            let dropoffAddress: String
+            let dropoffLatitude: Double
+            let dropoffLongitude: Double
+            let preferredVehicleClass: String
+
+            enum CodingKeys: String, CodingKey {
+                case action, label
+                case pickupAddress = "pickup_address"
+                case pickupLatitude = "pickup_latitude"
+                case pickupLongitude = "pickup_longitude"
+                case dropoffAddress = "dropoff_address"
+                case dropoffLatitude = "dropoff_latitude"
+                case dropoffLongitude = "dropoff_longitude"
+                case preferredVehicleClass = "preferred_vehicle_class"
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: UpsertCommuteBody(
+                action: YabaEndpoints.Trips.Action.upsertSavedCommute.rawValue,
+                label: label,
+                pickupAddress: pickup.addressAr.isEmpty ? pickup.addressEn : pickup.addressAr,
+                pickupLatitude: pickup.lat,
+                pickupLongitude: pickup.lng,
+                dropoffAddress: dropoff.addressAr.isEmpty ? dropoff.addressEn : dropoff.addressAr,
+                dropoffLatitude: dropoff.lat,
+                dropoffLongitude: dropoff.lng,
+                preferredVehicleClass: preferredVehicleClass
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func deleteSavedCommute(id: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.deleteSavedCommute.rawValue,
+                "id": id
+            ],
+            requireUserToken: true
+        )
+    }
+
+    // MARK: - 6. Passenger Wallet, Subscriptions & Cash Settlement
+
+    func fetchWalletSummary(limit: Int = 30) async throws -> PassengerWalletSummary {
+        struct SummaryBody: Encodable {
+            let action: String
+            let limit: Int
+        }
+        return try await send(
+            path: YabaEndpoints.Wallet.taxiWallet,
+            method: "POST",
+            body: SummaryBody(action: YabaEndpoints.Wallet.Action.summary.rawValue, limit: limit),
+            requireUserToken: true
+        )
+    }
+
+    func requestWalletTopup(
+        amountIqd: Int,
+        transferMethod: String,
+        senderReference: String,
+        receiptImageData: Data
+    ) async throws -> WalletTopupRequestItem? {
+        guard let session = await currentSession(), !session.userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
+        let objectPath = "\(session.userId)/topup-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).jpg"
+        let uploadedPath = try await uploadStorageObject(
+            bucket: "taxi-receipts",
+            objectPath: objectPath,
+            data: receiptImageData,
+            contentType: "image/jpeg"
+        )
+        struct TopupEnvelope: Decodable {
+            let request: WalletTopupRequestItem?
+        }
+        let res: TopupEnvelope = try await send(
+            path: YabaEndpoints.Wallet.taxiWallet,
+            method: "POST",
+            body: RequestTopupPayload(
+                amountIqd: amountIqd,
+                transferMethod: transferMethod,
+                senderReference: senderReference,
+                receiptObjectPath: uploadedPath
+            ),
+            requireUserToken: true
+        )
+        return res.request
+    }
 
     func fetchSubscriptionPlans() async throws -> [SubscriptionPlan] {
         try await send(
@@ -474,31 +1218,390 @@ public extension ApiClient {
     }
 
     func fetchNotifications() async throws -> [UserNotificationItem] {
+        struct NotificationsListEnvelope: Decodable {
+            let notifications: [UserNotificationItem]?
+            let items: [UserNotificationItem]?
+        }
+        struct ListBody: Encodable {
+            let action = YabaEndpoints.Notifications.Action.listNotifications.rawValue
+            let appType = "passenger"
+            let limit = 50
+            enum CodingKeys: String, CodingKey {
+                case action, limit
+                case appType = "app_type"
+            }
+        }
+        let rawList: [UserNotificationItem]
+        do {
+            let env: NotificationsListEnvelope = try await send(
+                path: YabaEndpoints.Notifications.taxiNotifications,
+                method: "POST",
+                body: ListBody(),
+                requireUserToken: true
+            )
+            rawList = env.notifications ?? env.items ?? []
+        } catch {
+            rawList = try await send(
+                path: YabaEndpoints.Notifications.list,
+                method: "GET",
+                body: Optional<EmptyCodable>.none,
+                requireUserToken: true
+            )
+        }
+        return rawList.filter { item in
+            let appT = item.targetAppType?.lowercased()
+            let roleH = item.roleHint?.lowercased()
+            return appT != "captain" && roleH != "captain"
+        }
+    }
+
+    func markNotificationRead(notificationId: String) async throws {
+        struct MarkBody: Encodable {
+            let action = YabaEndpoints.Notifications.Action.markRead.rawValue
+            let appType = "passenger"
+            let notificationId: String
+            enum CodingKeys: String, CodingKey {
+                case action
+                case appType = "app_type"
+                case notificationId = "notification_id"
+            }
+        }
+        do {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.Notifications.taxiNotifications,
+                method: "POST",
+                body: MarkBody(notificationId: notificationId),
+                requireUserToken: true
+            )
+        } catch {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.Notifications.markRead(notificationId: notificationId),
+                method: "PATCH",
+                body: MarkNotificationReadPatch(),
+                extraHeaders: ["Prefer": "return=minimal"],
+                requireUserToken: true
+            )
+        }
+    }
+
+    func markAllNotificationsRead() async throws {
+        struct MarkAllBody: Encodable {
+            let action = YabaEndpoints.Notifications.Action.markAllRead.rawValue
+            let appType = "passenger"
+            enum CodingKeys: String, CodingKey {
+                case action
+                case appType = "app_type"
+            }
+        }
+        do {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.Notifications.taxiNotifications,
+                method: "POST",
+                body: MarkAllBody(),
+                requireUserToken: true
+            )
+        } catch {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.Notifications.markAllRead,
+                method: "PATCH",
+                body: MarkNotificationReadPatch(),
+                extraHeaders: ["Prefer": "return=minimal"],
+                requireUserToken: true
+            )
+        }
+    }
+
+    // MARK: - 9. Family Trip Share, Scheduled Rides, Favorite Captains & Presence (`vc23`)
+
+    func fetchFamilyShareStatus(tripId: String) async throws -> FamilyShareOwnerStatusResult {
         try await send(
-            path: YabaEndpoints.Notifications.list,
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: ["action": YabaEndpoints.FamilyShare.Action.status.rawValue, "trip_id": tripId],
+            requireUserToken: true
+        )
+    }
+
+    func inviteFamilyRecipient(tripId: String, recipientPhone: String, label: String?) async throws -> FamilyShareInviteResult {
+        struct InviteBody: Encodable {
+            let action = YabaEndpoints.FamilyShare.Action.invite.rawValue
+            let tripId: String
+            let recipientPhone: String
+            let recipientLabel: String?
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case recipientPhone = "recipient_phone"
+                case recipientLabel = "recipient_label"
+            }
+        }
+        return try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: InviteBody(tripId: tripId, recipientPhone: recipientPhone, recipientLabel: label),
+            requireUserToken: true
+        )
+    }
+
+    func regenerateFamilyInviteCode(tripId: String, recipientId: String) async throws -> String {
+        struct RegenResp: Decodable {
+            let inviteCode: String?
+            enum CodingKeys: String, CodingKey { case inviteCode = "invite_code" }
+        }
+        let res: RegenResp = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.FamilyShare.Action.regenerateCode.rawValue,
+                "trip_id": tripId,
+                "recipient_id": recipientId
+            ],
+            requireUserToken: true
+        )
+        return res.inviteCode ?? ""
+    }
+
+    func revokeFamilyRecipient(tripId: String, recipientId: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.FamilyShare.Action.revokeRecipient.rawValue,
+                "trip_id": tripId,
+                "recipient_id": recipientId
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func stopAllFamilyShare(tripId: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.FamilyShare.Action.stopAll.rawValue,
+                "trip_id": tripId
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func joinFamilyTripShare(ownerPhone: String, inviteCode: String) async throws -> FamilyTrackedTripSnapshot {
+        struct JoinResp: Decodable {
+            let snapshot: FamilyTrackedTripSnapshot?
+        }
+        let env: JoinResp = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.FamilyShare.Action.join.rawValue,
+                "owner_phone": ownerPhone,
+                "invite_code": inviteCode
+            ],
+            requireUserToken: true
+        )
+        if let snap = env.snapshot { return snap }
+        throw ApiError.decodingFailed
+    }
+
+    func fetchFollowedFamilyTrips() async throws -> [FollowedTripSummary] {
+        struct FollowedEnv: Decodable {
+            let sessions: [FollowedTripSummary]?
+        }
+        let env: FollowedEnv = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: ["action": YabaEndpoints.FamilyShare.Action.myFollowedTrips.rawValue],
+            requireUserToken: true
+        )
+        return env.sessions ?? []
+    }
+
+    func fetchFamilySnapshot(sessionId: String) async throws -> FamilySnapshotResult {
+        struct SnapEnv: Decodable {
+            let ended: Bool?
+            let snapshot: FamilyTrackedTripSnapshot?
+            let sessionId: String?
+            let reason: String?
+            let stageCode: String?
+            let messageAr: String?
+            let messageEn: String?
+            let messageKu: String?
+            enum CodingKeys: String, CodingKey {
+                case ended, snapshot, reason
+                case sessionId = "session_id"
+                case stageCode = "stage_code"
+                case messageAr = "message_ar"
+                case messageEn = "message_en"
+                case messageKu = "message_ku"
+            }
+        }
+        let env: SnapEnv = try await send(
+            path: YabaEndpoints.FamilyShare.taxiTripShare,
+            method: "POST",
+            body: ["action": YabaEndpoints.FamilyShare.Action.snapshot.rawValue, "session_id": sessionId],
+            requireUserToken: true
+        )
+        if env.ended == true || env.snapshot == nil {
+            return .ended(FamilyTrackingEndedInfo(
+                sessionId: env.sessionId ?? sessionId,
+                reason: env.reason,
+                stageCode: env.stageCode,
+                messageAr: env.messageAr ?? "انتهت جلسة المتابعة العائلية لهذه الرحلة.",
+                messageEn: env.messageEn ?? "Family tracking session has ended.",
+                messageKu: env.messageKu ?? "بەدواداچوونی خێزانی کۆتایی هات."
+            ))
+        }
+        return .active(env.snapshot!)
+    }
+
+    func fetchScheduledRides() async throws -> [ScheduledRideItem] {
+        struct ScheduledEnv: Decodable {
+            let scheduledRides: [ScheduledRideItem]?
+            let rides: [ScheduledRideItem]?
+            enum CodingKeys: String, CodingKey {
+                case scheduledRides = "scheduled_rides"
+                case rides
+            }
+        }
+        let env: ScheduledEnv = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ["action": YabaEndpoints.Trips.Action.listScheduledRides.rawValue],
+            requireUserToken: true
+        )
+        return env.scheduledRides ?? env.rides ?? []
+    }
+
+    func createScheduledRide(_ request: CreateScheduledRideRequest) async throws -> ScheduledRideItem? {
+        struct CreateEnv: Decodable {
+            let scheduledRide: ScheduledRideItem?
+            let ride: ScheduledRideItem?
+            enum CodingKeys: String, CodingKey {
+                case scheduledRide = "scheduled_ride"
+                case ride
+            }
+        }
+        let env: CreateEnv = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: request,
+            requireUserToken: true
+        )
+        return env.scheduledRide ?? env.ride
+    }
+
+    func rescheduleScheduledRide(id: String, deltaMinutes: Int = 30) async throws {
+        struct ReschedBody: Encodable {
+            let action = YabaEndpoints.Trips.Action.rescheduleRide.rawValue
+            let scheduledRideId: String
+            let deltaMinutes: Int
+            enum CodingKeys: String, CodingKey {
+                case action
+                case scheduledRideId = "scheduled_ride_id"
+                case deltaMinutes = "delta_minutes"
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ReschedBody(scheduledRideId: id, deltaMinutes: deltaMinutes),
+            requireUserToken: true
+        )
+    }
+
+    func cancelScheduledRide(id: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: [
+                "action": YabaEndpoints.Trips.Action.cancelScheduledRide.rawValue,
+                "scheduled_ride_id": id
+            ],
+            requireUserToken: true
+        )
+    }
+
+    func approveScheduledRideFare(id: String, approve: Bool) async throws {
+        struct ApproveBody: Encodable {
+            let action = YabaEndpoints.Trips.Action.approvePendingScheduleFare.rawValue
+            let scheduledRideId: String
+            let approve: Bool
+            enum CodingKeys: String, CodingKey {
+                case action
+                case scheduledRideId = "scheduled_ride_id"
+                case approve
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: ApproveBody(scheduledRideId: id, approve: approve),
+            requireUserToken: true
+        )
+    }
+
+    func fetchFavoriteCaptains(passengerId: String) async throws -> [FavoriteCaptainItem] {
+        struct FavEnv: Decodable {
+            let captains: [FavoriteCaptainItem]?
+            let favoriteCaptains: [FavoriteCaptainItem]?
+            enum CodingKeys: String, CodingKey {
+                case captains
+                case favoriteCaptains = "favorite_captains"
+            }
+        }
+        let env: FavEnv = try await send(
+            path: YabaEndpoints.PassengerRest.favoriteCaptains(passengerId: passengerId),
             method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: true
+        )
+        return env.captains ?? env.favoriteCaptains ?? []
+    }
+
+    func addFavoriteCaptain(passengerId: String, captainId: String, tripId: String?) async throws {
+        struct FavBody: Encodable {
+            let captainId: String
+            let tripId: String?
+            enum CodingKeys: String, CodingKey {
+                case captainId = "captain_id"
+                case tripId = "trip_id"
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.PassengerRest.favoriteCaptains(passengerId: passengerId),
+            method: "POST",
+            body: FavBody(captainId: captainId, tripId: tripId),
+            requireUserToken: true
+        )
+    }
+
+    func removeFavoriteCaptain(passengerId: String, captainId: String) async throws {
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.PassengerRest.deleteFavoriteCaptain(passengerId: passengerId, captainId: captainId),
+            method: "DELETE",
             body: Optional<EmptyCodable>.none,
             requireUserToken: true
         )
     }
 
-    func markNotificationRead(notificationId: String) async throws {
-        let _: EmptyCodable = try await send(
-            path: YabaEndpoints.Notifications.markRead(notificationId: notificationId),
-            method: "PATCH",
-            body: MarkNotificationReadPatch(),
-            extraHeaders: ["Prefer": "return=minimal"],
-            requireUserToken: true
+    func sendPresenceHeartbeat() async {
+        let _: EmptyCodable? = try? await send(
+            path: YabaEndpoints.Presence.heartbeat,
+            method: "POST",
+            body: EmptyCodable(),
+            requireUserToken: true,
+            includeTrustedDeviceHeaders: true
         )
     }
 
-    func markAllNotificationsRead() async throws {
-        let _: EmptyCodable = try await send(
-            path: YabaEndpoints.Notifications.markAllRead,
-            method: "PATCH",
-            body: MarkNotificationReadPatch(),
-            extraHeaders: ["Prefer": "return=minimal"],
-            requireUserToken: true
+    func sendPresenceDisconnect() async {
+        let _: EmptyCodable? = try? await send(
+            path: YabaEndpoints.Presence.disconnect,
+            method: "POST",
+            body: EmptyCodable(),
+            requireUserToken: true,
+            includeTrustedDeviceHeaders: true
         )
     }
 
@@ -512,13 +1615,23 @@ public extension ApiClient {
     }
 
     func createSupportTicket(_ request: OpenSupportTicketRequest) async throws -> SupportTicketItem? {
-        let response: SupportTicketResponseEnvelope = try await send(
-            path: YabaEndpoints.Support.taxiSupport,
-            method: "POST",
-            body: request,
-            requireUserToken: true
-        )
-        return response.ticket
+        do {
+            let response: SupportTicketResponseEnvelope = try await send(
+                path: YabaEndpoints.Support.taxiSupport,
+                method: "POST",
+                body: request,
+                requireUserToken: true
+            )
+            return response.ticket
+        } catch let apiError as ApiError where apiError.statusCode == 404 {
+            let fallback: SupportTicketResponseEnvelope = try await send(
+                path: YabaEndpoints.Wallet.taxiWallet,
+                method: "POST",
+                body: request.asWalletOpenTicketPayload(),
+                requireUserToken: true
+            )
+            return fallback.ticket
+        }
     }
 
     func fetchSupportMessages(ticketId: String) async throws -> [SupportMessageItem] {

@@ -1,11 +1,24 @@
 import SwiftUI
 
-public enum YabaAppLanguage: String, CaseIterable, Sendable {
+public enum YabaAppLanguage: String, CaseIterable, Codable, Sendable {
     case arabic = "ar"
+    case kurdish = "ckb"
     case english = "en"
 
     public var isRTL: Bool {
-        self == .arabic
+        self == .arabic || self == .kurdish
+    }
+
+    public var isArabic: Bool {
+        self == .arabic || self == .kurdish
+    }
+
+    public var displayName: String {
+        switch self {
+        case .arabic: return "العربية"
+        case .kurdish: return "کوردی"
+        case .english: return "English"
+        }
     }
 
     public var layoutDirection: LayoutDirection {

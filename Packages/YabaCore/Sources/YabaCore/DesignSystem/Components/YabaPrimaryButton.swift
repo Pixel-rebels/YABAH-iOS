@@ -43,15 +43,13 @@ public struct YabaPrimaryButton: View {
                         .tint(YabaColors.pureWhite)
                 } else {
                     Text(title)
-                        .font(YabaTypography.titleSmall)
-                        .fontWeight(.heavy)
+                        .font(YabaTypography.titleSmallExtraBold)
                         .lineLimit(1)
 
                     if let trailingText, !trailingText.isEmpty {
                         Spacer(minLength: YabaMetrics.Spacing.sm)
                         Text(trailingText)
-                            .font(YabaTypography.titleSmall)
-                            .fontWeight(.heavy)
+                            .font(YabaTypography.titleSmallExtraBold)
                             .yabaTabularNumerals()
                             .lineLimit(1)
                             .padding(.horizontal, 10)

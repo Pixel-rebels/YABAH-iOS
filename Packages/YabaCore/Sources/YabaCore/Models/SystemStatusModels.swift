@@ -206,3 +206,147 @@ public struct EnforcementAppealResponse: Codable, Sendable {
         self.ticketId = c.decodeNonBlankStringIfPresent(forKey: .ticketId)
     }
 }
+
+
+public struct CancellationReasonOption: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { code }
+    public let code: String
+    public let labelAr: String
+    public let labelEn: String
+    public let exempt: Bool
+    public let requiresNote: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case labelAr = "label_ar"
+        case labelEn = "label_en"
+        case exempt
+        case requiresNote = "requires_note"
+    }
+
+    public init(code: String, labelAr: String, labelEn: String, exempt: Bool = false, requiresNote: Bool = false) {
+        self.code = code
+        self.labelAr = labelAr
+        self.labelEn = labelEn
+        self.exempt = exempt
+        self.requiresNote = requiresNote
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let codeVal = c.decodeNonBlankStringIfPresent(forKey: .code) ?? "other"
+        self.code = codeVal
+        self.labelAr = c.decodeNonBlankStringIfPresent(forKey: .labelAr) ?? codeVal
+        self.labelEn = c.decodeNonBlankStringIfPresent(forKey: .labelEn) ?? codeVal
+        self.exempt = c.decodeFlexibleBoolIfPresent(forKey: .exempt) ?? false
+        self.requiresNote = c.decodeFlexibleBoolIfPresent(forKey: .requiresNote) ?? (codeVal == "other")
+    }
+
+    /// Exact fallback presets matching Android `PassengerEnforcementCatalog.defaultCancelReasons`.
+    public static let passengerDefaults: [CancellationReasonOption] = [
+        CancellationReasonOption(code: "changed_mind", labelAr: "غيّرت رأيي / لم أعد بحاجة للرحلة", labelEn: "Changed my mind"),
+        CancellationReasonOption(code: "wrong_location", labelAr: "أدخلت الموقع بالخطأ", labelEn: "Entered wrong location"),
+        CancellationReasonOption(code: "captain_delayed", labelAr: "تأخر الكابتن بالوصول", labelEn: "Captain delayed", exempt: true),
+        CancellationReasonOption(code: "captain_asked_to_cancel", labelAr: "الكابتن طلب الإلغاء", labelEn: "Captain asked to cancel", exempt: true),
+        CancellationReasonOption(code: "identity_mismatch", labelAr: "عدم تطابق السيارة أو الكابتن", labelEn: "Vehicle/captain mismatch", exempt: true),
+        CancellationReasonOption(code: "technical_issue", labelAr: "مشكلة تقنية في التطبيق", labelEn: "Technical issue", exempt: true),
+        CancellationReasonOption(code: "other", labelAr: "سبب آخر (اكتب السبب)", labelEn: "Other reason", requiresNote: true)
+    ]
+}
+
+public struct PassengerRestrictionInfo: Codable, Sendable, Equatable {
+    public let id: String
+    public let status: String
+    public let remainingSeconds: Int
+    public let reasonAr: String?
+    public let appealStatus: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, status
+        case remainingSeconds = "remaining_seconds"
+        case reasonAr = "reason_ar"
+        case appealStatus = "appeal_status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? ""
+        self.status = c.decodeNonBlankStringIfPresent(forKey: .status) ?? "active"
+        self.remainingSeconds = max(0, c.decodeFlexibleIntIfPresent(forKey: .remainingSeconds) ?? 0)
+        self.reasonAr = c.decodeNonBlankStringIfPresent(forKey: .reasonAr)
+        self.appealStatus = c.decodeNonBlankStringIfPresent(forKey: .appealStatus)
+    }
+}
+
+public struct EnforcementPolicyConfig: Codable, Sendable, Equatable {
+    public let gracePeriodSeconds: Int
+    public let allowedReasons: [CancellationReasonOption]
+
+    enum CodingKeys: String, CodingKey {
+        case gracePeriodSeconds = "grace_period_seconds"
+        case allowedReasons = "allowed_reasons"
+    }
+
+    public init(gracePeriodSeconds: Int = 30, allowedReasons: [CancellationReasonOption] = CancellationReasonOption.passengerDefaults) {
+        self.gracePeriodSeconds = gracePeriodSeconds
+        self.allowedReasons = allowedReasons.isEmpty ? CancellationReasonOption.passengerDefaults : allowedReasons
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.gracePeriodSeconds = max(0, c.decodeFlexibleIntIfPresent(forKey: .gracePeriodSeconds) ?? 30)
+        let reasons = (try? c.decodeIfPresent([CancellationReasonOption].self, forKey: .allowedReasons)) ?? []
+        self.allowedReasons = reasons.isEmpty ? CancellationReasonOption.passengerDefaults : reasons
+    }
+}
+
+public struct EnforcementStatusSnapshot: Codable, Sendable, Equatable {
+    public let restricted: Bool
+    public let restriction: PassengerRestrictionInfo?
+    public let policy: EnforcementPolicyConfig
+
+    enum CodingKeys: String, CodingKey {
+        case restricted, restriction, policy
+    }
+
+    public init(restricted: Bool = false, restriction: PassengerRestrictionInfo? = nil, policy: EnforcementPolicyConfig = EnforcementPolicyConfig()) {
+        self.restricted = restricted
+        self.restriction = restriction
+        self.policy = policy
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let r = try? c.decodeIfPresent(PassengerRestrictionInfo.self, forKey: .restriction)
+        let flag = c.decodeFlexibleBoolIfPresent(forKey: .restricted)
+            ?? (r != nil && r?.status == "active" && (r?.remainingSeconds ?? 0) > 0)
+        self.restricted = flag
+        self.restriction = flag ? r : nil
+        self.policy = (try? c.decodeIfPresent(EnforcementPolicyConfig.self, forKey: .policy)) ?? EnforcementPolicyConfig()
+    }
+}
+
+public struct ControlledCancelResult: Codable, Sendable, Equatable {
+    public let outcomeCode: String?
+    public let withinGracePeriod: Bool
+    public let exemptReason: Bool
+    public let penaltyApplied: Bool
+    public let restriction: PassengerRestrictionInfo?
+
+    enum CodingKeys: String, CodingKey {
+        case outcomeCode = "outcome_code"
+        case withinGracePeriod = "within_grace_period"
+        case exemptReason = "exempt_reason"
+        case penaltyApplied = "penalty_applied"
+        case restriction
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.outcomeCode = c.decodeNonBlankStringIfPresent(forKey: .outcomeCode)
+        self.withinGracePeriod = c.decodeFlexibleBoolIfPresent(forKey: .withinGracePeriod) ?? false
+        self.exemptReason = c.decodeFlexibleBoolIfPresent(forKey: .exemptReason) ?? false
+        self.penaltyApplied = c.decodeFlexibleBoolIfPresent(forKey: .penaltyApplied) ?? false
+        self.restriction = try? c.decodeIfPresent(PassengerRestrictionInfo.self, forKey: .restriction)
+    }
+}

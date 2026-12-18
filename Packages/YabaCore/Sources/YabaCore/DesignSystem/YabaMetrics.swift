@@ -20,43 +20,43 @@ public enum YabaMetrics {
         public static let microBadge: CGFloat = 6
         public static let plate: CGFloat = 8
         public static let badge: CGFloat = 10
-        public static let smallCard: CGFloat = 12
-        public static let input: CGFloat = 14
+        public static let smallCard: CGFloat = 13
+        public static let input: CGFloat = 16
         public static let button: CGFloat = 16
         public static let tile: CGFloat = 16
-        public static let card: CGFloat = 20
-        public static let sheet: CGFloat = 24
+        public static let card: CGFloat = 18
         public static let authCard: CGFloat = 24
-        public static let illustration: CGFloat = 26
+        public static let illustration: CGFloat = 24
+        public static let sheet: CGFloat = 28
         public static let pill: CGFloat = 28
         public static let journeySheet: CGFloat = 28
     }
 
     public enum Height {
-        public static let progressBar: CGFloat = 6
+        public static let progressBar: CGFloat = 4
         public static let resendButton: CGFloat = 48
-        public static let compactButton: CGFloat = 50
+        public static let compactButton: CGFloat = 48
         public static let secondaryButton: CGFloat = 52
         public static let textField: CGFloat = 52
         public static let primaryButton: CGFloat = 54
         public static let searchPill: CGFloat = 56
-        public static let carIllustration: CGFloat = 150
-        public static let sheetCollapsed: CGFloat = 175
-        public static let sheetDefault: CGFloat = 310
-        public static let sheetTierStep: CGFloat = 390
-        public static let sheetExpanded: CGFloat = 460
+        public static let carIllustration: CGFloat = 142
+        public static let sheetCollapsed: CGFloat = 144
+        public static let sheetDefault: CGFloat = 340
+        public static let sheetTierStep: CGFloat = 430
+        public static let sheetExpanded: CGFloat = 540
     }
 
     public enum Size {
         public static let placeDot: CGFloat = 11
-        public static let sheetHandleWidth: CGFloat = 40
+        public static let sheetHandleWidth: CGFloat = 42
         public static let sheetHandleHeight: CGFloat = 4
         public static let floatingBackButton: CGFloat = 44
         public static let floatingMenuButton: CGFloat = 48
-        public static let avatarRing: CGFloat = 50
+        public static let avatarRing: CGFloat = 52
         public static let shieldBadge: CGFloat = 56
-        public static let otpBox: CGFloat = 60
-        public static let drawerWidth: CGFloat = 292
+        public static let otpBox: CGFloat = 54
+        public static let drawerWidth: CGFloat = 308
         public static let drawerWidthExtended: CGFloat = 308
     }
 

@@ -1,0 +1,559 @@
+import CoreLocation
+import SwiftUI
+import YabaCore
+
+enum PlacePickTarget {
+    case pickup
+    case dropoff
+    case secondStop
+
+    func title(isArabic: Bool) -> String {
+        switch self {
+        case .pickup: return isArabic ? "اختر نقطة الانطلاق" : "Select pickup point"
+        case .dropoff: return isArabic ? "إلى أين تذهب؟" : "Where to?"
+        case .secondStop: return isArabic ? "اختر الوجهة الثانية" : "Select second stop"
+        }
+    }
+}
+
+/// 1:1 SwiftUI parity with Android `PlaceSearchPanel.kt`.
+struct PlaceSearchPanelView: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var sessionStore: PassengerSessionStore
+
+    let target: PlacePickTarget
+    @Binding var tripMode: TripBookingMode
+    let cityId: Int
+    let biasCoordinate: CLLocationCoordinate2D
+    let userCoordinate: CLLocationCoordinate2D?
+    let savedPlaces: [SavedPlaceItem]
+    let recentDestinations: [RecentDestinationItem]
+    let onSelectPoint: (LatLngPoint) -> Void
+    let onPickOnMap: () -> Void
+
+    @State private var query: String = ""
+    @State private var localResults: [BaghdadPlaceResult] = []
+    @State private var remoteResults: [PlaceSuggestion] = []
+    @State private var isSearchingRemote = false
+    @State private var coverageWarning: String?
+    @State private var showMissingPlaceDialog = false
+
+    var body: some View {
+        let isArabic = language.isRTL
+
+        NavigationStack {
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    if target != .pickup {
+                        HStack(spacing: 8) {
+                            modeChip(mode: .oneWay, title: isArabic ? "ذهاب فقط" : "One-way")
+                            modeChip(mode: .twoStops, title: isArabic ? "وجهتين" : "Two stops")
+                            modeChip(mode: .roundTrip, title: isArabic ? "ذهاب وإياب" : "Round trip")
+                        }
+                    }
+
+                    YabaTextField(
+                        title: "",
+                        placeholder: isArabic
+                            ? "اكتب اسم المنطقة، الشارع، أو معلم في بغداد..."
+                            : "Search area, street, or Baghdad landmark...",
+                        text: $query,
+                        systemImage: "magnifyingglass",
+                        cornerRadius: YabaMetrics.Radius.input
+                    )
+
+                    HStack(spacing: 10) {
+                        if target == .pickup, let userCoord = userCoordinate {
+                            Button {
+                                let point = LatLngPoint(
+                                    lat: userCoord.latitude,
+                                    lng: userCoord.longitude,
+                                    addressAr: isArabic ? "موقعي الحالي" : "Current location",
+                                    addressEn: "Current location"
+                                )
+                                onSelectPoint(point)
+                                dismiss()
+                            } label: {
+                                Label(
+                                    isArabic ? "استخدم موقعي الحالي" : "Use my location",
+                                    systemImage: "location.fill"
+                                )
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.accentText)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                                        .fill(palette.accentBg)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button {
+                            dismiss()
+                            onPickOnMap()
+                        } label: {
+                            Label(
+                                isArabic ? "اختر من الخريطة" : "Choose on map",
+                                systemImage: "mappin.and.ellipse"
+                            )
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(palette.onSurface)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                                    .fill(palette.surface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                                    .stroke(palette.outline, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if let coverageWarning {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(YabaColors.warningAmber)
+                            Text(coverageWarning)
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(palette.warnFg)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                                .fill(palette.warnBg)
+                        )
+                    }
+                }
+                .padding(.horizontal, YabaMetrics.Spacing.lg)
+                .padding(.vertical, YabaMetrics.Spacing.md)
+                .background(palette.surface)
+
+                Divider()
+
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmed.count >= 2 {
+                            searchResultsSection(trimmed: trimmed, isArabic: isArabic)
+                        } else {
+                            savedAndRecentSection(isArabic: isArabic)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+            }
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle(target.title(isArabic: isArabic))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                }
+            }
+        }
+        .environment(\.layoutDirection, language.layoutDirection)
+        .task(id: query) {
+            await performHybridSearch()
+        }
+        .sheet(isPresented: $showMissingPlaceDialog) {
+            SubmitMissingPlaceSheet(
+                initialName: query,
+                coordinate: biasCoordinate
+            )
+            .environmentObject(sessionStore)
+        }
+    }
+
+    @ViewBuilder
+    private func modeChip(mode: TripBookingMode, title: String) -> some View {
+        let selected = tripMode == mode
+        Button {
+            tripMode = mode
+        } label: {
+            Text(title)
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurface)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.badge, style: .continuous)
+                        .fill(selected ? YabaColors.turquoise : palette.surfaceVariant)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.badge, style: .continuous)
+                        .stroke(selected ? YabaColors.turquoise : palette.outline, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func searchResultsSection(trimmed: String, isArabic: Bool) -> some View {
+        let merged = mergedResults()
+        if isSearchingRemote && merged.isEmpty {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(isArabic ? "جارٍ البحث..." : "Searching...")
+                    .font(YabaTypography.bodyMedium)
+                    .foregroundColor(palette.onSurfaceVariant)
+            }
+            .padding(24)
+        } else if merged.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "mappin.slash")
+                    .font(.system(size: 32))
+                    .foregroundColor(palette.onSurfaceVariant)
+
+                Text(isArabic ? "لم نجد نتائج مطابقة لـ \"\(trimmed)\"" : "No places matched \"\(trimmed)\"")
+                    .font(YabaTypography.titleSmall)
+                    .foregroundColor(palette.onSurface)
+
+                Button {
+                    showMissingPlaceDialog = true
+                } label: {
+                    Label(
+                        isArabic ? "اقترح إضافة هذا المكان" : "Suggest missing place",
+                        systemImage: "plus.circle.fill"
+                    )
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(palette.accentText)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(palette.accentBg))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(28)
+        } else {
+            ForEach(merged) { item in
+                Button {
+                    guard item.serviceAvailable else {
+                        coverageWarning = isArabic
+                            ? "عذراً، خدمة تكسي يابا غير متوفرة حالياً في \(item.governorateNameAr)."
+                            : "Sorry, Taxi Yaba service is not yet available in \(item.governorateNameAr)."
+                        return
+                    }
+                    onSelectPoint(item.toLatLngPoint())
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(item.serviceAvailable ? palette.accentBg : palette.warnBg)
+                            .frame(width: 40, height: 40)
+                            .overlay(
+                                Image(systemName: item.serviceAvailable ? "mappin.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundColor(item.serviceAvailable ? palette.primary : YabaColors.warningAmber)
+                            )
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(isArabic ? item.nameAr : (item.nameEn ?? item.nameAr))
+                                .font(YabaTypography.titleSmall)
+                                .foregroundColor(palette.onSurface)
+                                .lineLimit(1)
+
+                            if !item.secondaryText.isEmpty {
+                                Text(item.secondaryText)
+                                    .font(YabaTypography.bodySmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        Spacer()
+
+                        if !item.serviceAvailable {
+                            Text(isArabic ? "خارج التغطية" : "Outside area")
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(YabaColors.lightWarnFg)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(YabaColors.softGoldSurface))
+                        }
+                    }
+                    .padding(.horizontal, YabaMetrics.Spacing.lg)
+                    .padding(.vertical, 12)
+                    .background(palette.surface)
+                }
+                .buttonStyle(.plain)
+
+                Divider()
+                    .padding(.leading, 64)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func savedAndRecentSection(isArabic: Bool) -> some View {
+        if !savedPlaces.isEmpty {
+            sectionHeader(isArabic ? "الأماكن المحفوظة" : "Saved places")
+            ForEach(savedPlaces) { place in
+                Button {
+                    onSelectPoint(
+                        LatLngPoint(
+                            lat: place.latitude,
+                            lng: place.longitude,
+                            addressAr: place.address.isEmpty ? place.label : place.address,
+                            addressEn: place.address.isEmpty ? place.label : place.address
+                        )
+                    )
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(palette.accentBg)
+                            .frame(width: 38, height: 38)
+                            .overlay(
+                                Image(systemName: iconForSavedKind(place.category))
+                                    .foregroundColor(palette.primary)
+                            )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(place.label)
+                                .font(YabaTypography.titleSmall)
+                                .foregroundColor(palette.onSurface)
+                            Text(place.address)
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, YabaMetrics.Spacing.lg)
+                    .padding(.vertical, 10)
+                    .background(palette.surface)
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 62)
+            }
+        }
+
+        if !recentDestinations.isEmpty {
+            sectionHeader(isArabic ? "وجهاتك الأخيرة" : "Recent destinations")
+            ForEach(recentDestinations) { recent in
+                Button {
+                    onSelectPoint(
+                        LatLngPoint(
+                            lat: recent.dropoffLatitude,
+                            lng: recent.dropoffLongitude,
+                            addressAr: recent.dropoffAddress,
+                            addressEn: recent.dropoffAddress
+                        )
+                    )
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Circle()
+                            .fill(palette.surfaceVariant)
+                            .frame(width: 38, height: 38)
+                            .overlay(
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .foregroundColor(palette.onSurfaceVariant)
+                            )
+
+                        Text(recent.dropoffAddress)
+                            .font(YabaTypography.bodyMedium)
+                            .foregroundColor(palette.onSurface)
+                            .lineLimit(2)
+
+                        Spacer()
+                    }
+                    .padding(.horizontal, YabaMetrics.Spacing.lg)
+                    .padding(.vertical, 10)
+                    .background(palette.surface)
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 62)
+            }
+        }
+
+        if savedPlaces.isEmpty && recentDestinations.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "magnifyingglass.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundColor(YabaColors.turquoise.opacity(0.6))
+
+                Text(isArabic ? "ابدأ بكتابة اسم المنطقة أو المعلم" : "Type an area or landmark to search")
+                    .font(YabaTypography.bodyMedium)
+                    .foregroundColor(palette.onSurfaceVariant)
+            }
+            .padding(36)
+        }
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(YabaTypography.labelLargeExtraBold)
+            .foregroundColor(palette.onSurfaceVariant)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, YabaMetrics.Spacing.lg)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+    }
+
+    private func iconForSavedKind(_ kind: String) -> String {
+        switch kind.lowercased() {
+        case "home": return "house.fill"
+        case "work": return "briefcase.fill"
+        default: return "bookmark.fill"
+        }
+    }
+
+    private func mergedResults() -> [BaghdadPlaceResult] {
+        var out = localResults
+        var seen = Set(localResults.map { $0.nameAr })
+        for remote in remoteResults {
+            if !seen.contains(remote.nameAr) {
+                seen.insert(remote.nameAr)
+                let secondary = [remote.areaAr, remote.districtNameAr, remote.governorateNameAr]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty && $0 != remote.nameAr }
+                    .joined(separator: " · ")
+                out.append(
+                    BaghdadPlaceResult(
+                        id: remote.id,
+                        nameAr: remote.nameAr,
+                        nameEn: remote.nameEn,
+                        secondaryText: secondary,
+                        category: remote.category,
+                        latitude: remote.latitude,
+                        longitude: remote.longitude,
+                        governorateCode: remote.governorateCode,
+                        governorateNameAr: remote.governorateNameAr,
+                        serviceAvailable: remote.serviceAvailable
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private func performHybridSearch() async {
+        coverageWarning = nil
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            localResults = []
+            remoteResults = []
+            isSearchingRemote = false
+            return
+        }
+
+        localResults = await sessionStore.placesSearchService.search(
+            query: trimmed,
+            cityId: cityId,
+            biasLat: biasCoordinate.latitude,
+            biasLng: biasCoordinate.longitude,
+            limit: 15,
+            includeAllIraq: true
+        )
+
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        guard !Task.isCancelled else { return }
+
+        isSearchingRemote = true
+        defer { isSearchingRemote = false }
+
+        let req = SearchPlacesRequest(
+            query: trimmed,
+            cityId: cityId,
+            latitude: biasCoordinate.latitude,
+            longitude: biasCoordinate.longitude,
+            limit: 15
+        )
+        if let fetched = try? await sessionStore.apiClient.searchPlaces(req) {
+            remoteResults = fetched
+            if localResults.isEmpty && fetched.isEmpty {
+                try? await sessionStore.apiClient.logSearchGap(query: trimmed, governorateCode: "baghdad")
+            }
+        }
+    }
+}
+
+private struct SubmitMissingPlaceSheet: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var sessionStore: PassengerSessionStore
+
+    let initialName: String
+    let coordinate: CLLocationCoordinate2D
+
+    @State private var nameAr: String = ""
+    @State private var areaAr: String = ""
+    @State private var notes: String = ""
+    @State private var isSubmitting = false
+    @State private var statusMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("ساعدنا نضيف المعالم والمناطق الناقصة في خرائط يابه:")
+                        .font(YabaTypography.bodyMedium)
+                        .foregroundColor(palette.onSurfaceVariant)
+
+                    YabaTextField(title: "اسم المكان", placeholder: "مثال: مجمع الواحة السكني", text: $nameAr)
+                    YabaTextField(title: "المنطقة / الحي", placeholder: "مثال: زيونة", text: $areaAr)
+                    YabaTextField(title: "ملاحظات إضافية (اختياري)", placeholder: "قرب تقاطع...", text: $notes)
+
+                    if let statusMessage {
+                        Text(statusMessage)
+                            .font(YabaTypography.bodySmallBold)
+                            .foregroundColor(palette.accentText)
+                    }
+
+                    YabaPrimaryButton(
+                        "إرسال الاقتراح",
+                        isLoading: isSubmitting,
+                        isEnabled: nameAr.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+                    ) {
+                        Task { await submit() }
+                    }
+                }
+                .padding(YabaMetrics.Spacing.xl)
+            }
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle("إضافة مكان مفقود")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("إغلاق") { dismiss() }
+                }
+            }
+            .onAppear {
+                nameAr = initialName
+            }
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func submit() async {
+        isSubmitting = true
+        defer { isSubmitting = false }
+        let req = SubmitMissingPlaceRequest(
+            nameAr: nameAr,
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude,
+            category: "landmark",
+            areaAr: areaAr,
+            notes: notes
+        )
+        do {
+            try await sessionStore.apiClient.submitMissingPlace(req)
+            statusMessage = "تم استلام اقتراحك بنجاح، شكراً لمساهمتك!"
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            dismiss()
+        } catch let apiError as ApiError {
+            statusMessage = apiError.localizedMessage(isArabic: true)
+        } catch {
+            statusMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+        }
+    }
+}

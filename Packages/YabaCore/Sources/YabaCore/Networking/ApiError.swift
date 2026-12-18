@@ -10,8 +10,26 @@ public enum ApiError: Error, LocalizedError, Sendable, Equatable {
     case unauthorized
     case rateLimited(retryAfterSeconds: Int?)
     case serverError(statusCode: Int, messageAr: String, messageEn: String)
+    case backendCode(statusCode: Int, code: String, messageAr: String, messageEn: String)
     case decodingFailed
     case networkUnavailable
+
+    public var errorCode: String? {
+        if case .backendCode(_, let code, _, _) = self {
+            return code
+        }
+        return nil
+    }
+
+    public var statusCode: Int? {
+        switch self {
+        case .serverError(let code, _, _): return code
+        case .backendCode(let code, _, _, _): return code
+        case .unauthorized: return 401
+        case .rateLimited: return 429
+        default: return nil
+        }
+    }
 
     public var errorDescription: String? {
         localizedMessage(isArabic: true)
@@ -49,6 +67,8 @@ public enum ApiError: Error, LocalizedError, Sendable, Equatable {
                 ? "يرجى الانتظار قليلاً قبل إعادة المحاولة."
                 : "Please wait a moment before trying again."
         case .serverError(_, let messageAr, let messageEn):
+            return isArabic ? messageAr : messageEn
+        case .backendCode(_, _, let messageAr, let messageEn):
             return isArabic ? messageAr : messageEn
         case .decodingFailed:
             return isArabic

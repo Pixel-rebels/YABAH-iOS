@@ -62,8 +62,7 @@ public struct YabaTextField: View {
 
                 if let prefixBadge, !prefixBadge.isEmpty {
                     Text(prefixBadge)
-                        .font(YabaTypography.labelLarge)
-                        .fontWeight(.heavy)
+                        .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(palette.accentText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -95,8 +94,7 @@ public struct YabaTextField: View {
 
             if let errorMessage, !errorMessage.isEmpty {
                 Text(errorMessage)
-                    .font(YabaTypography.bodySmall)
-                    .fontWeight(.bold)
+                    .font(YabaTypography.bodySmallBold)
                     .foregroundColor(palette.error)
             }
         }

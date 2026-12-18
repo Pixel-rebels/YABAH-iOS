@@ -1,0 +1,298 @@
+import SwiftUI
+import YabaCore
+
+enum PassengerDestinationRoute: String, Identifiable {
+    case homeMap
+    case familyTracking
+    case tripsAndPlaces
+    case wallet
+    case promos
+    case savedPlaces
+    case notifications
+    case support
+    case profile
+
+    var id: String { rawValue }
+}
+
+/// 1:1 SwiftUI parity with `YabaNavigationDrawerContent` (`YabaNavigationDrawer.kt` vc23)
+/// styled in `#03 Baghdad Green on Sand Beige` (`#0F4D3F -> #072B23`, Cream canvas `#FAF8F4`).
+struct YabaNavigationDrawerView: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
+
+    let session: UserSession?
+    let completedTripsCount: Int
+    let savedPlacesCount: Int
+    let followedTripsCount: Int
+    let unreadNotificationsCount: Int
+    let activeCityLabel: String?
+    let onSelectRoute: (PassengerDestinationRoute) -> Void
+    let onSignOut: () -> Void
+
+    var body: some View {
+        let isArabic = language.isRTL
+        let displayName = (session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? session!.fullName
+            : (isArabic ? "مستخدم يابه" : "YABA Passenger")
+        let displayPhone = (session?.phoneE164.isEmpty == false)
+            ? session!.phoneE164
+            : (isArabic ? "حساب يابه الرسمي" : "Official YABA Account")
+        let initials = Self.makeInitials(displayName, isArabic: isArabic)
+
+        VStack(spacing: 0) {
+            // Official #0F4D3F -> #072B23 Baghdad Green Brand Header
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    YabaBrandWordmark(
+                        lightOnDark: true,
+                        isEnglish: language == .english,
+                        width: 74,
+                        height: 30
+                    )
+
+                    Spacer()
+
+                    if session?.isPhoneVerified == true {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(isArabic ? "موثّق" : "Verified")
+                                .font(YabaTypography.labelSmallBold)
+                        }
+                        .foregroundColor(YabaColors.sandBeigeLight)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(YabaColors.pureWhite.opacity(0.14)))
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(YabaColors.sandBeige)
+                        .frame(width: YabaMetrics.Size.avatarRing, height: YabaMetrics.Size.avatarRing)
+                        .overlay(
+                            Circle().stroke(YabaColors.sandBeigeLight, lineWidth: 2)
+                        )
+                        .overlay(
+                            Text(initials)
+                                .font(YabaTypography.titleMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                        )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayName)
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .foregroundColor(YabaColors.pureWhite)
+                            .lineLimit(1)
+
+                        Text(displayPhone)
+                            .font(YabaTypography.bodySmall)
+                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.9))
+                            .environment(\.layoutDirection, .leftToRight)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                // Activity Summary Strip (Completed trips | Saved places) matching vc23
+                HStack(spacing: 0) {
+                    VStack(alignment: .center, spacing: 2) {
+                        Text("\(completedTripsCount)")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.pureWhite)
+                        Text(isArabic ? "الرحلات المكتملة" : "Completed trips")
+                            .font(YabaTypography.labelSmall)
+                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Rectangle()
+                        .fill(YabaColors.sandBeige.opacity(0.32))
+                        .frame(width: 1, height: 26)
+
+                    VStack(alignment: .center, spacing: 2) {
+                        Text("\(savedPlacesCount)")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.pureWhite)
+                        Text(isArabic ? "الأماكن المحفوظة" : "Saved places")
+                            .font(YabaTypography.labelSmall)
+                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
+                        .fill(YabaColors.pureWhite.opacity(0.11))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
+                        .stroke(YabaColors.sandBeige.opacity(0.28), lineWidth: 1)
+                )
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 52)
+            .padding(.bottom, 20)
+            .background(
+                LinearGradient(
+                    colors: [YabaColors.baghdadGreen, YabaColors.baghdadGreenDeep],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+
+            // 6 Exact vc23 Navigation Menu Items
+            ScrollView {
+                VStack(spacing: 4) {
+                    drawerItem(
+                        icon: "map.fill",
+                        label: isArabic ? "الخريطة الرئيسية" : "Main Map",
+                        isSelected: true
+                    ) {
+                        onSelectRoute(.homeMap)
+                    }
+
+                    drawerItem(
+                        icon: "figure.2.and.child.holdinghands",
+                        label: language == .kurdish
+                            ? "بەدواداچوونی گەشتی خێزانی"
+                            : (isArabic ? "متابعة رحلة عائلية" : "Follow Family Trip"),
+                        badgeCount: followedTripsCount
+                    ) {
+                        onSelectRoute(.familyTracking)
+                    }
+
+                    drawerItem(
+                        icon: "clock.arrow.circlepath",
+                        label: isArabic ? "رحلاتي والأماكن المحفوظة" : "My Trips & Saved Places"
+                    ) {
+                        onSelectRoute(.tripsAndPlaces)
+                    }
+
+                    drawerItem(
+                        icon: "bell.fill",
+                        label: isArabic ? "الإشعارات" : "Notifications",
+                        badgeCount: unreadNotificationsCount
+                    ) {
+                        onSelectRoute(.notifications)
+                    }
+
+                    drawerItem(
+                        icon: "headphones",
+                        label: isArabic ? "الدعم والمساعدة" : "Support & Help"
+                    ) {
+                        onSelectRoute(.support)
+                    }
+
+                    drawerItem(
+                        icon: "person.fill",
+                        label: isArabic ? "الملف الشخصي والإعدادات" : "Profile & Settings"
+                    ) {
+                        onSelectRoute(.profile)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+            }
+
+            Spacer(minLength: 0)
+
+            if let activeCityLabel, !activeCityLabel.isEmpty {
+                Text(
+                    language == .kurdish
+                        ? "شاری چالاک: \(activeCityLabel)"
+                        : (isArabic ? "المدينة النشطة: \(activeCityLabel)" : "Active city: \(activeCityLabel)")
+                )
+                .font(YabaTypography.labelSmall)
+                .foregroundColor(palette.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 4)
+            }
+
+            Divider()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+            Button(action: onSignOut) {
+                HStack(spacing: 12) {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(YabaColors.dangerRed)
+                    Text(isArabic ? "تسجيل الخروج" : "Sign out")
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(YabaColors.dangerRed)
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.clear)
+                )
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 22)
+        }
+        .frame(maxHeight: .infinity)
+        .background(palette.background.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func drawerItem(
+        icon: String,
+        label: String,
+        badgeCount: Int = 0,
+        isSelected: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? YabaColors.baghdadGreen : palette.surfaceVariant)
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        Image(systemName: icon)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(isSelected ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                    )
+
+                Text(label)
+                    .font(isSelected ? YabaTypography.titleSmallExtraBold : YabaTypography.titleSmallBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+
+                Spacer()
+
+                if badgeCount > 0 {
+                    Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                        .font(YabaTypography.labelSmallExtraBold)
+                        .yabaTabularNumerals()
+                        .foregroundColor(YabaColors.pureWhite)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(YabaColors.dangerRed))
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
+                    .fill(isSelected ? palette.accentBg : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func makeInitials(_ name: String, isArabic: Bool) -> String {
+        let words = name.split(whereSeparator: { $0.isWhitespace }).prefix(2)
+        let chars = words.compactMap { $0.first }.map(String.init).joined()
+        return chars.isEmpty ? (isArabic ? "ي" : "Y") : chars
+    }
+}

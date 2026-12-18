@@ -7,12 +7,13 @@ import YabaCore
 import MapboxMaps
 #endif
 
-// MARK: - CoreLocation Manager
+// MARK: - CoreLocation Manager (`DeviceLocationProvider.kt` parity)
 
 @MainActor
 public final class PassengerLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published public private(set) var userCoordinate: CLLocationCoordinate2D?
     @Published public private(set) var authorizationStatus: CLAuthorizationStatus
+    @Published public private(set) var isApproximateAccuracy: Bool = false
 
     private let manager = CLLocationManager()
 
@@ -21,11 +22,13 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 5
     }
 
     public func requestPermissionAndStart() {
         let status = manager.authorizationStatus
         authorizationStatus = status
+        isApproximateAccuracy = (manager.accuracyAuthorization == .reducedAccuracy)
         if status == .notDetermined {
             manager.requestWhenInUseAuthorization()
         } else if status == .authorizedWhenInUse || status == .authorizedAlways {
@@ -35,8 +38,10 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
 
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
+        let reduced = manager.accuracyAuthorization == .reducedAccuracy
         Task { @MainActor in
             self.authorizationStatus = status
+            self.isApproximateAccuracy = reduced
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 manager.startUpdatingLocation()
             }
@@ -52,7 +57,7 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
     }
 }
 
-// MARK: - Interactive MapboxMapView (`UIViewRepresentable`)
+// MARK: - Interactive MapboxMapView (`BaghdadInteractiveMap.kt` parity)
 
 public struct MapboxMapView: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
@@ -61,21 +66,45 @@ public struct MapboxMapView: UIViewRepresentable {
     public let cameraZoom: Double
     public let cameraCommandId: Int
     public let pickupCoordinate: CLLocationCoordinate2D?
+    public let secondStopCoordinate: CLLocationCoordinate2D?
     public let dropoffCoordinate: CLLocationCoordinate2D?
+    public let anchorCoordinate: CLLocationCoordinate2D?
+    public let assignedCaptainCoordinate: CLLocationCoordinate2D?
+    public let assignedCaptainBearing: Double?
+    public let assignedCaptainColorHex: String?
+    public let assignedCaptainVehicleClass: String?
+    public let assignedCaptainColorAr: String?
+    public let nearbyCaptains: [NearbyCaptainMarker]
+    public let showNearbyCars: Bool
     public let routeCoordinates: [CLLocationCoordinate2D]
+    public let speedIntervals: [SpeedReadingInterval]
+    public let showTraffic: Bool
+    public let show3dBuildings: Bool
+    public let isDarkMapOverride: Bool?
     public let showRoutePins: Bool
-    public let onDragStateChanged: (Bool) -> UnitOrVoid
+    public let onDragStateChanged: (Bool) -> Void
     public let onCameraIdle: (CLLocationCoordinate2D) -> Void
-
-    public typealias UnitOrVoid = Void
 
     public init(
         cameraTarget: CLLocationCoordinate2D = GeoMath.baghdadCenter.coordinate,
         cameraZoom: Double = 13.5,
         cameraCommandId: Int = 0,
         pickupCoordinate: CLLocationCoordinate2D? = nil,
+        secondStopCoordinate: CLLocationCoordinate2D? = nil,
         dropoffCoordinate: CLLocationCoordinate2D? = nil,
+        anchorCoordinate: CLLocationCoordinate2D? = nil,
+        assignedCaptainCoordinate: CLLocationCoordinate2D? = nil,
+        assignedCaptainBearing: Double? = nil,
+        assignedCaptainColorHex: String? = nil,
+        assignedCaptainVehicleClass: String? = nil,
+        assignedCaptainColorAr: String? = nil,
+        nearbyCaptains: [NearbyCaptainMarker] = [],
+        showNearbyCars: Bool = true,
         routeCoordinates: [CLLocationCoordinate2D] = [],
+        speedIntervals: [SpeedReadingInterval] = [],
+        showTraffic: Bool = true,
+        show3dBuildings: Bool = false,
+        isDarkMapOverride: Bool? = false,
         showRoutePins: Bool = true,
         onDragStateChanged: @escaping (Bool) -> Void = { _ in },
         onCameraIdle: @escaping (CLLocationCoordinate2D) -> Void = { _ in }
@@ -84,8 +113,21 @@ public struct MapboxMapView: UIViewRepresentable {
         self.cameraZoom = cameraZoom
         self.cameraCommandId = cameraCommandId
         self.pickupCoordinate = pickupCoordinate
+        self.secondStopCoordinate = secondStopCoordinate
         self.dropoffCoordinate = dropoffCoordinate
+        self.anchorCoordinate = anchorCoordinate
+        self.assignedCaptainCoordinate = assignedCaptainCoordinate
+        self.assignedCaptainBearing = assignedCaptainBearing
+        self.assignedCaptainColorHex = assignedCaptainColorHex
+        self.assignedCaptainVehicleClass = assignedCaptainVehicleClass
+        self.assignedCaptainColorAr = assignedCaptainColorAr
+        self.nearbyCaptains = nearbyCaptains
+        self.showNearbyCars = showNearbyCars
         self.routeCoordinates = routeCoordinates
+        self.speedIntervals = speedIntervals
+        self.showTraffic = showTraffic
+        self.show3dBuildings = show3dBuildings
+        self.isDarkMapOverride = isDarkMapOverride
         self.showRoutePins = showRoutePins
         self.onDragStateChanged = onDragStateChanged
         self.onCameraIdle = onCameraIdle
@@ -95,26 +137,35 @@ public struct MapboxMapView: UIViewRepresentable {
         Coordinator(self)
     }
 
+    private var effectiveDark: Bool {
+        isDarkMapOverride ?? (colorScheme == .dark)
+    }
+
     #if canImport(MapboxMaps)
     public func makeUIView(context: Context) -> MapView {
-        let initialCamera = CameraOptions(center: cameraTarget, zoom: cameraZoom)
+        let pitch: CGFloat = show3dBuildings && cameraZoom >= 14.0 ? 35.0 : 0.0
+        let initialCamera = CameraOptions(center: cameraTarget, zoom: cameraZoom, pitch: pitch)
         let initOptions = MapInitOptions(cameraOptions: initialCamera)
         let mapView = MapView(frame: .zero, mapInitOptions: initOptions)
 
-        let isDark = colorScheme == .dark
+        let isDark = effectiveDark
         mapView.mapboxMap.loadStyle(isDark ? .dark : .streets)
         mapView.location.options.puckType = .puck2D()
         mapView.gestures.delegate = context.coordinator
 
         let routeCasingManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-casing")
         let routeLineManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-line")
+        let nearbyCarManager = mapView.annotations.makePointAnnotationManager(id: "yaba-nearby-cars")
         let pinManager = mapView.annotations.makePointAnnotationManager(id: "yaba-pins")
+        let captainManager = mapView.annotations.makePointAnnotationManager(id: "yaba-assigned-captain")
 
         context.coordinator.configure(
             mapView: mapView,
             routeCasingManager: routeCasingManager,
             routeLineManager: routeLineManager,
+            nearbyCarManager: nearbyCarManager,
             pinManager: pinManager,
+            captainManager: captainManager,
             isDark: isDark
         )
         return mapView
@@ -122,13 +173,13 @@ public struct MapboxMapView: UIViewRepresentable {
 
     public func updateUIView(_ mapView: MapView, context: Context) {
         context.coordinator.parent = self
-        let isDark = colorScheme == .dark
+        let isDark = effectiveDark
         context.coordinator.syncStyleIfNeeded(isDark: isDark, mapView: mapView)
         context.coordinator.syncCameraIfNeeded(mapView: mapView)
         context.coordinator.syncRouteAndPins(isDark: isDark)
+        context.coordinator.syncCars()
     }
     #else
-    // Fallback when compiling on a target without MapboxMaps binary linked.
     public func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView(frame: .zero)
         map.showsUserLocation = true
@@ -160,20 +211,26 @@ public struct MapboxMapView: UIViewRepresentable {
         private weak var mapView: MapView?
         private var routeCasingManager: PolylineAnnotationManager?
         private var routeLineManager: PolylineAnnotationManager?
+        private var nearbyCarManager: PointAnnotationManager?
         private var pinManager: PointAnnotationManager?
+        private var captainManager: PointAnnotationManager?
         private var cancelables: [Cancelable] = []
 
         func configure(
             mapView: MapView,
             routeCasingManager: PolylineAnnotationManager,
             routeLineManager: PolylineAnnotationManager,
+            nearbyCarManager: PointAnnotationManager,
             pinManager: PointAnnotationManager,
+            captainManager: PointAnnotationManager,
             isDark: Bool
         ) {
             self.mapView = mapView
             self.routeCasingManager = routeCasingManager
             self.routeLineManager = routeLineManager
+            self.nearbyCarManager = nearbyCarManager
             self.pinManager = pinManager
+            self.captainManager = captainManager
             self.lastIsDark = isDark
             self.lastCommandId = parent.cameraCommandId
 
@@ -197,23 +254,45 @@ public struct MapboxMapView: UIViewRepresentable {
         func syncCameraIfNeeded(mapView: MapView) {
             guard lastCommandId != parent.cameraCommandId else { return }
             lastCommandId = parent.cameraCommandId
-            let options = CameraOptions(center: parent.cameraTarget, zoom: parent.cameraZoom)
+            let pitch: CGFloat = parent.show3dBuildings && parent.cameraZoom >= 14.0 ? 35.0 : 0.0
+            let options = CameraOptions(center: parent.cameraTarget, zoom: parent.cameraZoom, pitch: pitch)
             mapView.camera.ease(to: options, duration: 0.45)
         }
 
         func syncRouteAndPins(isDark: Bool) {
-            // 1. Route Polyline + Casing
+            // 1. Route Polyline + Traffic Segments (`YabaGoogleMapStyles.kt` parity)
             if parent.routeCoordinates.count >= 2 {
                 var casing = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
                 casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
                 casing.lineWidth = 9.0
-
-                var primary = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
-                primary.lineColor = StyleColor(isDark ? UIColor(hex: 0x5CE1FF) : UIColor(hex: 0x1AB3D9))
-                primary.lineWidth = 5.5
-
                 routeCasingManager?.annotations = [casing]
-                routeLineManager?.annotations = [primary]
+
+                if parent.showTraffic && !parent.speedIntervals.isEmpty {
+                    var segLines: [PolylineAnnotation] = []
+                    for interval in parent.speedIntervals {
+                        let startIdx = max(0, min(parent.routeCoordinates.count - 1, interval.startIndex))
+                        let endIdx = max(startIdx + 1, min(parent.routeCoordinates.count - 1, interval.endIndex))
+                        guard endIdx > startIdx else { continue }
+                        let slice = Array(parent.routeCoordinates[startIdx...endIdx])
+                        var seg = PolylineAnnotation(lineCoordinates: slice)
+                        seg.lineColor = StyleColor(Self.trafficColor(for: interval.speed, isDark: isDark))
+                        seg.lineWidth = 5.5
+                        segLines.append(seg)
+                    }
+                    if segLines.isEmpty {
+                        var primary = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                        primary.lineColor = StyleColor(isDark ? UIColor(hex: 0x5CE1FF) : UIColor(hex: 0x1AB3D9))
+                        primary.lineWidth = 5.5
+                        routeLineManager?.annotations = [primary]
+                    } else {
+                        routeLineManager?.annotations = segLines
+                    }
+                } else {
+                    var primary = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                    primary.lineColor = StyleColor(isDark ? UIColor(hex: 0xE7D7B1) : UIColor(hex: 0x0F4D3F))
+                    primary.lineWidth = 5.5
+                    routeLineManager?.annotations = [primary]
+                }
 
                 if lastRouteCount != parent.routeCoordinates.count, let mv = mapView {
                     lastRouteCount = parent.routeCoordinates.count
@@ -226,7 +305,7 @@ public struct MapboxMapView: UIViewRepresentable {
                 routeLineManager?.annotations = []
             }
 
-            // 2. Branded Pickup & Dropoff Pins
+            // 2. Pickup, Second Stop, Anchor & Dropoff Pins
             guard parent.showRoutePins else {
                 pinManager?.annotations = []
                 return
@@ -239,13 +318,111 @@ public struct MapboxMapView: UIViewRepresentable {
                 pPin.iconAnchor = .bottom
                 pins.append(pPin)
             }
+            if let second = parent.secondStopCoordinate {
+                var sPin = PointAnnotation(coordinate: second)
+                sPin.image = .init(image: YabaMapMarkerImages.secondStopPin(), name: "yaba-stop-2")
+                sPin.iconAnchor = .center
+                pins.append(sPin)
+            }
             if let dropoff = parent.dropoffCoordinate {
                 var dPin = PointAnnotation(coordinate: dropoff)
                 dPin.image = .init(image: YabaMapMarkerImages.dropoffPin(), name: "yaba-dropoff")
                 dPin.iconAnchor = .bottom
                 pins.append(dPin)
             }
+            if let anchor = parent.anchorCoordinate {
+                var aPin = PointAnnotation(coordinate: anchor)
+                aPin.image = .init(image: YabaMapMarkerImages.anchorPin(), name: "yaba-anchor")
+                aPin.iconAnchor = .bottom
+                pins.append(aPin)
+            }
             pinManager?.annotations = pins
+        }
+
+        @MainActor
+        func syncCars() {
+            // Assigned live captain car (`markers_3d/*.webp` 36-frame atlas + vector fallback)
+            if let coord = parent.assignedCaptainCoordinate {
+                var pin = PointAnnotation(coordinate: coord)
+                let bearing = parent.assignedCaptainBearing ?? 0
+                if let spriteImg = YabaBundleResources.vehicle3dFrameImage(
+                    vehicleClass: parent.assignedCaptainVehicleClass,
+                    bodyStyle: nil,
+                    colorCode: parent.assignedCaptainColorHex,
+                    colorAr: parent.assignedCaptainColorAr,
+                    relativeBearingDegrees: bearing
+                ) {
+                    let frame = Vehicle3dSpriteResolver.frameIndex(relativeBearingDegrees: bearing)
+                    let base = Vehicle3dSpriteResolver.atlasFileBaseName(
+                        vehicleClass: parent.assignedCaptainVehicleClass,
+                        bodyStyle: nil,
+                        colorCode: parent.assignedCaptainColorHex,
+                        colorAr: parent.assignedCaptainColorAr
+                    )
+                    pin.image = .init(image: spriteImg, name: "yaba-3d-\(base)-\(frame)")
+                    pin.iconRotate = 0
+                } else {
+                    let colorKey = parent.assignedCaptainColorHex ?? "baghdad"
+                    let img = YabaMapMarkerImages.sedanCar(colorHex: parent.assignedCaptainColorHex)
+                    pin.image = .init(image: img, name: "yaba-captain-car-\(colorKey)")
+                    pin.iconRotate = bearing
+                }
+                pin.iconAnchor = .center
+                captainManager?.annotations = [pin]
+                nearbyCarManager?.annotations = []
+                return
+            }
+
+            captainManager?.annotations = []
+            guard parent.showNearbyCars, !parent.nearbyCaptains.isEmpty else {
+                nearbyCarManager?.annotations = []
+                return
+            }
+
+            // Cap to 10 nearest 3D cars (`MAX_VISIBLE_NEARBY_3D = 10` in `BaghdadInteractiveMap.kt`)
+            var markers: [PointAnnotation] = []
+            for captain in parent.nearbyCaptains.prefix(10) {
+                var pin = PointAnnotation(coordinate: CLLocationCoordinate2D(latitude: captain.lat, longitude: captain.lng))
+                let bearing = captain.bearing ?? 0
+                if let spriteImg = YabaBundleResources.vehicle3dFrameImage(
+                    vehicleClass: captain.vehicleClass,
+                    bodyStyle: nil,
+                    colorCode: captain.verifiedColorCode,
+                    colorAr: nil,
+                    relativeBearingDegrees: bearing
+                ) {
+                    let frame = Vehicle3dSpriteResolver.frameIndex(relativeBearingDegrees: bearing)
+                    let base = Vehicle3dSpriteResolver.atlasFileBaseName(
+                        vehicleClass: captain.vehicleClass,
+                        bodyStyle: nil,
+                        colorCode: captain.verifiedColorCode,
+                        colorAr: nil
+                    )
+                    pin.image = .init(image: spriteImg, name: "yaba-nearby-3d-\(base)-\(frame)")
+                    pin.iconRotate = 0
+                } else {
+                    let colorKey = captain.verifiedColorCode ?? "default"
+                    let img = YabaMapMarkerImages.sedanCar(colorHex: captain.verifiedColorCode, small: true)
+                    pin.image = .init(image: img, name: "yaba-nearby-car-\(colorKey)")
+                    pin.iconRotate = bearing
+                }
+                pin.iconAnchor = .center
+                markers.append(pin)
+            }
+            nearbyCarManager?.annotations = markers
+        }
+
+        private static func trafficColor(for speed: String, isDark: Bool) -> UIColor {
+            switch speed.uppercased() {
+            case "NORMAL":
+                return UIColor(hex: isDark ? 0x22C55E : 0x16A34A)
+            case "SLOW":
+                return UIColor(hex: isDark ? 0xFBBF24 : 0xF59E0B)
+            case "TRAFFIC_JAM":
+                return UIColor(hex: isDark ? 0xEF4444 : 0xDC2626)
+            default:
+                return UIColor(hex: isDark ? 0xE7D7B1 : 0x0F4D3F)
+            }
         }
 
         private static func cameraFitting(coordinates: [CLLocationCoordinate2D]) -> CameraOptions {
@@ -297,6 +474,12 @@ public struct MapboxMapView: UIViewRepresentable {
                     ann.title = "الوجهة"
                     map.addAnnotation(ann)
                 }
+            }
+            if let captainCoord = parent.assignedCaptainCoordinate {
+                let ann = MKPointAnnotation()
+                ann.coordinate = captainCoord
+                ann.title = "الكابتن"
+                map.addAnnotation(ann)
             }
         }
         #endif
@@ -350,7 +533,7 @@ extension MapboxMapView.Coordinator: MKMapViewDelegate {
 }
 #endif
 
-// MARK: - Branded Pin Bitmap Generators (mirrors `YabaGoogleMarkers.kt`)
+// MARK: - Branded Pin & Car Bitmap Generators (`YabaGoogleMarkers.kt` parity)
 
 private enum YabaMapMarkerImages {
     static func pickupPin(isDark: Bool) -> UIImage {
@@ -362,7 +545,6 @@ private enum YabaMapMarkerImages {
             let tipY: CGFloat = 49
             let primary = UIColor(hex: isDark ? 0x16A34A : 0x0F4D3F)
 
-            // Tip
             cg.setFillColor(primary.cgColor)
             cg.move(to: CGPoint(x: cx - 9, y: headCy + 6))
             cg.addLine(to: CGPoint(x: cx + 9, y: headCy + 6))
@@ -370,17 +552,35 @@ private enum YabaMapMarkerImages {
             cg.closePath()
             cg.fillPath()
 
-            // Ivory halo
             cg.setFillColor(UIColor(hex: 0xFFFDF8).cgColor)
             cg.fillEllipse(in: CGRect(x: cx - 15.5, y: headCy - 15.5, width: 31, height: 31))
 
-            // Core disc
             cg.setFillColor(primary.cgColor)
             cg.fillEllipse(in: CGRect(x: cx - 12.8, y: headCy - 12.8, width: 25.6, height: 25.6))
 
-            // Inner beige dot
             cg.setFillColor(UIColor(hex: 0xF5EBD4).cgColor)
             cg.fillEllipse(in: CGRect(x: cx - 4.8, y: headCy - 4.8, width: 9.6, height: 9.6))
+        }
+    }
+
+    static func secondStopPin() -> UIImage {
+        let size = CGSize(width: 34, height: 34)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor(hex: 0xB88A4B).cgColor)
+            cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 32, height: 32))
+            cg.setFillColor(UIColor(hex: 0x0F4D3F).cgColor)
+            cg.fillEllipse(in: CGRect(x: 3.5, y: 3.5, width: 27, height: 27))
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 14, weight: .heavy),
+                .foregroundColor: UIColor.white
+            ]
+            let str = NSString(string: "2")
+            let textSize = str.size(withAttributes: attrs)
+            str.draw(
+                at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2),
+                withAttributes: attrs
+            )
         }
     }
 
@@ -393,11 +593,9 @@ private enum YabaMapMarkerImages {
             let boxLeft = cx - boxSize / 2
             let boxTop: CGFloat = 4
 
-            // Stem
             cg.setFillColor(UIColor(hex: 0x1E293B).cgColor)
             cg.fill(CGRect(x: cx - 2.2, y: boxTop + boxSize - 2, width: 4.4, height: 21))
 
-            // White outer border
             let outer = UIBezierPath(
                 roundedRect: CGRect(x: boxLeft - 2, y: boxTop - 2, width: boxSize + 4, height: boxSize + 4),
                 cornerRadius: 8.5
@@ -405,7 +603,6 @@ private enum YabaMapMarkerImages {
             UIColor.white.setFill()
             outer.fill()
 
-            // Gold head
             let head = UIBezierPath(
                 roundedRect: CGRect(x: boxLeft, y: boxTop, width: boxSize, height: boxSize),
                 cornerRadius: 7
@@ -413,13 +610,74 @@ private enum YabaMapMarkerImages {
             UIColor(hex: 0xB88A4B).setFill()
             head.fill()
 
-            // Inner dark square
             let inner = UIBezierPath(
                 roundedRect: CGRect(x: cx - 4.6, y: boxTop + boxSize / 2 - 4.6, width: 9.2, height: 9.2),
                 cornerRadius: 1.8
             )
             UIColor(hex: 0x141918).setFill()
             inner.fill()
+        }
+    }
+
+    static func anchorPin() -> UIImage {
+        let size = CGSize(width: 34, height: 34)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor(hex: 0xE7D7B1).cgColor)
+            cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 32, height: 32))
+            cg.setFillColor(UIColor(hex: 0x0F4D3F).cgColor)
+            cg.fillEllipse(in: CGRect(x: 4, y: 4, width: 26, height: 26))
+        }
+    }
+
+    static func sedanCar(colorHex: String? = nil, small: Bool = false) -> UIImage {
+        let w: CGFloat = small ? 28 : 36
+        let h: CGFloat = small ? 48 : 60
+        let size = CGSize(width: w, height: h)
+        let bodyColor = Self.resolveCarColor(colorHex)
+
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            // Drop shadow
+            cg.setFillColor(UIColor.black.withAlphaComponent(0.24).cgColor)
+            cg.fillEllipse(in: CGRect(x: 2, y: 3, width: w - 4, height: h - 4))
+
+            // Chassis
+            let bodyPath = UIBezierPath(roundedRect: CGRect(x: 4, y: 3, width: w - 8, height: h - 6), cornerRadius: w * 0.28)
+            bodyColor.setFill()
+            bodyPath.fill()
+            UIColor(hex: 0x1E293B).setStroke()
+            bodyPath.lineWidth = 1.5
+            bodyPath.stroke()
+
+            // Windshield & Rear glass
+            let glass = UIBezierPath(roundedRect: CGRect(x: 7, y: h * 0.22, width: w - 14, height: h * 0.50), cornerRadius: 5)
+            UIColor(hex: 0x0F172A).setFill()
+            glass.fill()
+
+            // Roof panel
+            let roof = UIBezierPath(roundedRect: CGRect(x: 8.5, y: h * 0.36, width: w - 17, height: h * 0.24), cornerRadius: 3)
+            bodyColor.setFill()
+            roof.fill()
+
+            // Headlights
+            cg.setFillColor(UIColor(hex: 0xFEF08A).cgColor)
+            cg.fillEllipse(in: CGRect(x: 6, y: 4, width: 4.5, height: 3.5))
+            cg.fillEllipse(in: CGRect(x: w - 10.5, y: 4, width: 4.5, height: 3.5))
+        }
+    }
+
+    private static func resolveCarColor(_ raw: String?) -> UIColor {
+        switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "white", "أبيض": return UIColor(hex: 0xF8FAFC)
+        case "silver", "فضي": return UIColor(hex: 0xCBD5E1)
+        case "black", "أسود": return UIColor(hex: 0x1E293B)
+        case "yellow", "أصفر": return UIColor(hex: 0xFBBF24)
+        case "red", "أحمر": return UIColor(hex: 0xEF4444)
+        case "blue", "أزرق": return UIColor(hex: 0x3B82F6)
+        case "charcoal", "رصاصي", "رمادي": return UIColor(hex: 0x475569)
+        case "green", "أخضر": return UIColor(hex: 0x10B981)
+        default: return UIColor(hex: 0x1AB3D9)
         }
     }
 }

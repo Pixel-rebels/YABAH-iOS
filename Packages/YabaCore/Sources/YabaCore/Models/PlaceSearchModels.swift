@@ -169,6 +169,28 @@ public struct SavedPlaceItem: Codable, Sendable, Equatable, Identifiable {
         case venueGateId = "venue_gate_id"
     }
 
+    public init(
+        id: String,
+        label: String,
+        category: String = "other",
+        latitude: Double,
+        longitude: Double,
+        address: String,
+        gateLabel: String? = nil,
+        landmarkNote: String? = nil,
+        venueGateId: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.category = category
+        self.latitude = latitude
+        self.longitude = longitude
+        self.address = address
+        self.gateLabel = gateLabel
+        self.landmarkNote = landmarkNote
+        self.venueGateId = venueGateId
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString

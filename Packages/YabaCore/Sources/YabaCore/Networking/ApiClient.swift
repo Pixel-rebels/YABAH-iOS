@@ -1,6 +1,14 @@
 import Foundation
 
-/// Shared HTTP client communicating with `https://api-dev.yaba.taxi` via URLSession + TLS 1.3.
+public enum SessionRestoreOutcome: Sendable, Equatable {
+    case unauthenticated
+    case authenticated(UserSession)
+    case accountBanned(phone: String, reasonAr: String)
+    case pendingDeletion(session: UserSession, remainingDays: Int, scheduledFor: String?)
+    case serviceUnavailable(reasonAr: String, hasSavedSession: Bool)
+}
+
+/// Shared HTTP client communicating with `https://api-dev.yaba.taxi` via URLSession + TLS 1.2+.
 public final class ApiClient: Sendable {
     public let config: YabaConfig
     public let authInterceptor: AuthInterceptor
@@ -36,7 +44,7 @@ public final class ApiClient: Sendable {
 
         let payload = OtpRequestPayload(phone: normalized, channel: "sms", createUser: true)
         let _: EmptyResponse = try await send(
-            path: "auth/v1/otp",
+            path: YabaEndpoints.Auth.otp,
             method: "POST",
             body: payload,
             requireUserToken: false
@@ -44,7 +52,7 @@ public final class ApiClient: Sendable {
         return normalized
     }
 
-    /// Verifies an SMS OTP code and persists the resulting session in iOS Keychain.
+    /// Verifies an SMS OTP code, persists session in Keychain, and enriches with `profiles` & `user_roles`.
     public func verifyPhoneOTP(rawPhone: String, code: String) async throws -> UserSession {
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {
             throw ApiError.invalidPhoneNumber
@@ -56,7 +64,7 @@ public final class ApiClient: Sendable {
             type: "sms"
         )
         let authResponse: VerifyOtpResponse = try await send(
-            path: "auth/v1/verify",
+            path: YabaEndpoints.Auth.verify,
             method: "POST",
             body: payload,
             requireUserToken: false
@@ -65,7 +73,7 @@ public final class ApiClient: Sendable {
         let expiresAt = authResponse.expiresAt
             ?? (Date().timeIntervalSince1970 + (authResponse.expiresIn ?? 3600))
 
-        let session = UserSession(
+        let initialSession = UserSession(
             userId: authResponse.user?.id ?? "",
             accessToken: authResponse.accessToken,
             refreshToken: authResponse.refreshToken,
@@ -76,8 +84,157 @@ public final class ApiClient: Sendable {
             accountStatus: "active",
             expiresAtEpochSeconds: expiresAt
         )
-        try await authInterceptor.saveSession(session)
-        return session
+        try await authInterceptor.saveSession(initialSession)
+        return await enrichSession(initialSession)
+    }
+
+    /// Verifies persisted session against `/auth/v1/user`, `profiles`, `user_roles`, and account status RPC.
+    /// Includes `vc23` 404 `USER_NOT_FOUND`/`ACCOUNT_DELETED` reopen fix and `502..504`/403 recovery.
+    public func restoreOrVerifySession() async -> SessionRestoreOutcome {
+        guard let saved = await authInterceptor.currentSession(),
+              (!saved.accessToken.isEmpty || (saved.refreshToken?.isEmpty == false)) else {
+            return .unauthenticated
+        }
+
+        var working = saved
+        if working.accessToken.isEmpty || working.isExpiringSoon(leewaySeconds: 60) {
+            if let refreshed = await authInterceptor.refreshSessionIfNeeded() {
+                working = refreshed
+            } else if await authInterceptor.currentSession() == nil {
+                return .unauthenticated
+            }
+        }
+
+        do {
+            let userRow: AuthUserDetailResponse = try await send(
+                path: "auth/v1/user",
+                method: "GET",
+                body: Optional<EmptyPayload>.none,
+                requireUserToken: true,
+                includeTrustedDeviceHeaders: true
+            )
+
+            let userId = userRow.id.isEmpty ? working.userId : userRow.id
+            let resolvedPhone = userRow.phone?.isEmpty == false ? userRow.phone! : working.phoneE164
+            let metaName = userRow.userMetadata?.fullName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let baseSession = UserSession(
+                userId: userId,
+                accessToken: working.accessToken,
+                refreshToken: working.refreshToken,
+                fullName: metaName.isEmpty ? working.fullName : metaName,
+                phoneE164: resolvedPhone,
+                isPhoneVerified: (userRow.phoneConfirmedAt != nil) || working.isPhoneVerified,
+                role: working.role,
+                accountStatus: working.accountStatus,
+                expiresAtEpochSeconds: working.expiresAtEpochSeconds
+            )
+            let enriched = await enrichSession(baseSession)
+
+            // Check account ban / pending deletion status from server
+            if let statusInfo = try? await fetchMyAccountStatus() {
+                let status = statusInfo.accountStatus.lowercased()
+                if status == "banned" || status == "suspended" || statusInfo.isBanned {
+                    let reason = statusInfo.banReasonAr?.isEmpty == false
+                        ? statusInfo.banReasonAr!
+                        : "مخالفة سياسات وشروط استخدام تطبيق يابه."
+                    try? await authInterceptor.clearSession()
+                    return .accountBanned(phone: enriched.phoneE164, reasonAr: reason)
+                }
+                if status == "pending_deletion" {
+                    let days = max(0, statusInfo.remainingGraceDays ?? 30)
+                    return .pendingDeletion(
+                        session: enriched,
+                        remainingDays: days,
+                        scheduledFor: statusInfo.deletionScheduledFor
+                    )
+                }
+            }
+
+            if enriched.accountStatus.lowercased() == "banned" || enriched.accountStatus.lowercased() == "suspended" {
+                try? await authInterceptor.clearSession()
+                return .accountBanned(phone: enriched.phoneE164, reasonAr: "مخالفة سياسات وشروط استخدام تطبيق يابه.")
+            }
+
+            return .authenticated(enriched)
+        } catch let apiError as ApiError {
+            switch apiError {
+            case .unauthorized, .invalidSession:
+                try? await authInterceptor.clearSession()
+                return .unauthenticated
+            case .backendCode(let statusCode, let code, _, _):
+                let upper = code.uppercased()
+                if statusCode == 404 && (upper.contains("USER_NOT_FOUND") || upper.contains("ACCOUNT_DELETED")) {
+                    try? await authInterceptor.clearSession()
+                    return .unauthenticated
+                }
+                return .serviceUnavailable(
+                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    hasSavedSession: true
+                )
+            case .phoneBanned(let reason):
+                try? await authInterceptor.clearSession()
+                return .accountBanned(phone: saved.phoneE164, reasonAr: reason)
+            case .networkUnavailable:
+                return .serviceUnavailable(
+                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    hasSavedSession: true
+                )
+            default:
+                return .serviceUnavailable(
+                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    hasSavedSession: true
+                )
+            }
+        } catch {
+            return .serviceUnavailable(
+                reasonAr: ApiError.networkUnavailable.localizedMessage(isArabic: true),
+                hasSavedSession: true
+            )
+        }
+    }
+
+    public func enrichSession(_ session: UserSession) async -> UserSession {
+        guard !session.userId.isEmpty else { return session }
+
+        async let nameRows: [ProfileFullNameRow]? = try? send(
+            path: YabaEndpoints.Auth.profileFullName(userId: session.userId),
+            method: "GET",
+            body: Optional<EmptyPayload>.none,
+            requireUserToken: true
+        )
+        async let statusRows: [ProfileStatusRow]? = try? send(
+            path: YabaEndpoints.Auth.profileStatus(userId: session.userId),
+            method: "GET",
+            body: Optional<EmptyPayload>.none,
+            requireUserToken: true
+        )
+        async let roleRows: [UserRoleRow]? = try? send(
+            path: YabaEndpoints.Auth.userRoles(userId: session.userId),
+            method: "GET",
+            body: Optional<EmptyPayload>.none,
+            requireUserToken: true
+        )
+
+        let fullName = (await nameRows)?.first?.fullName ?? session.fullName
+        let accountStatus = (await statusRows)?.first?.accountStatus ?? session.accountStatus
+        let roles = (await roleRows)?.map(\.role) ?? []
+        let resolvedRole = roles.contains(config.appTarget.rawValue)
+            ? config.appTarget.rawValue
+            : (roles.first ?? session.role)
+
+        let updated = UserSession(
+            userId: session.userId,
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            fullName: fullName.trimmingCharacters(in: .whitespacesAndNewlines),
+            phoneE164: session.phoneE164,
+            isPhoneVerified: session.isPhoneVerified,
+            role: resolvedRole,
+            accountStatus: accountStatus,
+            expiresAtEpochSeconds: session.expiresAtEpochSeconds
+        )
+        try? await authInterceptor.saveSession(updated)
+        return updated
     }
 
     public func currentSession() async -> UserSession? {
@@ -86,7 +243,7 @@ public final class ApiClient: Sendable {
 
     public func signOut() async throws {
         _ = try? await send(
-            path: "auth/v1/logout",
+            path: YabaEndpoints.Auth.logout,
             method: "POST",
             body: Optional<EmptyPayload>.none,
             requireUserToken: true
@@ -98,7 +255,7 @@ public final class ApiClient: Sendable {
 
     public func fetchCities() async throws -> [IraqiCity] {
         try await send(
-            path: "rest/v1/cities?select=id,code,name_ar,name_en,is_active,rides_enabled,center_lat,center_lng,service_radius_m",
+            path: YabaEndpoints.Places.cities,
             method: "GET",
             body: Optional<EmptyPayload>.none,
             requireUserToken: false
@@ -106,13 +263,62 @@ public final class ApiClient: Sendable {
     }
 
     public func fetchActiveTripDetails() async throws -> ActiveTripSummary? {
-        let response: TaxiTripsDetailEnvelope = try await send(
+        let response: TripActionEnvelope = try await send(
             path: YabaEndpoints.Trips.taxiTrips,
             method: "POST",
             body: ["action": YabaEndpoints.Trips.Action.activeTrip.rawValue],
             requireUserToken: true
         )
-        return response.trip
+        return response.details ?? response.trip
+    }
+
+    // MARK: - Storage Upload & Authenticated Image Download
+
+    public func uploadStorageObject(
+        bucket: String,
+        objectPath: String,
+        data: Data,
+        contentType: String = "image/jpeg"
+    ) async throws -> String {
+        guard !config.publishableKey.isEmpty else {
+            throw ApiError.invalidConfiguration
+        }
+        let cleanBucket = bucket.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanObject = objectPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = YabaEndpoints.Wallet.storageObject(bucket: cleanBucket, path: cleanObject)
+        guard let url = URL(string: path, relativeTo: config.baseURL)?.absoluteURL else {
+            throw ApiError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue("true", forHTTPHeaderField: "x-upsert")
+        try await authInterceptor.authorize(&request, requireUserToken: true)
+
+        let (respData, httpResponse) = try await perform(request)
+        if !(200..<300).contains(httpResponse.statusCode) {
+            throw mapServerError(statusCode: httpResponse.statusCode, data: respData, response: httpResponse)
+        }
+        return cleanObject
+    }
+
+    public func downloadAuthenticatedStorageData(bucket: String, objectPath: String) async -> Data? {
+        guard !objectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let cleanObject = objectPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = "storage/v1/object/authenticated/\(bucket)/\(cleanObject)"
+        guard let url = URL(string: path, relativeTo: config.baseURL)?.absoluteURL else { return nil }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        try? await authInterceptor.authorize(&request, requireUserToken: true)
+        guard let (data, response) = try? await perform(request),
+              (200..<300).contains(response.statusCode),
+              !data.isEmpty else {
+            return nil
+        }
+        return data
     }
 
     // MARK: - Generic Request Pipeline with 401 Refresh Retry
@@ -122,7 +328,8 @@ public final class ApiClient: Sendable {
         method: String = "GET",
         body: RequestBody? = nil,
         extraHeaders: [String: String] = [:],
-        requireUserToken: Bool = true
+        requireUserToken: Bool = true,
+        includeTrustedDeviceHeaders: Bool = false
     ) async throws -> ResponseBody {
         guard !config.publishableKey.isEmpty else {
             throw ApiError.invalidConfiguration
@@ -138,28 +345,57 @@ public final class ApiClient: Sendable {
         if let body {
             request.httpBody = try encoder.encode(body)
         }
-        try await authInterceptor.authorize(&request, requireUserToken: requireUserToken)
+        try await authInterceptor.authorize(
+            &request,
+            requireUserToken: requireUserToken,
+            includeTrustedDevice: includeTrustedDeviceHeaders
+        )
         for (header, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: header)
         }
 
-        let (data, httpResponse) = try await perform(request)
+        var (data, httpResponse) = try await performWithTransientRetry(request)
 
-        // Retry once after refreshing token if unauthorized.
-        if httpResponse.statusCode == 401 && requireUserToken {
-            if await authInterceptor.refreshSessionIfNeeded() != nil {
-                var retriedRequest = request
-                try await authInterceptor.authorize(&retriedRequest, requireUserToken: true)
-                for (header, value) in extraHeaders {
-                    retriedRequest.setValue(value, forHTTPHeaderField: header)
+        // Retry once after refreshing token if unauthorized (401 or 403 bad_jwt).
+        if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) && requireUserToken {
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            let shouldAttemptRefresh = httpResponse.statusCode == 401 || raw.lowercased().contains("jwt") || raw.lowercased().contains("token")
+            if shouldAttemptRefresh {
+                if await authInterceptor.refreshSessionIfNeeded() != nil {
+                    var retriedRequest = request
+                    try await authInterceptor.authorize(
+                        &retriedRequest,
+                        requireUserToken: true,
+                        includeTrustedDevice: includeTrustedDeviceHeaders
+                    )
+                    for (header, value) in extraHeaders {
+                        retriedRequest.setValue(value, forHTTPHeaderField: header)
+                    }
+                    let (retryData, retryResponse) = try await perform(retriedRequest)
+                    return try decodeResponse(data: retryData, response: retryResponse)
                 }
-                let (retryData, retryResponse) = try await perform(retriedRequest)
-                return try decodeResponse(data: retryData, response: retryResponse)
+                if httpResponse.statusCode == 401 {
+                    throw ApiError.unauthorized
+                }
             }
-            throw ApiError.unauthorized
         }
 
         return try decodeResponse(data: data, response: httpResponse)
+    }
+
+    private func performWithTransientRetry(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let isIdempotent = (request.httpMethod ?? "GET").uppercased() == "GET"
+        do {
+            let (data, response) = try await perform(request)
+            if isIdempotent && [502, 503, 504].contains(response.statusCode) {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                return try await perform(request)
+            }
+            return (data, response)
+        } catch ApiError.networkUnavailable where isIdempotent {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            return try await perform(request)
+        }
     }
 
     private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -194,22 +430,71 @@ public final class ApiClient: Sendable {
             }
         }
 
-        if response.statusCode == 401 {
-            throw ApiError.unauthorized
+        throw mapServerError(statusCode: response.statusCode, data: data, response: response)
+    }
+
+    private func mapServerError(statusCode: Int, data: Data, response: HTTPURLResponse) -> ApiError {
+        if statusCode == 401 {
+            return .unauthorized
         }
-        if response.statusCode == 429 {
+        if statusCode == 429 {
             let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
-            throw ApiError.rateLimited(retryAfterSeconds: retryAfter)
+            return .rateLimited(retryAfterSeconds: retryAfter)
         }
 
-        let serverMessage = String(data: data, encoding: .utf8) ?? ""
-        if serverMessage.localizedCaseInsensitiveContains("banned") {
-            throw ApiError.phoneBanned(reasonAr: "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.")
+        let rawString = String(data: data, encoding: .utf8) ?? ""
+        let lower = rawString.lowercased()
+        let parsedEnvelope = try? JSONDecoder().decode(ServerErrorEnvelope.self, from: data)
+        let code = (parsedEnvelope?.error ?? parsedEnvelope?.code ?? "").uppercased()
+        let serverMessageAr = parsedEnvelope?.messageAr ?? parsedEnvelope?.reasonAr
+
+        if lower.contains("banned") || code == "PHONE_BANNED" || code == "ACCOUNT_BANNED" {
+            return .phoneBanned(reasonAr: serverMessageAr ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.")
+        }
+        if code == "OTP_INSUFFICIENT_BALANCE" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: "خدمة إرسال رمز التحقق غير متاحة مؤقتاً. يرجى المحاولة بعد قليل.",
+                messageEn: "OTP delivery is temporarily unavailable. Please try again shortly."
+            )
+        }
+        if code == "ACTIVE_TRIP_EXISTS" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: "لديك رحلة نشطة حالياً. جارٍ استعادتها...",
+                messageEn: "You already have an active trip. Restoring it now..."
+            )
+        }
+        if code == "FARE_QUOTE_EXPIRED" || code == "FARE_QUOTE_ALREADY_USED" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: "انتهت صلاحية عرض السعر. يرجى تحديث التسعيرة والمحاولة مجدداً.",
+                messageEn: "Fare quote expired. Please refresh pricing and try again."
+            )
+        }
+        if code == "PASSENGER_TEMP_RESTRICTED" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "تم تقييد البحث مؤقتاً بسبب الإلغاءات المتكررة.",
+                messageEn: "Trip requests are temporarily restricted due to repeated cancellations."
+            )
+        }
+        if !code.isEmpty {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "تعذر إتمام الطلب حالياً. يرجى المحاولة مجدداً.",
+                messageEn: parsedEnvelope?.message ?? "Could not complete the request right now. Please try again."
+            )
         }
 
-        throw ApiError.serverError(
-            statusCode: response.statusCode,
-            messageAr: "تعذر إتمام الطلب حالياً. يرجى المحاولة مجدداً.",
+        return .serverError(
+            statusCode: statusCode,
+            messageAr: serverMessageAr ?? "تعذر إتمام الطلب حالياً. يرجى المحاولة مجدداً.",
             messageEn: "Could not complete the request right now. Please try again."
         )
     }
@@ -221,6 +506,20 @@ private struct EmptyPayload: Encodable {}
 private struct EmptyResponse: Decodable {}
 public struct EmptyCodable: Codable, Sendable {
     public init() {}
+}
+
+private struct ServerErrorEnvelope: Decodable {
+    let error: String?
+    let code: String?
+    let message: String?
+    let messageAr: String?
+    let reasonAr: String?
+
+    enum CodingKeys: String, CodingKey {
+        case error, code, message
+        case messageAr = "message_ar"
+        case reasonAr = "reason_ar"
+    }
 }
 
 private struct OtpRequestPayload: Encodable {
@@ -274,6 +573,58 @@ private struct VerifyOtpResponse: Decodable {
     }
 }
 
-private struct TaxiTripsDetailEnvelope: Decodable {
-    let trip: ActiveTripSummary?
+private struct AuthUserDetailResponse: Decodable {
+    let id: String
+    let phone: String?
+    let phoneConfirmedAt: String?
+    let userMetadata: VerifyOtpResponse.UserMeta?
+
+    enum CodingKeys: String, CodingKey {
+        case id, phone
+        case phoneConfirmedAt = "phone_confirmed_at"
+        case userMetadata = "user_metadata"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? ""
+        self.phone = c.decodeNonBlankStringIfPresent(forKey: .phone)
+        self.phoneConfirmedAt = c.decodeNonBlankStringIfPresent(forKey: .phoneConfirmedAt)
+        self.userMetadata = try? c.decodeIfPresent(VerifyOtpResponse.UserMeta.self, forKey: .userMetadata)
+    }
+}
+
+private struct ProfileFullNameRow: Decodable {
+    let fullName: String
+
+    enum CodingKeys: String, CodingKey {
+        case fullName = "full_name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.fullName = c.decodeNonBlankStringIfPresent(forKey: .fullName) ?? ""
+    }
+}
+
+private struct ProfileStatusRow: Decodable {
+    let accountStatus: String
+
+    enum CodingKeys: String, CodingKey {
+        case accountStatus = "account_status"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.accountStatus = c.decodeNonBlankStringIfPresent(forKey: .accountStatus) ?? "active"
+    }
+}
+
+private struct UserRoleRow: Decodable {
+    let role: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.role = c.decodeNonBlankStringIfPresent(forKey: .role) ?? "passenger"
+    }
 }

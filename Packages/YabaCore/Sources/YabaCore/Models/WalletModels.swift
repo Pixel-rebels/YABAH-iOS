@@ -287,3 +287,157 @@ public struct LocalVoiceConfig: Codable, Sendable, Equatable {
         try c.encode(idleTimeoutSeconds, forKey: .idleTimeoutSeconds)
     }
 }
+
+
+// MARK: - Passenger Wallet Summary & Top-Up Requests (`taxi-wallet`: `summary`, `request_topup`)
+
+public struct WalletBalanceInfo: Codable, Sendable, Equatable {
+    public let balanceIqd: Int
+    public let isFrozen: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case balanceIqd = "balance_iqd"
+        case isFrozen = "is_frozen"
+    }
+
+    public init(balanceIqd: Int = 0, isFrozen: Bool = false) {
+        self.balanceIqd = balanceIqd
+        self.isFrozen = isFrozen
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.balanceIqd = max(0, c.decodeFlexibleIntIfPresent(forKey: .balanceIqd) ?? 0)
+        self.isFrozen = c.decodeFlexibleBoolIfPresent(forKey: .isFrozen) ?? false
+    }
+}
+
+public struct WalletTransactionItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let amountIqd: Int
+    public let balanceAfterIqd: Int
+    public let kind: String
+    public let note: String?
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case amountIqd = "amount_iqd"
+        case balanceAfterIqd = "balance_after_iqd"
+        case kind, note
+        case createdAt = "created_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
+        self.amountIqd = c.decodeFlexibleIntIfPresent(forKey: .amountIqd) ?? 0
+        self.balanceAfterIqd = c.decodeFlexibleIntIfPresent(forKey: .balanceAfterIqd) ?? 0
+        self.kind = c.decodeNonBlankStringIfPresent(forKey: .kind) ?? "adjustment"
+        self.note = c.decodeNonBlankStringIfPresent(forKey: .note)
+        self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
+    }
+}
+
+public struct WalletTopupRequestItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let amountIqd: Int
+    public let transferMethod: String
+    public let status: String
+    public let rejectionReason: String?
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case amountIqd = "amount_iqd"
+        case transferMethod = "transfer_method"
+        case status
+        case rejectionReason = "rejection_reason"
+        case createdAt = "created_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
+        self.amountIqd = max(0, c.decodeFlexibleIntIfPresent(forKey: .amountIqd) ?? 0)
+        self.transferMethod = c.decodeNonBlankStringIfPresent(forKey: .transferMethod) ?? "zaincash"
+        self.status = c.decodeNonBlankStringIfPresent(forKey: .status) ?? "pending"
+        self.rejectionReason = c.decodeNonBlankStringIfPresent(forKey: .rejectionReason)
+        self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
+    }
+}
+
+public struct PassengerWalletSummary: Codable, Sendable, Equatable {
+    public let wallet: WalletBalanceInfo
+    public let transactions: [WalletTransactionItem]
+    public let topupRequests: [WalletTopupRequestItem]
+
+    enum CodingKeys: String, CodingKey {
+        case wallet, transactions
+        case topupRequests = "topup_requests"
+    }
+
+    public init(
+        wallet: WalletBalanceInfo = WalletBalanceInfo(),
+        transactions: [WalletTransactionItem] = [],
+        topupRequests: [WalletTopupRequestItem] = []
+    ) {
+        self.wallet = wallet
+        self.transactions = transactions
+        self.topupRequests = topupRequests
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.wallet = (try? c.decodeIfPresent(WalletBalanceInfo.self, forKey: .wallet)) ?? WalletBalanceInfo()
+        self.transactions = (try? c.decodeIfPresent([WalletTransactionItem].self, forKey: .transactions)) ?? []
+        self.topupRequests = (try? c.decodeIfPresent([WalletTopupRequestItem].self, forKey: .topupRequests)) ?? []
+    }
+}
+
+public struct RequestTopupPayload: Codable, Sendable {
+    public let action: String
+    public let amountIqd: Int
+    public let transferMethod: String
+    public let senderReference: String
+    public let receiptObjectPath: String
+
+    enum CodingKeys: String, CodingKey {
+        case action
+        case amountIqd = "amount_iqd"
+        case transferMethod = "transfer_method"
+        case senderReference = "sender_reference"
+        case receiptObjectPath = "receipt_object_path"
+    }
+
+    public init(
+        amountIqd: Int,
+        transferMethod: String,
+        senderReference: String,
+        receiptObjectPath: String
+    ) {
+        self.action = YabaEndpoints.Wallet.Action.requestTopup.rawValue
+        self.amountIqd = amountIqd
+        self.transferMethod = transferMethod
+        self.senderReference = senderReference
+        self.receiptObjectPath = receiptObjectPath
+    }
+}
+
+/// Baghdad coupons matching Android `DefaultBaghdadCoupons` (`YabaAdaptiveState.kt`).
+public struct YabaPromoCoupon: Identifiable, Sendable, Equatable {
+    public var id: String { code }
+    public let code: String
+    public let discountIqd: Int
+    public let titleAr: String
+    public let titleEn: String
+    public let subtitleAr: String
+    public let subtitleEn: String
+
+    public static let baghdadDefaults: [YabaPromoCoupon] = [
+        YabaPromoCoupon(code: "YABA20", discountIqd: 1000, titleAr: "خصم 1,000 د.ع", titleEn: "1,000 IQD off", subtitleAr: "على مشاوير داخل بغداد", subtitleEn: "Valid on Baghdad rides"),
+        YabaPromoCoupon(code: "YABA15", discountIqd: 750, titleAr: "خصم 750 د.ع", titleEn: "750 IQD off", subtitleAr: "للمشاوير الصباحية والمسائية", subtitleEn: "Morning & evening rides"),
+        YabaPromoCoupon(code: "BAGHDAD30", discountIqd: 1500, titleAr: "خصم 1,500 د.ع", titleEn: "1,500 IQD off", subtitleAr: "خصم خاص للرحلات الطويلة", subtitleEn: "Special long-distance offer"),
+        YabaPromoCoupon(code: "VIP2000", discountIqd: 2000, titleAr: "خصم 2,000 د.ع", titleEn: "2,000 IQD off", subtitleAr: "خاص بفئة يابا سوبر VIP", subtitleEn: "For Yaba Super VIP rides")
+    ]
+}

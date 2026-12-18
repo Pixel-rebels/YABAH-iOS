@@ -128,22 +128,38 @@ public struct UserNotificationItem: Codable, Sendable, Equatable, Identifiable {
 
     private struct NestedData: Codable {
         let tripId: String?
+        let targetAppType: String?
+        let role: String?
 
         enum CodingKeys: String, CodingKey {
             case tripId = "trip_id"
+            case targetAppType = "target_app_type"
+            case role
         }
+    }
+
+    public let targetAppType: String?
+    public let roleHint: String?
+
+    enum ExtraCodingKeys: String, CodingKey {
+        case isRead = "is_read"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let extra = try decoder.container(keyedBy: ExtraCodingKeys.self)
         self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
         self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "إشعار يابه"
         self.bodyAr = c.decodeNonBlankStringIfPresent(forKey: .bodyAr) ?? ""
         self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
-        self.readAt = c.decodeNonBlankStringIfPresent(forKey: .readAt)
+        let explicitReadAt = c.decodeNonBlankStringIfPresent(forKey: .readAt)
+        let flagRead = extra.decodeFlexibleBoolIfPresent(forKey: .isRead) ?? false
+        self.readAt = explicitReadAt ?? (flagRead ? self.createdAt : nil)
         let nested = try? c.decodeIfPresent(NestedData.self, forKey: .data)
         self.tripId = c.decodeNonBlankStringIfPresent(forKey: .tripId) ?? nested?.tripId
         self.notificationType = c.decodeNonBlankStringIfPresent(forKey: .notificationType)
+        self.targetAppType = nested?.targetAppType
+        self.roleHint = nested?.role
     }
 
     public func encode(to encoder: Encoder) throws {

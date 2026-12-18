@@ -53,10 +53,14 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>يحتاج تطبيق يابه إلى الكاميرا لتصوير إيصالات الشحن أو مستندات الدعم عند الحاجة.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>يحتاج تطبيق يابه إلى موقعك لتحديد نقطة الانطلاق بدقة وعرض الكباتن القريبين منك.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>يحتاج تطبيق يابه إلى الميكروفون لتفعيل ميزة الحجز الصوتي باللهجة العراقية.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>يحتاج تطبيق يابه إلى الوصول للصور لرفع صورة إيصال شحن المحفظة أو مرفقات الدعم.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>يستخدم تطبيق يابه التعرف على الصوت على الجهاز لفهم وجهتك المطلوبة.</string>
 	<key>UIBackgroundModes</key>

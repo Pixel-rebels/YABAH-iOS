@@ -27,11 +27,37 @@ public struct LatLngPoint: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case lat
-        case lng
+        case lat, lng
+        case latitude, longitude
+        case address
         case addressAr = "address_ar"
         case addressEn = "address_en"
         case neighborhoodAr = "neighborhood_ar"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.lat = c.decodeFlexibleDoubleIfPresent(forKey: .lat)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .latitude)
+            ?? 0
+        self.lng = c.decodeFlexibleDoubleIfPresent(forKey: .lng)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .longitude)
+            ?? 0
+        let rawAddr = c.decodeNonBlankStringIfPresent(forKey: .addressAr)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .address)
+            ?? ""
+        self.addressAr = rawAddr
+        self.addressEn = c.decodeNonBlankStringIfPresent(forKey: .addressEn) ?? rawAddr
+        self.neighborhoodAr = c.decodeNonBlankStringIfPresent(forKey: .neighborhoodAr)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(lat, forKey: .lat)
+        try c.encode(lng, forKey: .lng)
+        try c.encode(addressAr, forKey: .addressAr)
+        try c.encode(addressEn, forKey: .addressEn)
+        try c.encodeIfPresent(neighborhoodAr, forKey: .neighborhoodAr)
     }
 }
 
@@ -47,15 +73,68 @@ public struct IraqiCity: Codable, Sendable, Equatable, Identifiable {
     public let serviceRadiusM: Int
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case code
+        case id, code
         case nameAr = "name_ar"
         case nameEn = "name_en"
         case isActive = "is_active"
         case ridesEnabled = "rides_enabled"
+        case centerLatitude = "center_latitude"
+        case centerLongitude = "center_longitude"
         case centerLat = "center_lat"
         case centerLng = "center_lng"
         case serviceRadiusM = "service_radius_m"
+    }
+
+    public init(
+        id: Int,
+        code: String,
+        nameAr: String,
+        nameEn: String,
+        isActive: Bool,
+        ridesEnabled: Bool,
+        centerLat: Double,
+        centerLng: Double,
+        serviceRadiusM: Int
+    ) {
+        self.id = id
+        self.code = code
+        self.nameAr = nameAr
+        self.nameEn = nameEn
+        self.isActive = isActive
+        self.ridesEnabled = ridesEnabled
+        self.centerLat = centerLat
+        self.centerLng = centerLng
+        self.serviceRadiusM = serviceRadiusM
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeFlexibleIntIfPresent(forKey: .id) ?? 1
+        self.code = c.decodeNonBlankStringIfPresent(forKey: .code) ?? "baghdad"
+        self.nameAr = c.decodeNonBlankStringIfPresent(forKey: .nameAr) ?? "بغداد"
+        self.nameEn = c.decodeNonBlankStringIfPresent(forKey: .nameEn) ?? "Baghdad"
+        self.isActive = c.decodeFlexibleBoolIfPresent(forKey: .isActive) ?? true
+        self.ridesEnabled = c.decodeFlexibleBoolIfPresent(forKey: .ridesEnabled) ?? true
+        self.centerLat = c.decodeFlexibleDoubleIfPresent(forKey: .centerLatitude)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .centerLat)
+            ?? 33.3152
+        self.centerLng = c.decodeFlexibleDoubleIfPresent(forKey: .centerLongitude)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .centerLng)
+            ?? 44.3661
+        self.serviceRadiusM = c.decodeFlexibleIntIfPresent(forKey: .serviceRadiusM) ?? 45_000
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(code, forKey: .code)
+        try c.encode(nameAr, forKey: .nameAr)
+        try c.encode(nameEn, forKey: .nameEn)
+        try c.encode(isActive, forKey: .isActive)
+        try c.encode(ridesEnabled, forKey: .ridesEnabled)
+        try c.encode(centerLat, forKey: .centerLatitude)
+        try c.encode(centerLng, forKey: .centerLongitude)
+        try c.encode(serviceRadiusM, forKey: .serviceRadiusM)
     }
 }
 
@@ -70,10 +149,78 @@ public struct NearbyCaptainMarker: Codable, Sendable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case captainId = "captain_id"
-        case lat
-        case lng
-        case bearing
+        case id
+        case lat, lng
+        case latitude, longitude
+        case bearing, heading
         case vehicleClass = "vehicle_class"
         case verifiedColorCode = "verified_color_code"
+    }
+
+    public init(
+        captainId: String,
+        lat: Double,
+        lng: Double,
+        bearing: Double? = nil,
+        vehicleClass: String? = nil,
+        verifiedColorCode: String? = nil
+    ) {
+        self.captainId = captainId
+        self.lat = lat
+        self.lng = lng
+        self.bearing = bearing
+        self.vehicleClass = vehicleClass
+        self.verifiedColorCode = verifiedColorCode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.captainId = c.decodeNonBlankStringIfPresent(forKey: .captainId)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .id)
+            ?? UUID().uuidString
+        self.lat = c.decodeFlexibleDoubleIfPresent(forKey: .lat)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .latitude)
+            ?? 0
+        self.lng = c.decodeFlexibleDoubleIfPresent(forKey: .lng)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .longitude)
+            ?? 0
+        self.bearing = c.decodeFlexibleDoubleIfPresent(forKey: .bearing)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .heading)
+        self.vehicleClass = c.decodeNonBlankStringIfPresent(forKey: .vehicleClass)
+        self.verifiedColorCode = c.decodeNonBlankStringIfPresent(forKey: .verifiedColorCode)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(captainId, forKey: .captainId)
+        try c.encode(lat, forKey: .lat)
+        try c.encode(lng, forKey: .lng)
+        try c.encodeIfPresent(bearing, forKey: .bearing)
+        try c.encodeIfPresent(vehicleClass, forKey: .vehicleClass)
+        try c.encodeIfPresent(verifiedColorCode, forKey: .verifiedColorCode)
+    }
+}
+
+/// Wire payment methods accepted by `taxi-trips` (`["cash", "wallet"]`).
+public enum TripPaymentMethod: String, CaseIterable, Codable, Sendable, Identifiable {
+    case cash = "cash"
+    case wallet = "wallet"
+
+    public var id: String { rawValue }
+
+    public func title(isArabic: Bool) -> String {
+        switch self {
+        case .cash: return isArabic ? "نقداً (Cash)" : "Cash"
+        case .wallet: return isArabic ? "محفظة يابا" : "Yaba Wallet"
+        }
+    }
+
+    public func subtitle(walletBalanceIqd: Int, isArabic: Bool) -> String {
+        switch self {
+        case .cash:
+            return isArabic ? "الدفع مباشرة للكابتن" : "Pay directly to captain"
+        case .wallet:
+            return isArabic ? "الرصيد: \(walletBalanceIqd) د.ع" : "Balance: \(walletBalanceIqd) IQD"
+        }
     }
 }

@@ -101,6 +101,17 @@ public struct OpenSupportTicketRequest: Codable, Sendable {
         self.message = String(message.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000))
         self.tripId = tripId
     }
+
+    public func asWalletOpenTicketPayload() -> OpenSupportTicketRequest {
+        OpenSupportTicketRequest(
+            action: "open_ticket",
+            userRole: userRole,
+            category: category,
+            subject: subject,
+            message: message,
+            tripId: tripId
+        )
+    }
 }
 
 public struct ReplySupportTicketRequest: Codable, Sendable {
@@ -215,7 +226,7 @@ public struct LostItemRecoveryRequest: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case accountPhone = "account_phone"
-        case contactPhone = "contact_phone"
+        case contactPhone = "alternate_contact_phone"
         case itemDescription = "item_description"
         case verificationInfo = "verification_info"
     }
@@ -342,31 +353,45 @@ public struct ListTripMessagesRequest: Codable, Sendable {
 }
 
 public struct TripContactInfo: Codable, Sendable, Equatable {
+    public let tripId: String
+    public let counterpartyId: String
+    public let counterpartyRole: String
     public let phoneNumber: String?
     public let displayName: String?
     public let callAllowed: Bool
     public let smsAllowed: Bool
 
     enum CodingKeys: String, CodingKey {
+        case tripId = "trip_id"
+        case counterpartyId = "counterparty_id"
+        case counterpartyRole = "counterparty_role"
         case phoneNumber = "phone_number"
         case phone = "phone_e164"
         case displayName = "display_name"
+        case canContact = "can_contact"
         case callAllowed = "call_allowed"
         case smsAllowed = "sms_allowed"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.phoneNumber = c.decodeNonBlankStringIfPresent(forKey: .phoneNumber)
-            ?? c.decodeNonBlankStringIfPresent(forKey: .phone)
+        self.tripId = c.decodeNonBlankStringIfPresent(forKey: .tripId) ?? ""
+        self.counterpartyId = c.decodeNonBlankStringIfPresent(forKey: .counterpartyId) ?? ""
+        self.counterpartyRole = c.decodeNonBlankStringIfPresent(forKey: .counterpartyRole)?.lowercased() ?? "captain"
+        self.phoneNumber = c.decodeNonBlankStringIfPresent(forKey: .phone)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .phoneNumber)
         self.displayName = c.decodeNonBlankStringIfPresent(forKey: .displayName)
-        self.callAllowed = c.decodeFlexibleBoolIfPresent(forKey: .callAllowed) ?? true
-        self.smsAllowed = c.decodeFlexibleBoolIfPresent(forKey: .smsAllowed) ?? true
+        let canContact = c.decodeFlexibleBoolIfPresent(forKey: .canContact)
+        self.callAllowed = canContact ?? c.decodeFlexibleBoolIfPresent(forKey: .callAllowed) ?? (self.phoneNumber != nil)
+        self.smsAllowed = canContact ?? c.decodeFlexibleBoolIfPresent(forKey: .smsAllowed) ?? (self.phoneNumber != nil)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(phoneNumber, forKey: .phoneNumber)
+        try c.encode(tripId, forKey: .tripId)
+        try c.encode(counterpartyId, forKey: .counterpartyId)
+        try c.encode(counterpartyRole, forKey: .counterpartyRole)
+        try c.encodeIfPresent(phoneNumber, forKey: .phone)
         try c.encodeIfPresent(displayName, forKey: .displayName)
         try c.encode(callAllowed, forKey: .callAllowed)
         try c.encode(smsAllowed, forKey: .smsAllowed)

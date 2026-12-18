@@ -39,8 +39,18 @@ public struct VehicleClassOption: Codable, Sendable, Equatable, Identifiable {
 
 public enum TripBookingMode: String, Codable, Sendable {
     case oneWay = "one_way"
-    case multiStop = "multi_stop"
+    case twoStops = "two_stops"
     case roundTrip = "round_trip"
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        let raw = (try? c.decode(String.self))?.lowercased() ?? "one_way"
+        switch raw {
+        case "two_stops", "multi_stop": self = .twoStops
+        case "round_trip": self = .roundTrip
+        default: self = .oneWay
+        }
+    }
 }
 
 public struct RouteCoordinateInput: Codable, Sendable {
@@ -219,6 +229,7 @@ public struct QuoteFareRequest: Codable, Sendable {
     public let cityId: Int
     public let includeGeometry: Bool
     public let tripMode: String?
+    public let tripDirectionMode: String?
     public let waypoints: [QuoteWaypointInput]?
 
     enum CodingKeys: String, CodingKey {
@@ -232,6 +243,7 @@ public struct QuoteFareRequest: Codable, Sendable {
         case cityId = "city_id"
         case includeGeometry = "include_geometry"
         case tripMode = "trip_mode"
+        case tripDirectionMode = "trip_direction_mode"
         case waypoints
     }
 
@@ -253,6 +265,7 @@ public struct QuoteFareRequest: Codable, Sendable {
         self.cityId = cityId
         self.includeGeometry = includeGeometry
         self.tripMode = tripMode == .oneWay ? nil : tripMode.rawValue
+        self.tripDirectionMode = tripMode == .roundTrip ? "round_trip" : "one_way"
         self.waypoints = waypoints.isEmpty ? nil : waypoints.map(QuoteWaypointInput.init(point:))
     }
 
@@ -327,7 +340,11 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
     public let staticDurationSeconds: Double?
     public let trafficAvailable: Bool
     public let tripMode: TripBookingMode
+    public let outboundFareIqd: Int?
+    public let returnFareIqd: Int?
+    public let freeWaitingMinutes: Int
     public let routeGeometry: RouteGeoJsonGeometry?
+    public let speedIntervals: [SpeedReadingInterval]
     public let options: [InlineQuoteClassOption]
 
     enum CodingKeys: String, CodingKey {
@@ -346,8 +363,26 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         case trafficAvailable = "traffic_available"
         case trafficBaselineAvailable = "traffic_baseline_available"
         case tripMode = "trip_mode"
+        case tripDirectionMode = "trip_direction_mode"
+        case outboundFareIqd = "outbound_fare_iqd"
+        case returnFareIqd = "return_fare_iqd"
+        case freeWaitingMinutes = "free_waiting_minutes"
         case routeGeometry = "route_geometry"
+        case speedIntervals = "speed_reading_intervals"
+        case fareComponents = "fare_components"
         case options
+    }
+
+    private struct FareComponents: Decodable {
+        let outboundFareIqd: Int?
+        let returnFareIqd: Int?
+        let freeWaitingMinutes: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case outboundFareIqd = "outbound_fare_iqd"
+            case returnFareIqd = "return_fare_iqd"
+            case freeWaitingMinutes = "free_waiting_minutes"
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -369,13 +404,22 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         self.trafficAvailable = c.decodeFlexibleBoolIfPresent(forKey: .trafficAvailable)
             ?? c.decodeFlexibleBoolIfPresent(forKey: .trafficBaselineAvailable)
             ?? false
-        if let rawMode = c.decodeNonBlankStringIfPresent(forKey: .tripMode),
-           let mode = TripBookingMode(rawValue: rawMode) {
-            self.tripMode = mode
+        if let rawMode = (c.decodeNonBlankStringIfPresent(forKey: .tripDirectionMode)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .tripMode))?.lowercased() {
+            switch rawMode {
+            case "two_stops", "multi_stop": self.tripMode = .twoStops
+            case "round_trip": self.tripMode = .roundTrip
+            default: self.tripMode = .oneWay
+            }
         } else {
             self.tripMode = .oneWay
         }
+        let comp = try? c.decodeIfPresent(FareComponents.self, forKey: .fareComponents)
+        self.outboundFareIqd = c.decodeFlexibleIntIfPresent(forKey: .outboundFareIqd) ?? comp?.outboundFareIqd
+        self.returnFareIqd = c.decodeFlexibleIntIfPresent(forKey: .returnFareIqd) ?? comp?.returnFareIqd
+        self.freeWaitingMinutes = max(0, c.decodeFlexibleIntIfPresent(forKey: .freeWaitingMinutes) ?? comp?.freeWaitingMinutes ?? 5)
         self.routeGeometry = try? c.decodeIfPresent(RouteGeoJsonGeometry.self, forKey: .routeGeometry)
+        self.speedIntervals = (try? c.decodeIfPresent([SpeedReadingInterval].self, forKey: .speedIntervals)) ?? []
         self.options = (try? c.decodeIfPresent([InlineQuoteClassOption].self, forKey: .options)) ?? []
     }
 
@@ -389,7 +433,11 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         try c.encodeIfPresent(staticDurationSeconds, forKey: .staticDurationSeconds)
         try c.encode(trafficAvailable, forKey: .trafficAvailable)
         try c.encode(tripMode.rawValue, forKey: .tripMode)
+        try c.encodeIfPresent(outboundFareIqd, forKey: .outboundFareIqd)
+        try c.encodeIfPresent(returnFareIqd, forKey: .returnFareIqd)
+        try c.encode(freeWaitingMinutes, forKey: .freeWaitingMinutes)
         try c.encodeIfPresent(routeGeometry, forKey: .routeGeometry)
+        try c.encode(speedIntervals, forKey: .speedIntervals)
         try c.encode(options, forKey: .options)
     }
 }
@@ -462,23 +510,51 @@ public struct FareRevision: Codable, Sendable, Equatable, Identifiable {
         case oldFareIqd = "old_fare_iqd"
         case newFareIqd = "new_fare_iqd"
         case differenceIqd = "difference_iqd"
+        case newDropoff = "new_dropoff"
         case newDropoffAddress = "new_dropoff_address"
         case newDropoffLat = "new_dropoff_latitude"
         case newDropoffLng = "new_dropoff_longitude"
         case expiresAtIso = "expires_at"
     }
 
+    private struct NestedNewDropoff: Decodable {
+        let address: String?
+        let latitude: Double?
+        let longitude: Double?
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? ""
         self.tripId = c.decodeNonBlankStringIfPresent(forKey: .tripId) ?? ""
-        self.oldFareIqd = c.decodeFlexibleIntIfPresent(forKey: .oldFareIqd) ?? 0
-        self.newFareIqd = c.decodeFlexibleIntIfPresent(forKey: .newFareIqd) ?? 0
-        self.differenceIqd = c.decodeFlexibleIntIfPresent(forKey: .differenceIqd) ?? 0
-        self.newDropoffAddress = c.decodeNonBlankStringIfPresent(forKey: .newDropoffAddress) ?? ""
-        self.newDropoffLat = c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLat) ?? 0
-        self.newDropoffLng = c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLng) ?? 0
+        let old = c.decodeFlexibleIntIfPresent(forKey: .oldFareIqd) ?? 0
+        let new = c.decodeFlexibleIntIfPresent(forKey: .newFareIqd) ?? 0
+        self.oldFareIqd = old
+        self.newFareIqd = new
+        self.differenceIqd = c.decodeFlexibleIntIfPresent(forKey: .differenceIqd) ?? (new - old)
+        if let nested = try? c.decodeIfPresent(NestedNewDropoff.self, forKey: .newDropoff) {
+            self.newDropoffAddress = nested.address ?? c.decodeNonBlankStringIfPresent(forKey: .newDropoffAddress) ?? ""
+            self.newDropoffLat = nested.latitude ?? c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLat) ?? 0
+            self.newDropoffLng = nested.longitude ?? c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLng) ?? 0
+        } else {
+            self.newDropoffAddress = c.decodeNonBlankStringIfPresent(forKey: .newDropoffAddress) ?? ""
+            self.newDropoffLat = c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLat) ?? 0
+            self.newDropoffLng = c.decodeFlexibleDoubleIfPresent(forKey: .newDropoffLng) ?? 0
+        }
         self.expiresAtIso = c.decodeNonBlankStringIfPresent(forKey: .expiresAtIso)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(tripId, forKey: .tripId)
+        try c.encode(oldFareIqd, forKey: .oldFareIqd)
+        try c.encode(newFareIqd, forKey: .newFareIqd)
+        try c.encode(differenceIqd, forKey: .differenceIqd)
+        try c.encode(newDropoffAddress, forKey: .newDropoffAddress)
+        try c.encode(newDropoffLat, forKey: .newDropoffLat)
+        try c.encode(newDropoffLng, forKey: .newDropoffLng)
+        try c.encodeIfPresent(expiresAtIso, forKey: .expiresAtIso)
     }
 }
 
@@ -493,35 +569,19 @@ public struct FareRevisionEnvelope: Codable, Sendable {
     }
 }
 
-public struct DestinationChangeAnchor: Codable, Sendable, Equatable {
-    public let latitude: Double
-    public let longitude: Double
-    public let address: String
-    public let source: String
-    public let capturedAtIso: String?
-    public let odoTotalMeters: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case latitude, longitude, address, source
-        case capturedAtIso = "captured_at"
-        case odoTotalMeters = "odo_total_m"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.latitude = c.decodeFlexibleDoubleIfPresent(forKey: .latitude) ?? 0
-        self.longitude = c.decodeFlexibleDoubleIfPresent(forKey: .longitude) ?? 0
-        self.address = c.decodeNonBlankStringIfPresent(forKey: .address) ?? "ننطلق من هنا"
-        self.source = c.decodeNonBlankStringIfPresent(forKey: .source) ?? "gps"
-        self.capturedAtIso = c.decodeNonBlankStringIfPresent(forKey: .capturedAtIso)
-        self.odoTotalMeters = c.decodeFlexibleDoubleIfPresent(forKey: .odoTotalMeters)
-    }
-}
-
 public struct DestinationChangePreview: Codable, Sendable, Equatable {
     public let ok: Bool
     public let anchor: DestinationChangeAnchor?
+    public let tripMode: TripBookingMode
+    public let isReturnToPickupShortcut: Bool
+    public let returnEndpointType: String?
+    public let returnEndpoint: LatLngPoint?
+    public let proposedStops: [RouteStop]
+    public let routeGeometry: [[Double]]
     public let oldFareIqd: Int
+    public let traveledFareIqd: Int
+    public let newRouteFareIqd: Int
+    public let minFareAdjustmentIqd: Int
     public let newTotalFareIqd: Int
     public let differenceIqd: Int
     public let newRouteDistanceMeters: Double
@@ -529,7 +589,16 @@ public struct DestinationChangePreview: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case ok, anchor
+        case tripMode = "trip_mode"
+        case isReturnToPickupShortcut = "is_return_to_pickup_shortcut"
+        case returnEndpointType = "return_endpoint_type"
+        case returnEndpoint = "return_endpoint"
+        case proposedStops = "proposed_stops"
+        case routeGeometry = "route_geometry"
         case oldFareIqd = "old_fare_iqd"
+        case traveledFareIqd = "traveled_fare_iqd"
+        case newRouteFareIqd = "new_route_fare_iqd"
+        case minFareAdjustmentIqd = "min_fare_adjustment_iqd"
         case newTotalFareIqd = "new_total_fare_iqd"
         case differenceIqd = "difference_iqd"
         case newRouteDistanceMeters = "new_route_distance_m"
@@ -540,11 +609,202 @@ public struct DestinationChangePreview: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.ok = c.decodeFlexibleBoolIfPresent(forKey: .ok) ?? true
         self.anchor = try? c.decodeIfPresent(DestinationChangeAnchor.self, forKey: .anchor)
+        let rawMode = c.decodeNonBlankStringIfPresent(forKey: .tripMode)?.lowercased() ?? "one_way"
+        self.tripMode = (rawMode == "two_stops" || rawMode == "multi_stop") ? .twoStops : (rawMode == "round_trip" ? .roundTrip : .oneWay)
+        self.isReturnToPickupShortcut = c.decodeFlexibleBoolIfPresent(forKey: .isReturnToPickupShortcut) ?? false
+        self.returnEndpointType = c.decodeNonBlankStringIfPresent(forKey: .returnEndpointType)
+        self.returnEndpoint = try? c.decodeIfPresent(LatLngPoint.self, forKey: .returnEndpoint)
+        self.proposedStops = (try? c.decodeIfPresent([RouteStop].self, forKey: .proposedStops)) ?? []
+        if let coords = try? c.decodeIfPresent([[Double]].self, forKey: .routeGeometry) {
+            self.routeGeometry = coords
+        } else if let geo = try? c.decodeIfPresent(RouteGeoJsonGeometry.self, forKey: .routeGeometry) {
+            self.routeGeometry = geo.coordinates
+        } else {
+            self.routeGeometry = []
+        }
         self.oldFareIqd = c.decodeFlexibleIntIfPresent(forKey: .oldFareIqd) ?? 0
+        self.traveledFareIqd = c.decodeFlexibleIntIfPresent(forKey: .traveledFareIqd) ?? 0
+        self.newRouteFareIqd = c.decodeFlexibleIntIfPresent(forKey: .newRouteFareIqd) ?? 0
+        self.minFareAdjustmentIqd = c.decodeFlexibleIntIfPresent(forKey: .minFareAdjustmentIqd) ?? 0
         self.newTotalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .newTotalFareIqd) ?? 0
         self.differenceIqd = c.decodeFlexibleIntIfPresent(forKey: .differenceIqd) ?? 0
         self.newRouteDistanceMeters = c.decodeFlexibleDoubleIfPresent(forKey: .newRouteDistanceMeters) ?? 0
         self.newRouteDurationSeconds = c.decodeFlexibleDoubleIfPresent(forKey: .newRouteDurationSeconds) ?? 0
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ok, forKey: .ok)
+        try c.encodeIfPresent(anchor, forKey: .anchor)
+        try c.encode(tripMode.rawValue, forKey: .tripMode)
+        try c.encode(isReturnToPickupShortcut, forKey: .isReturnToPickupShortcut)
+        try c.encodeIfPresent(returnEndpointType, forKey: .returnEndpointType)
+        try c.encode(oldFareIqd, forKey: .oldFareIqd)
+        try c.encode(traveledFareIqd, forKey: .traveledFareIqd)
+        try c.encode(newRouteFareIqd, forKey: .newRouteFareIqd)
+        try c.encode(minFareAdjustmentIqd, forKey: .minFareAdjustmentIqd)
+        try c.encode(newTotalFareIqd, forKey: .newTotalFareIqd)
+        try c.encode(differenceIqd, forKey: .differenceIqd)
+        try c.encode(newRouteDistanceMeters, forKey: .newRouteDistanceMeters)
+        try c.encode(newRouteDurationSeconds, forKey: .newRouteDurationSeconds)
+    }
+}
+
+public struct DestinationChangeInitData: Codable, Sendable, Equatable {
+    public let anchor: DestinationChangeAnchor?
+    public let originalPickup: LatLngPoint?
+    public let currentFareIqd: Int
+    public let originalFareIqd: Int
+    public let fareRevisionCount: Int
+    public let pendingChange: TripDestinationChangeRecord?
+    public let fareBreakdown: TripFareBreakdown?
+
+    enum CodingKeys: String, CodingKey {
+        case anchor
+        case originalPickup = "original_pickup"
+        case currentFareIqd = "current_fare_iqd"
+        case originalFareIqd = "original_fare_iqd"
+        case fareRevisionCount = "fare_revision_count"
+        case pendingChange = "pending_change"
+        case fareBreakdown = "fare_breakdown"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.anchor = try? c.decodeIfPresent(DestinationChangeAnchor.self, forKey: .anchor)
+        self.originalPickup = try? c.decodeIfPresent(LatLngPoint.self, forKey: .originalPickup)
+        let current = max(0, c.decodeFlexibleIntIfPresent(forKey: .currentFareIqd) ?? 0)
+        self.currentFareIqd = current
+        self.originalFareIqd = max(0, c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd) ?? current)
+        self.fareRevisionCount = max(0, c.decodeFlexibleIntIfPresent(forKey: .fareRevisionCount) ?? 0)
+        self.pendingChange = try? c.decodeIfPresent(TripDestinationChangeRecord.self, forKey: .pendingChange)
+        self.fareBreakdown = try? c.decodeIfPresent(TripFareBreakdown.self, forKey: .fareBreakdown)
+    }
+}
+
+public struct DestinationChangeStateSnapshot: Codable, Sendable, Equatable {
+    public let pendingChange: TripDestinationChangeRecord?
+    public let latestChange: TripDestinationChangeRecord?
+    public let changes: [TripDestinationChangeRecord]
+    public let fareBreakdown: TripFareBreakdown?
+
+    enum CodingKeys: String, CodingKey {
+        case pendingChange = "pending_change"
+        case latestChange = "latest_change"
+        case changes
+        case fareBreakdown = "fare_breakdown"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.pendingChange = try? c.decodeIfPresent(TripDestinationChangeRecord.self, forKey: .pendingChange)
+        self.latestChange = try? c.decodeIfPresent(TripDestinationChangeRecord.self, forKey: .latestChange)
+        self.changes = (try? c.decodeIfPresent([TripDestinationChangeRecord].self, forKey: .changes)) ?? []
+        self.fareBreakdown = try? c.decodeIfPresent(TripFareBreakdown.self, forKey: .fareBreakdown)
+    }
+}
+
+public struct PromoPreviewResult: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let valid: Bool
+    public let code: String
+    public let discountIqd: Int
+    public let finalAmountIqd: Int?
+    public let reasonAr: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, valid, code
+        case promoCode = "promo_code"
+        case discountIqd = "discount_iqd"
+        case finalAmountIqd = "final_amount_iqd"
+        case reasonAr = "reason_ar"
+        case error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let okVal = c.decodeFlexibleBoolIfPresent(forKey: .ok) ?? true
+        let discount = max(0, c.decodeFlexibleIntIfPresent(forKey: .discountIqd) ?? 0)
+        self.ok = okVal
+        self.valid = c.decodeFlexibleBoolIfPresent(forKey: .valid) ?? (okVal && discount > 0)
+        self.code = c.decodeNonBlankStringIfPresent(forKey: .code)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .promoCode)
+            ?? ""
+        self.discountIqd = discount
+        self.finalAmountIqd = c.decodeFlexibleIntIfPresent(forKey: .finalAmountIqd)
+        self.reasonAr = c.decodeNonBlankStringIfPresent(forKey: .reasonAr)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .error)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ok, forKey: .ok)
+        try c.encode(valid, forKey: .valid)
+        try c.encode(code, forKey: .code)
+        try c.encode(discountIqd, forKey: .discountIqd)
+        try c.encodeIfPresent(finalAmountIqd, forKey: .finalAmountIqd)
+        try c.encodeIfPresent(reasonAr, forKey: .reasonAr)
+    }
+}
+
+public struct RecentDestinationItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let dropoffAddress: String
+    public let dropoffLatitude: Double
+    public let dropoffLongitude: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case dropoffAddress = "dropoff_address"
+        case dropoffLatitude = "dropoff_latitude"
+        case dropoffLongitude = "dropoff_longitude"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
+        self.dropoffAddress = c.decodeNonBlankStringIfPresent(forKey: .dropoffAddress) ?? "بغداد"
+        self.dropoffLatitude = c.decodeFlexibleDoubleIfPresent(forKey: .dropoffLatitude) ?? 0
+        self.dropoffLongitude = c.decodeFlexibleDoubleIfPresent(forKey: .dropoffLongitude) ?? 0
+    }
+}
+
+public struct SavedCommuteItem: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let label: String
+    public let pickupAddress: String
+    public let pickupLatitude: Double
+    public let pickupLongitude: Double
+    public let dropoffAddress: String
+    public let dropoffLatitude: Double
+    public let dropoffLongitude: Double
+    public let preferredVehicleClass: String
+    public let useCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, label
+        case pickupAddress = "pickup_address"
+        case pickupLatitude = "pickup_latitude"
+        case pickupLongitude = "pickup_longitude"
+        case dropoffAddress = "dropoff_address"
+        case dropoffLatitude = "dropoff_latitude"
+        case dropoffLongitude = "dropoff_longitude"
+        case preferredVehicleClass = "preferred_vehicle_class"
+        case useCount = "use_count"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
+        self.label = c.decodeNonBlankStringIfPresent(forKey: .label) ?? "مشوار معتاد"
+        self.pickupAddress = c.decodeNonBlankStringIfPresent(forKey: .pickupAddress) ?? "نقطة الانطلاق"
+        self.pickupLatitude = c.decodeFlexibleDoubleIfPresent(forKey: .pickupLatitude) ?? GeoMath.baghdadCenter.lat
+        self.pickupLongitude = c.decodeFlexibleDoubleIfPresent(forKey: .pickupLongitude) ?? GeoMath.baghdadCenter.lng
+        self.dropoffAddress = c.decodeNonBlankStringIfPresent(forKey: .dropoffAddress) ?? "الوجهة"
+        self.dropoffLatitude = c.decodeFlexibleDoubleIfPresent(forKey: .dropoffLatitude) ?? 33.3024
+        self.dropoffLongitude = c.decodeFlexibleDoubleIfPresent(forKey: .dropoffLongitude) ?? 44.4258
+        self.preferredVehicleClass = c.decodeNonBlankStringIfPresent(forKey: .preferredVehicleClass) ?? "taxi"
+        self.useCount = max(0, c.decodeFlexibleIntIfPresent(forKey: .useCount) ?? 0)
     }
 }
 
@@ -592,6 +852,7 @@ public struct RequestTripPayload: Codable, Sendable {
     public init(
         fareQuoteId: String,
         vehicleClass: String,
+        paymentMethod: String = "cash",
         passengerCount: Int = 1,
         preferredCaptainGender: String = "any",
         passengerNote: String? = nil,
@@ -609,7 +870,8 @@ public struct RequestTripPayload: Codable, Sendable {
         self.action = YabaEndpoints.Trips.Action.requestTrip.rawValue
         self.fareQuoteId = fareQuoteId
         self.vehicleClass = vehicleClass
-        self.paymentMethod = "cash"
+        let normalizedPayment = paymentMethod.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.paymentMethod = (normalizedPayment == "wallet") ? "wallet" : "cash"
         self.passengerCount = passengerCount
         self.preferredCaptainGender = preferredCaptainGender
         self.passengerNote = passengerNote
@@ -629,15 +891,30 @@ public struct RequestTripPayload: Codable, Sendable {
 public struct TripActionEnvelope: Codable, Sendable {
     public let ok: Bool
     public let error: String?
+    public let details: ActiveTripSummary?
     public let trip: ActiveTripSummary?
     public let trips: [ActiveTripSummary]?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, error, details, trip, trips
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.ok = c.decodeFlexibleBoolIfPresent(forKey: .ok) ?? true
         self.error = c.decodeNonBlankStringIfPresent(forKey: .error)
+        self.details = try? c.decodeIfPresent(ActiveTripSummary.self, forKey: .details)
         self.trip = try? c.decodeIfPresent(ActiveTripSummary.self, forKey: .trip)
         self.trips = try? c.decodeIfPresent([ActiveTripSummary].self, forKey: .trips)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ok, forKey: .ok)
+        try c.encodeIfPresent(error, forKey: .error)
+        try c.encodeIfPresent(details, forKey: .details)
+        try c.encodeIfPresent(trip, forKey: .trip)
+        try c.encodeIfPresent(trips, forKey: .trips)
     }
 }
 
@@ -683,18 +960,27 @@ public struct RateTripRequest: Codable, Sendable {
     public let tripId: String
     public let stars: Int
     public let comment: String?
+    public let tags: [String]?
+    public let tipIqd: Int?
+    public let addFavorite: Bool?
 
     enum CodingKeys: String, CodingKey {
         case action
         case tripId = "trip_id"
         case stars
         case comment
+        case tags
+        case tipIqd = "tip_iqd"
+        case addFavorite = "add_favorite"
     }
 
-    public init(tripId: String, stars: Int, comment: String? = nil) {
+    public init(tripId: String, stars: Int, comment: String? = nil, tags: [String]? = nil, tipIqd: Int? = nil, addFavorite: Bool? = nil) {
         self.action = YabaEndpoints.Trips.Action.rateTrip.rawValue
         self.tripId = tripId
         self.stars = stars
         self.comment = comment
+        self.tags = (tags?.isEmpty == false) ? tags : nil
+        self.tipIqd = (tipIqd ?? 0) > 0 ? tipIqd : nil
+        self.addFavorite = (stars == 5 && addFavorite == true) ? true : nil
     }
 }

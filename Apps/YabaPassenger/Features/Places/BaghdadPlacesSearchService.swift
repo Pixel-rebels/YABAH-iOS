@@ -147,6 +147,39 @@ public actor BaghdadPlacesSearchService {
         _ = loadEntriesIfNeeded()
     }
 
+    public func nearestPlace(lat: Double, lng: Double, maxDistanceMeters: Double = 700) -> BaghdadPlaceResult? {
+        let all = loadEntriesIfNeeded()
+        guard !all.isEmpty else { return nil }
+        var best: (entry: Entry, dist: Double)?
+        for entry in all {
+            let d = GeoMath.distanceMeters(lat1: lat, lng1: lng, lat2: entry.lat, lng2: entry.lng)
+            if d <= maxDistanceMeters {
+                if let current = best {
+                    if d < current.dist { best = (entry, d) }
+                } else {
+                    best = (entry, d)
+                }
+            }
+        }
+        guard let matched = best?.entry else { return nil }
+        let primary = matched.nameAr ?? matched.nameEn ?? ""
+        var parts: [String] = []
+        if let area = matched.areaAr, area != primary { parts.append(area) }
+        if let dist = matched.districtNameAr, dist != primary, dist != matched.areaAr { parts.append(dist) }
+        return BaghdadPlaceResult(
+            id: "yabah:\(matched.placeId)",
+            nameAr: primary,
+            nameEn: matched.nameEn,
+            secondaryText: parts.joined(separator: " · "),
+            category: matched.category,
+            latitude: matched.lat,
+            longitude: matched.lng,
+            governorateCode: matched.governorateCode,
+            governorateNameAr: matched.governorateNameAr,
+            serviceAvailable: matched.serviceAvailable
+        )
+    }
+
     public func search(
         query: String,
         cityId: Int = 1,

@@ -60,6 +60,15 @@ public enum YabaEndpoints {
             case rateTrip = "rate_trip"
             case tripHistory = "trip_history"
             case searchHeartbeat = "search_heartbeat"
+            case previewPromo = "preview_promo"
+            case convertRoundTripToOneWay = "convert_round_trip_to_one_way"
+
+            // Scheduled rides
+            case createScheduledRide = "create_scheduled_ride"
+            case listScheduledRides = "list_scheduled_rides"
+            case rescheduleRide = "reschedule_ride"
+            case cancelScheduledRide = "cancel_scheduled_ride"
+            case approvePendingScheduleFare = "approve_pending_schedule_fare"
 
             // Mid-trip destination change («غيّر وجهتي»)
             case initDestinationChange = "init_destination_change"
@@ -109,7 +118,7 @@ public enum YabaEndpoints {
 
     // MARK: - 3. Places, Cities & Map Config
     public enum Places {
-        public static let cities = "rest/v1/cities?select=id,code,name_ar,name_en,is_active,rides_enabled,center_lat,center_lng,service_radius_m"
+        public static let cities = "rest/v1/cities?select=id,code,name_ar,name_en,is_active,rides_enabled,center_latitude,center_longitude,service_radius_m&order=id.asc"
         public static let mapConfig = "functions/v1/taxi-map-config"
         public static let savedPlaces = "rest/v1/saved_places?select=*"
         public static let searchPlaces = "rest/v1/rpc/search_places"
@@ -119,11 +128,22 @@ public enum YabaEndpoints {
         public static func recentDestinations(passengerId: String, limit: Int = 30) -> String {
             "rest/v1/trips?select=id,dropoff_address,dropoff_latitude,dropoff_longitude&passenger_id=eq.\(passengerId)&order=requested_at.desc&limit=\(limit)"
         }
+
+        public static func nearbyCaptains(lat: Double, lng: Double, radiusM: Int = 5000) -> String {
+            "api/v1/location/nearby?lat=\(lat)&lng=\(lng)&radius_m=\(min(25_000, max(500, radiusM)))"
+        }
     }
 
     // MARK: - 4. Wallet & Captain Subscriptions
     public enum Wallet {
         public static let taxiWallet = "functions/v1/taxi-wallet"
+
+        public enum Action: String, Sendable {
+            case summary = "summary"
+            case requestTopup = "request_topup"
+            case openTicket = "open_ticket"
+            case replyTicket = "reply_ticket"
+        }
         public static let subscriptionPlans = "rest/v1/subscription_plans?is_active=eq.true&select=id,code,name_ar,name_en,price_iqd,duration_days,sort_order,is_active&order=sort_order.asc"
         public static let paymentInstructions = "rest/v1/app_settings?key=eq.subscription_payment_instructions&select=value"
         public static let submitSubscriptionRequest = "rest/v1/subscription_requests?select=id,status,plan_name_ar_snapshot,amount_iqd_snapshot,duration_days_snapshot,submitted_at,rejection_reason"
@@ -152,12 +172,54 @@ public enum YabaEndpoints {
     public enum Notifications {
         public static let taxiNotifications = "functions/v1/taxi-notifications"
         public static let ackPushDelivery = "rest/v1/rpc/ack_push_delivery"
-        public static let list = "rest/v1/user_notifications?select=*&order=created_at.desc"
+        public static let list = "rest/v1/user_notifications?select=*&order=created_at.desc&limit=50"
         public static let markAllRead = "rest/v1/user_notifications?read_at=is.null"
+
+        public enum Action: String, Sendable {
+            case listNotifications = "list_notifications"
+            case markRead = "mark_read"
+            case markAllRead = "mark_all_read"
+        }
 
         public static func markRead(notificationId: String) -> String {
             "rest/v1/user_notifications?id=eq.\(notificationId)"
         }
+    }
+
+    // MARK: - 6B. Family Trip Share (`taxi-trip-share`) & Direct REST (`trips/{id}/*`, `passengers/{id}/*`, `presence/*`)
+    public enum FamilyShare {
+        public static let taxiTripShare = "functions/v1/taxi-trip-share"
+
+        public enum Action: String, Sendable {
+            case status = "status"
+            case invite = "invite"
+            case regenerateCode = "regenerate_code"
+            case revokeRecipient = "revoke_recipient"
+            case stopAll = "stop_all"
+            case join = "join"
+            case myFollowedTrips = "my_followed_trips"
+            case snapshot = "snapshot"
+        }
+    }
+
+    public enum PassengerRest {
+        public static func rateTrip(tripId: String) -> String {
+            "trips/\(tripId)/rate"
+        }
+        public static func shareToken(tripId: String) -> String {
+            "trips/\(tripId)/share-token"
+        }
+        public static func favoriteCaptains(passengerId: String) -> String {
+            "passengers/\(passengerId)/favorite-captains"
+        }
+        public static func deleteFavoriteCaptain(passengerId: String, captainId: String) -> String {
+            "passengers/\(passengerId)/favorite-captains/\(captainId)"
+        }
+    }
+
+    public enum Presence {
+        public static let heartbeat = "api/v1/presence/heartbeat"
+        public static let disconnect = "api/v1/presence/disconnect"
     }
 
     // MARK: - 7. System Status, Maintenance & Account Lifecycle
@@ -197,6 +259,21 @@ public enum YabaEndpoints {
             case supportQuickReplies = "support_quick_replies"
             case activateTrial = "activate_trial"
             case submitSubscriptionRequest = "submit_subscription_request"
+            case createSession = "create_session"
+            case closeSession = "close_session"
+            case sendText = "send_text"
+            case whereAmI = "where_am_i"
+            case resolveDestination = "resolve_destination"
+            case prepareBookingOffer = "prepare_booking_offer"
+            case confirmScheduledRide = "confirm_scheduled_ride"
+            case prepareReturnRide = "prepare_return_ride"
+            case quotePreparedReturn = "quote_prepared_return"
+            case confirmPreparedReturn = "confirm_prepared_return"
+            case getBelongingsReminder = "get_belongings_reminder"
+            case upsertBelongingsReminder = "upsert_belongings_reminder"
+            case reportLostItem = "report_lost_item"
+            case listLostItems = "list_lost_items"
+            case updateLostItemStatus = "update_lost_item_status"
         }
     }
 }

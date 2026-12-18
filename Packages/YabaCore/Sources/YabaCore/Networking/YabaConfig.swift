@@ -17,19 +17,29 @@ public struct YabaConfig: Sendable {
     public let baseURL: URL
     public let publishableKey: String
     public let bundleIdentifier: String
+    public let versionCode: Int
 
     public init(
         environment: YabaEnvironment = .dev,
         appTarget: YabaAppTarget,
         baseURL: URL? = nil,
         publishableKey: String? = nil,
-        bundleIdentifier: String
+        bundleIdentifier: String,
+        versionCode: Int? = nil
     ) {
         self.environment = environment
         self.appTarget = appTarget
         self.baseURL = baseURL ?? Self.defaultBaseURL(for: environment)
         self.publishableKey = publishableKey ?? Self.defaultPublishableKey(for: environment)
         self.bundleIdentifier = bundleIdentifier
+        if let versionCode {
+            self.versionCode = versionCode
+        } else if let buildStr = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                  let parsed = Int(buildStr), parsed > 0 {
+            self.versionCode = parsed
+        } else {
+            self.versionCode = appTarget == .passenger ? 23 : 20
+        }
     }
 
     public static func defaultBaseURL(for environment: YabaEnvironment) -> URL {

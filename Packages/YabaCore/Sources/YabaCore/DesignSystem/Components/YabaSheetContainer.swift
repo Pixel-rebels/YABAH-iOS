@@ -116,8 +116,7 @@ public struct YabaMapFloatingPill: View {
                     .frame(width: 9, height: 9)
             }
             Text(text)
-                .font(YabaTypography.labelLarge)
-                .fontWeight(.heavy)
+                .font(YabaTypography.labelLargeExtraBold)
                 .foregroundColor(palette.onSurface)
                 .yabaTabularNumerals()
         }
