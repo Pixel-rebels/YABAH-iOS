@@ -167,7 +167,15 @@ public struct MapboxMapView: UIViewRepresentable {
             styleURI: isDark ? .dark : .streets
         )
         let mapView = MapView(frame: initialFrame, mapInitOptions: initOptions)
-        mapView.location.options.puckType = .puck2D()
+        // Never use `.puck2D()` / `Puck2DConfiguration.makeDefault(...)`, which force-unwraps
+        // internal Mapbox bundle images (`PuckType.swift:150`) in Release builds.
+        var puckConfig = Puck2DConfiguration()
+        puckConfig.topImage = YabaMapMarkerImages.userPuckTop()
+        puckConfig.bearingImage = YabaMapMarkerImages.userPuckBearing()
+        puckConfig.shadowImage = YabaMapMarkerImages.userPuckShadow()
+        puckConfig.showsAccuracyRing = true
+        puckConfig.opacity = 1.0
+        mapView.location.options.puckType = .puck2D(puckConfig)
         mapView.gestures.delegate = context.coordinator
 
         container.attach(mapView: mapView)
@@ -674,6 +682,40 @@ private enum YabaMapMarkerImages {
             )
             UIColor(hex: 0x141918).setFill()
             inner.fill()
+        }
+    }
+
+    static func userPuckTop() -> UIImage {
+        let size = CGSize(width: 26, height: 26)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor.white.cgColor)
+            cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 24, height: 24))
+            cg.setFillColor(UIColor(hex: 0x1D74F5).cgColor)
+            cg.fillEllipse(in: CGRect(x: 4, y: 4, width: 18, height: 18))
+        }
+    }
+
+    static func userPuckBearing() -> UIImage {
+        let size = CGSize(width: 44, height: 44)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            let cx = size.width / 2
+            cg.setFillColor(UIColor(hex: 0x1D74F5).withAlphaComponent(0.9).cgColor)
+            cg.move(to: CGPoint(x: cx, y: 2))
+            cg.addLine(to: CGPoint(x: cx + 6.5, y: 11))
+            cg.addLine(to: CGPoint(x: cx - 6.5, y: 11))
+            cg.closePath()
+            cg.fillPath()
+        }
+    }
+
+    static func userPuckShadow() -> UIImage {
+        let size = CGSize(width: 34, height: 34)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            cg.setFillColor(UIColor.black.withAlphaComponent(0.18).cgColor)
+            cg.fillEllipse(in: CGRect(x: 2, y: 3, width: 30, height: 30))
         }
     }
 
