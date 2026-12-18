@@ -15,14 +15,19 @@ on:
 jobs:
   build-passenger:
     name: Verify YabaCore & YabaPassenger (Simulator)
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      - name: Select Xcode (26+)
+        run: |
+          if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          swift --version
 
       - name: Configure Mapbox Downloads Token
         env:
@@ -74,15 +79,20 @@ jobs:
 
   release-testflight:
     name: Archive & Upload YabaPassenger to TestFlight
-    runs-on: macos-15
+    runs-on: macos-26
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/passenger-v')
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      - name: Select Xcode (26+)
+        run: |
+          if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          swift --version
 
       - name: Validate Required Release Secrets
         env:
