@@ -178,10 +178,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/YabaPassenger.xcarchive" \
             PRODUCT_BUNDLE_IDENTIFIER=yaba.taxi \
-            DEVELOPMENT_TEAM=67C32WZ44R \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            YABA_PROVISIONING_PROFILE_NAME="$PROFILE_NAME" \
             MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN"
 
       - name: Export IPA
