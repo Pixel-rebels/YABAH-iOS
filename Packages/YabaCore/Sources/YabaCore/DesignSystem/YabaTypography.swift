@@ -30,16 +30,20 @@ public enum YabaTypography {
         }
     }
 
-    private static var hasRegisteredFonts = false
-    private static var availableFontNames: Set<String> = []
-    private static let lock = NSLock()
+    private final class FontCache: @unchecked Sendable {
+        let lock = NSLock()
+        var hasRegisteredFonts = false
+        var availableFontNames: Set<String> = []
+    }
+
+    private static let fontCache = FontCache()
 
     /// Call once at app launch (`YabaPassengerApp` / `YabaCaptainApp`). Safe to call repeatedly.
     public static func registerBundledFontsIfNeeded() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !hasRegisteredFonts else { return }
-        hasRegisteredFonts = true
+        fontCache.lock.lock()
+        defer { fontCache.lock.unlock() }
+        guard !fontCache.hasRegisteredFonts else { return }
+        fontCache.hasRegisteredFonts = true
 
         for variant in TajawalWeight.allCases {
             guard let url = Bundle.module.url(forResource: variant.fileName, withExtension: "ttf", subdirectory: "Fonts")
@@ -49,18 +53,21 @@ public enum YabaTypography {
             var errorRef: Unmanaged<CFError>?
             let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
             if registered {
-                availableFontNames.insert(variant.rawValue)
+                fontCache.availableFontNames.insert(variant.rawValue)
             } else if let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
                       let first = descriptors.first,
                       let name = CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String {
-                availableFontNames.insert(name)
+                fontCache.availableFontNames.insert(name)
             }
         }
     }
 
     public static func font(size: CGFloat, weight: TajawalWeight = .regular) -> Font {
         registerBundledFontsIfNeeded()
-        if availableFontNames.contains(weight.rawValue) {
+        fontCache.lock.lock()
+        let hasFont = fontCache.availableFontNames.contains(weight.rawValue)
+        fontCache.lock.unlock()
+        if hasFont {
             return .custom(weight.rawValue, size: size)
         }
         return .system(size: size, weight: weight.swiftUIWeight, design: .default)

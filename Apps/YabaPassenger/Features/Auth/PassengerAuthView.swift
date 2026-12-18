@@ -20,7 +20,7 @@ struct PassengerAuthView: View {
     @FocusState private var focusedOtpIndex: Int?
 
     private var isPhoneValid: Bool {
-        GeoMath.normalizeIraqiPhone(phoneInput) != null
+        GeoMath.normalizeIraqiPhone(phoneInput) != nil
     }
 
     private var combinedOtpCode: String {

@@ -130,7 +130,7 @@ jobs:
           GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
-          echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > Apps/YabaPassenger/Resources/GoogleService-Info.plist
+          python3 -c 'import os, base64; raw = "".join(os.environ["GOOGLE_SERVICE_INFO_PLIST_BASE64"].split()); open("Apps/YabaPassenger/Resources/GoogleService-Info.plist", "wb").write(base64.b64decode(raw))'
           /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaPassenger/Info.plist
 
       - name: Install Apple Signing Certificate & Provisioning Profile
@@ -144,8 +144,11 @@ jobs:
           CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
           PROFILE_PATH="$RUNNER_TEMP/build_profile.mobileprovision"
 
-          echo "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          echo "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          CERT_OUT="$CERT_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["BUILD_CERTIFICATE_BASE64"].split()); open(os.environ["CERT_OUT"], "wb").write(base64.b64decode(raw))'
+          PROF_OUT="$PROFILE_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["BUILD_PROVISION_PROFILE_BASE64"].split()); open(os.environ["PROF_OUT"], "wb").write(base64.b64decode(raw))'
+
+          echo "Decoded certificate bytes: $(wc -c < "$CERT_PATH")"
+          echo "Decoded profile bytes: $(wc -c < "$PROFILE_PATH")"
 
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"

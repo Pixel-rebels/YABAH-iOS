@@ -181,8 +181,10 @@ public final class ApiClient: Sendable {
         response: HTTPURLResponse
     ) throws -> ResponseBody {
         if (200..<300).contains(response.statusCode) {
-            if (ResponseBody.self == EmptyResponse.self || ResponseBody.self == EmptyCodable.self),
-               let empty = (ResponseBody.self == EmptyCodable.self ? EmptyCodable() : EmptyResponse()) as? ResponseBody {
+            if ResponseBody.self == EmptyCodable.self, let empty = EmptyCodable() as? ResponseBody {
+                return empty
+            }
+            if ResponseBody.self == EmptyResponse.self, let empty = EmptyResponse() as? ResponseBody {
                 return empty
             }
             do {
