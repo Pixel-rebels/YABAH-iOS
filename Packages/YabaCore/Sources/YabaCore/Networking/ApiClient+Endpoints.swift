@@ -43,6 +43,7 @@ public extension ApiClient {
             installationId: meta.installationId,
             deviceId: meta.deviceId,
             appType: config.appTarget.rawValue,
+            platform: meta.platform,
             deviceModel: meta.deviceModel,
             osVersion: meta.osVersion,
             appVersion: meta.appVersion
@@ -1610,20 +1611,66 @@ public extension ApiClient {
     }
 
     func sendPresenceHeartbeat() async {
-        let _: EmptyCodable? = try? await send(
-            path: YabaEndpoints.Presence.heartbeat,
-            method: "POST",
-            body: EmptyCodable(),
-            requireUserToken: true,
-            includeTrustedDeviceHeaders: true
-        )
+        _ = await sendPresenceHeartbeatWithOutcome()
     }
 
-    func sendPresenceDisconnect() async {
+    func sendPresenceHeartbeatWithOutcome() async -> PresenceHeartbeatOutcome {
+        let meta = await AuthInterceptor.trustedDeviceMetadata(config: config)
+        let payload = PresenceHeartbeatPayload(
+            installationId: meta.installationId,
+            deviceId: meta.deviceId,
+            appType: config.appTarget.rawValue,
+            platform: meta.platform,
+            deviceModel: meta.deviceModel,
+            osVersion: meta.osVersion,
+            appVersion: meta.appVersion
+        )
+        do {
+            let response: PresenceHeartbeatResponse = try await send(
+                path: YabaEndpoints.Presence.heartbeat,
+                method: "POST",
+                body: payload,
+                requireUserToken: true,
+                includeTrustedDeviceHeaders: true
+            )
+            let interval = response.heartbeatIntervalSeconds ?? 30
+            let clamped = min(120, max(15, interval))
+            return PresenceHeartbeatOutcome(revoked: false, nextIntervalSeconds: clamped)
+        } catch let apiError as ApiError {
+            switch apiError {
+            case .unauthorized:
+                return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30)
+            case .backendCode(let statusCode, let code, _, _):
+                let upper = code.uppercased()
+                if statusCode == 401 || upper.contains("SESSION_REVOKED") || upper.contains("REVERIFICATION_REQUIRED") {
+                    return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30)
+                }
+                return PresenceHeartbeatOutcome(revoked: false, nextIntervalSeconds: 30)
+            default:
+                return PresenceHeartbeatOutcome(revoked: false, nextIntervalSeconds: 30)
+            }
+        } catch {
+            return PresenceHeartbeatOutcome(revoked: false, nextIntervalSeconds: 30)
+        }
+    }
+
+    func sendPresenceDisconnect(reason: String = "backgrounded", loggedOut: Bool = false) async {
+        let meta = await AuthInterceptor.trustedDeviceMetadata(config: config)
+        let payload = PresenceDisconnectPayload(
+            installationId: meta.installationId,
+            deviceId: meta.deviceId,
+            appType: config.appTarget.rawValue,
+            platform: meta.platform,
+            deviceModel: meta.deviceModel,
+            osVersion: meta.osVersion,
+            appVersion: meta.appVersion,
+            reason: reason,
+            loggedOut: loggedOut
+        )
         let _: EmptyCodable? = try? await send(
             path: YabaEndpoints.Presence.disconnect,
             method: "POST",
-            body: EmptyCodable(),
+            body: payload,
             requireUserToken: true,
             includeTrustedDeviceHeaders: true
         )
@@ -1730,5 +1777,72 @@ public extension ApiClient {
             requireUserToken: true
         )
         return rows.first?.value ?? PaymentInstructions()
+    }
+}
+
+public struct PresenceHeartbeatOutcome: Sendable, Equatable {
+    public let revoked: Bool
+    public let nextIntervalSeconds: TimeInterval
+
+    public init(revoked: Bool, nextIntervalSeconds: TimeInterval = 30) {
+        self.revoked = revoked
+        self.nextIntervalSeconds = nextIntervalSeconds
+    }
+}
+
+private struct PresenceHeartbeatPayload: Encodable {
+    let installationId: String
+    let deviceId: String
+    let appType: String
+    let platform: String
+    let deviceModel: String
+    let osVersion: String
+    let appVersion: String
+
+    enum CodingKeys: String, CodingKey {
+        case installationId = "installation_id"
+        case deviceId = "device_id"
+        case appType = "app_type"
+        case platform
+        case deviceModel = "device_model"
+        case osVersion = "os_version"
+        case appVersion = "app_version"
+    }
+}
+
+private struct PresenceHeartbeatResponse: Decodable {
+    let heartbeatIntervalSeconds: TimeInterval?
+
+    enum CodingKeys: String, CodingKey {
+        case heartbeatIntervalSeconds = "heartbeat_interval_seconds"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.heartbeatIntervalSeconds = c.decodeFlexibleDoubleIfPresent(forKey: .heartbeatIntervalSeconds)
+    }
+}
+
+private struct PresenceDisconnectPayload: Encodable {
+    let installationId: String
+    let deviceId: String
+    let appType: String
+    let platform: String
+    let deviceModel: String
+    let osVersion: String
+    let appVersion: String
+    let reason: String
+    let loggedOut: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case installationId = "installation_id"
+        case deviceId = "device_id"
+        case appType = "app_type"
+        case platform
+        case deviceModel = "device_model"
+        case osVersion = "os_version"
+        case appVersion = "app_version"
+        case reason
+        case loggedOut = "logged_out"
     }
 }

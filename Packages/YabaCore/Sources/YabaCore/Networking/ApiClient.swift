@@ -62,6 +62,7 @@ public final class ApiClient: Sendable {
             installationId: meta.installationId,
             deviceId: meta.deviceId,
             appType: config.appTarget.rawValue,
+            platform: meta.platform,
             deviceModel: meta.deviceModel,
             osVersion: meta.osVersion,
             appVersion: meta.appVersion
@@ -251,11 +252,21 @@ public final class ApiClient: Sendable {
     }
 
     public func signOut() async throws {
+        let meta = await AuthInterceptor.trustedDeviceMetadata(config: config)
+        let saved = await authInterceptor.currentSession()
+        let payload = LogoutRequestPayload(
+            installationId: meta.installationId,
+            deviceId: meta.deviceId,
+            appType: config.appTarget.rawValue,
+            platform: meta.platform,
+            refreshToken: saved?.refreshToken
+        )
         _ = try? await send(
             path: YabaEndpoints.Auth.logout,
             method: "POST",
-            body: Optional<EmptyPayload>.none,
-            requireUserToken: true
+            body: payload,
+            requireUserToken: true,
+            includeTrustedDeviceHeaders: true
         ) as EmptyResponse
         try await authInterceptor.clearSession()
     }
@@ -338,7 +349,7 @@ public final class ApiClient: Sendable {
         body: RequestBody? = nil,
         extraHeaders: [String: String] = [:],
         requireUserToken: Bool = true,
-        includeTrustedDeviceHeaders: Bool = false
+        includeTrustedDeviceHeaders: Bool = true
     ) async throws -> ResponseBody {
         guard !config.publishableKey.isEmpty else {
             throw ApiError.invalidConfiguration
@@ -549,6 +560,7 @@ private struct VerifyOtpPayload: Encodable {
     let installationId: String
     let deviceId: String
     let appType: String
+    let platform: String
     let deviceModel: String
     let osVersion: String
     let appVersion: String
@@ -558,9 +570,26 @@ private struct VerifyOtpPayload: Encodable {
         case installationId = "installation_id"
         case deviceId = "device_id"
         case appType = "app_type"
+        case platform
         case deviceModel = "device_model"
         case osVersion = "os_version"
         case appVersion = "app_version"
+    }
+}
+
+private struct LogoutRequestPayload: Encodable {
+    let installationId: String
+    let deviceId: String
+    let appType: String
+    let platform: String
+    let refreshToken: String?
+
+    enum CodingKeys: String, CodingKey {
+        case installationId = "installation_id"
+        case deviceId = "device_id"
+        case appType = "app_type"
+        case platform
+        case refreshToken = "refresh_token"
     }
 }
 

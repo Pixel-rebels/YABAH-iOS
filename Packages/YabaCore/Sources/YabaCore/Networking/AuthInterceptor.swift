@@ -97,6 +97,7 @@ public actor AuthInterceptor {
                 "installation_id": meta.installationId,
                 "device_id": meta.deviceId,
                 "app_type": config.appTarget.rawValue,
+                "platform": meta.platform,
                 "device_model": meta.deviceModel,
                 "os_version": meta.osVersion,
                 "app_version": meta.appVersion
@@ -183,7 +184,7 @@ public actor AuthInterceptor {
     public func authorize(
         _ request: inout URLRequest,
         requireUserToken: Bool,
-        includeTrustedDevice: Bool = false
+        includeTrustedDevice: Bool = true
     ) async throws {
         request.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
         if request.value(forHTTPHeaderField: "Content-Type") == nil {
@@ -207,19 +208,86 @@ public actor AuthInterceptor {
     public struct TrustedDeviceMetadata: Sendable {
         public let installationId: String
         public let deviceId: String
+        public let platform: String
         public let deviceModel: String
         public let osVersion: String
         public let appVersion: String
     }
 
+    private static func readAppleHardwareMachine() -> String {
+        if let simModel = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"],
+           !simModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return simModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let mirror = Mirror(reflecting: systemInfo.machine)
+        let identifier = mirror.children.reduce(into: "") { acc, element in
+            guard let value = element.value as? Int8, value != 0 else { return }
+            acc.append(Character(UnicodeScalar(UInt8(value))))
+        }
+        return identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func readableAppleDeviceModel(machine: String, fallbackModel: String) -> String {
+        let known: [String: String] = [
+            "iPhone12,1": "Apple iPhone 11",
+            "iPhone12,3": "Apple iPhone 11 Pro",
+            "iPhone12,5": "Apple iPhone 11 Pro Max",
+            "iPhone12,8": "Apple iPhone SE (2nd gen)",
+            "iPhone13,1": "Apple iPhone 12 mini",
+            "iPhone13,2": "Apple iPhone 12",
+            "iPhone13,3": "Apple iPhone 12 Pro",
+            "iPhone13,4": "Apple iPhone 12 Pro Max",
+            "iPhone14,2": "Apple iPhone 13 Pro",
+            "iPhone14,3": "Apple iPhone 13 Pro Max",
+            "iPhone14,4": "Apple iPhone 13 mini",
+            "iPhone14,5": "Apple iPhone 13",
+            "iPhone14,6": "Apple iPhone SE (3rd gen)",
+            "iPhone14,7": "Apple iPhone 14",
+            "iPhone14,8": "Apple iPhone 14 Plus",
+            "iPhone15,2": "Apple iPhone 14 Pro",
+            "iPhone15,3": "Apple iPhone 14 Pro Max",
+            "iPhone15,4": "Apple iPhone 15",
+            "iPhone15,5": "Apple iPhone 15 Plus",
+            "iPhone16,1": "Apple iPhone 15 Pro",
+            "iPhone16,2": "Apple iPhone 15 Pro Max",
+            "iPhone17,1": "Apple iPhone 16 Pro",
+            "iPhone17,2": "Apple iPhone 16 Pro Max",
+            "iPhone17,3": "Apple iPhone 16",
+            "iPhone17,4": "Apple iPhone 16 Plus",
+            "iPhone17,5": "Apple iPhone 16e",
+            "iPhone18,1": "Apple iPhone 17 Pro",
+            "iPhone18,2": "Apple iPhone 17 Pro Max",
+            "iPhone18,3": "Apple iPhone 17",
+            "iPhone18,4": "Apple iPhone 17 Air"
+        ]
+        if let mapped = known[machine] {
+            return mapped
+        }
+        if !machine.isEmpty {
+            return "Apple \(machine)"
+        }
+        return fallbackModel.isEmpty ? "Apple iPhone" : "Apple \(fallbackModel)"
+    }
+
     @MainActor
     private static func readUIDeviceFields() -> (idfv: String?, model: String, osVersion: String) {
+        let machine = readAppleHardwareMachine()
         #if canImport(UIKit)
         let dev = UIDevice.current
-        return (dev.identifierForVendor?.uuidString, dev.model, "iOS \(dev.systemVersion)")
+        let modelName = readableAppleDeviceModel(machine: machine, fallbackModel: dev.model)
+        return (dev.identifierForVendor?.uuidString, modelName, "iOS \(dev.systemVersion)")
         #else
-        return (nil, "Apple", ProcessInfo.processInfo.operatingSystemVersionString)
+        let modelName = readableAppleDeviceModel(machine: machine, fallbackModel: "iPhone")
+        return (nil, modelName, ProcessInfo.processInfo.operatingSystemVersionString)
         #endif
+    }
+
+    private static func normalizedIosStableId(from raw: String) -> String {
+        let compact = raw.replacingOccurrences(of: "-", with: "").lowercased()
+        let body = String(compact.prefix(20))
+        return body.isEmpty ? "ios-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(20))" : "ios-\(body)"
     }
 
     public static func trustedDeviceMetadata(config: YabaConfig) async -> TrustedDeviceMetadata {
@@ -228,20 +296,23 @@ public actor AuthInterceptor {
 
         let installId: String
         if let existing = defaults.string(forKey: installIdKey), !existing.isEmpty {
-            installId = existing
+            installId = existing.hasPrefix("ios-") ? existing : normalizedIosStableId(from: existing)
+            if installId != existing {
+                defaults.set(installId, forKey: installIdKey)
+            }
         } else {
-            let generated = UUID().uuidString
+            let generated = normalizedIosStableId(from: UUID().uuidString)
             defaults.set(generated, forKey: installIdKey)
             installId = generated
         }
 
         let deviceId: String
         if let idfv = uiFields.idfv, !idfv.isEmpty {
-            deviceId = idfv
+            deviceId = normalizedIosStableId(from: idfv)
         } else if let existing = defaults.string(forKey: deviceIdKey), !existing.isEmpty {
-            deviceId = existing
+            deviceId = existing.hasPrefix("ios-") ? existing : normalizedIosStableId(from: existing)
         } else {
-            let generated = UUID().uuidString
+            let generated = normalizedIosStableId(from: UUID().uuidString)
             defaults.set(generated, forKey: deviceIdKey)
             deviceId = generated
         }
@@ -252,6 +323,7 @@ public actor AuthInterceptor {
         return TrustedDeviceMetadata(
             installationId: installId,
             deviceId: deviceId,
+            platform: "ios",
             deviceModel: uiFields.model,
             osVersion: uiFields.osVersion,
             appVersion: appVersion
@@ -265,6 +337,7 @@ public actor AuthInterceptor {
         includeTrustedDevice: Bool
     ) {
         request.setValue("ios", forHTTPHeaderField: "X-Yaba-App-Platform")
+        request.setValue("ios", forHTTPHeaderField: "X-Yaba-Platform")
         request.setValue(config.appTarget.rawValue, forHTTPHeaderField: "X-Yaba-App-Type")
         request.setValue(String(config.versionCode), forHTTPHeaderField: "X-Yaba-Version-Code")
         if includeTrustedDevice {
@@ -273,6 +346,8 @@ public actor AuthInterceptor {
             request.setValue(meta.deviceModel, forHTTPHeaderField: "X-Yaba-Device-Model")
             request.setValue(meta.osVersion, forHTTPHeaderField: "X-Yaba-Os-Version")
             request.setValue(meta.appVersion, forHTTPHeaderField: "X-Yaba-App-Version")
+            let targetLabel = config.appTarget == .captain ? "YabaCaptain" : "YabaPassenger"
+            request.setValue("\(targetLabel)/\(meta.appVersion) (\(meta.deviceModel); \(meta.osVersion))", forHTTPHeaderField: "User-Agent")
         }
     }
 }

@@ -118,6 +118,7 @@ public struct DevAuthRequest: Codable, Sendable {
     public let installationId: String?
     public let deviceId: String?
     public let appType: String?
+    public let platform: String?
     public let deviceModel: String?
     public let osVersion: String?
     public let appVersion: String?
@@ -128,6 +129,7 @@ public struct DevAuthRequest: Codable, Sendable {
         case installationId = "installation_id"
         case deviceId = "device_id"
         case appType = "app_type"
+        case platform
         case deviceModel = "device_model"
         case osVersion = "os_version"
         case appVersion = "app_version"
@@ -139,6 +141,7 @@ public struct DevAuthRequest: Codable, Sendable {
         installationId: String? = nil,
         deviceId: String? = nil,
         appType: String? = nil,
+        platform: String? = "ios",
         deviceModel: String? = nil,
         osVersion: String? = nil,
         appVersion: String? = nil
@@ -148,6 +151,7 @@ public struct DevAuthRequest: Codable, Sendable {
         self.installationId = installationId
         self.deviceId = deviceId
         self.appType = appType
+        self.platform = platform
         self.deviceModel = deviceModel
         self.osVersion = osVersion
         self.appVersion = appVersion

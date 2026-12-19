@@ -148,11 +148,11 @@ struct YabaPassengerApp: App {
                 }
                 .onChange(of: scenePhase) { phase in
                     guard sessionStore.currentSession != nil else { return }
-                    Task {
-                        if phase == .active {
-                            await sessionStore.apiClient.sendPresenceHeartbeat()
-                        } else if phase == .background {
-                            await sessionStore.apiClient.sendPresenceDisconnect()
+                    if phase == .active {
+                        sessionStore.startPresenceHeartbeat()
+                    } else if phase == .background {
+                        Task {
+                            await sessionStore.stopPresenceHeartbeat(reason: "backgrounded", loggedOut: false)
                         }
                     }
                 }
@@ -274,6 +274,7 @@ final class PassengerSessionStore: ObservableObject {
 
     private let pushDeviceIdKey = "yaba_registered_push_device_id"
     private var maintenanceWatchTask: Task<Void, Never>?
+    private var presenceHeartbeatTask: Task<Void, Never>?
 
     var shouldShowBlockingMaintenance: Bool {
         guard gateState != .restoring, let maint = maintenanceStatus else { return false }
@@ -366,6 +367,7 @@ final class PassengerSessionStore: ObservableObject {
         }
         await refreshRemoteMapTokenIfMissing()
         gateState = .authenticated(session)
+        startPresenceHeartbeat()
 
         if session.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Task { @MainActor [weak self] in
@@ -544,8 +546,35 @@ final class PassengerSessionStore: ObservableObject {
         }
     }
 
+    func startPresenceHeartbeat() {
+        guard currentSession != nil else { return }
+        presenceHeartbeatTask?.cancel()
+        presenceHeartbeatTask = Task { @MainActor [weak self] in
+            var intervalSeconds: TimeInterval = 30
+            while !Task.isCancelled {
+                guard let self, self.currentSession != nil else { break }
+                let outcome = await self.apiClient.sendPresenceHeartbeatWithOutcome()
+                if outcome.revoked {
+                    self.presenceHeartbeatTask = nil
+                    await self.signOut()
+                    break
+                }
+                intervalSeconds = outcome.nextIntervalSeconds
+                let nanos = UInt64(max(15.0, min(120.0, intervalSeconds)) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanos)
+            }
+        }
+    }
+
+    func stopPresenceHeartbeat(reason: String = "backgrounded", loggedOut: Bool = false) async {
+        presenceHeartbeatTask?.cancel()
+        presenceHeartbeatTask = nil
+        guard currentSession != nil else { return }
+        await apiClient.sendPresenceDisconnect(reason: reason, loggedOut: loggedOut)
+    }
+
     func signOut() async {
-        await apiClient.sendPresenceDisconnect()
+        await stopPresenceHeartbeat(reason: "logout", loggedOut: true)
         if let savedDeviceId = UserDefaults.standard.string(forKey: pushDeviceIdKey), !savedDeviceId.isEmpty {
             try? await apiClient.deactivatePushDevice(deviceId: savedDeviceId)
             UserDefaults.standard.removeObject(forKey: pushDeviceIdKey)
