@@ -929,6 +929,15 @@ public extension ApiClient {
         )
     }
 
+    func resolveGovernorate(lat: Double, lng: Double, accuracyM: Double? = nil) async throws -> GeoResolveResponse {
+        try await send(
+            path: YabaEndpoints.Places.geoResolve,
+            method: "POST",
+            body: GeoResolveRequest(latitude: lat, longitude: lng, appType: "passenger", accuracyM: accuracyM, isMock: false),
+            requireUserToken: false
+        )
+    }
+
     func logSearchGap(query: String, governorateCode: String = "baghdad") async throws {
         let _: EmptyCodable = try await send(
             path: YabaEndpoints.Places.logSearchGap,

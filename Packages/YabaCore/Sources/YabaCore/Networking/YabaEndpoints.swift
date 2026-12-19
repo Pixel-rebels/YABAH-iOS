@@ -119,6 +119,7 @@ public enum YabaEndpoints {
     // MARK: - 3. Places, Cities & Map Config
     public enum Places {
         public static let cities = "rest/v1/cities?select=id,code,name_ar,name_en,is_active,rides_enabled,center_latitude,center_longitude,service_radius_m&order=id.asc"
+        public static let geoResolve = "api/v1/geo/resolve"
         public static let mapConfig = "functions/v1/taxi-map-config"
         public static let savedPlaces = "rest/v1/saved_places?select=*"
         public static let searchPlaces = "rest/v1/rpc/search_places"

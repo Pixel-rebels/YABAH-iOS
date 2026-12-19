@@ -236,3 +236,63 @@ public enum TripPaymentMethod: String, CaseIterable, Codable, Sendable, Identifi
         }
     }
 }
+
+public struct GeoResolveRequest: Encodable, Sendable {
+    public let latitude: Double
+    public let longitude: Double
+    public let appType: String
+    public let accuracyM: Double?
+    public let isMock: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case latitude, longitude
+        case appType = "app_type"
+        case accuracyM = "accuracy_m"
+        case isMock = "is_mock"
+    }
+
+    public init(latitude: Double, longitude: Double, appType: String = "passenger", accuracyM: Double? = nil, isMock: Bool = false) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.appType = appType
+        self.accuracyM = accuracyM
+        self.isMock = isMock
+    }
+}
+
+public struct GeoResolvedGovernorate: Decodable, Sendable, Equatable {
+    public let code: String?
+    public let cityId: Int?
+    public let nameAr: String?
+    public let nameEn: String?
+    public let status: String?
+
+    enum CodingKeys: String, CodingKey {
+        case code, status
+        case cityId = "city_id"
+        case nameAr = "name_ar"
+        case nameEn = "name_en"
+    }
+}
+
+public struct GeoResolveResponse: Decodable, Sendable, Equatable {
+    public let governorate: GeoResolvedGovernorate?
+    public let serviceAvailable: Bool
+    public let outsideIraq: Bool
+    public let messageAr: String?
+
+    enum CodingKeys: String, CodingKey {
+        case governorate
+        case serviceAvailable = "service_available"
+        case outsideIraq = "outside_iraq"
+        case messageAr = "message_ar"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.governorate = try c.decodeIfPresent(GeoResolvedGovernorate.self, forKey: .governorate)
+        self.serviceAvailable = c.decodeFlexibleBoolIfPresent(forKey: .serviceAvailable) ?? false
+        self.outsideIraq = c.decodeFlexibleBoolIfPresent(forKey: .outsideIraq) ?? false
+        self.messageAr = c.decodeNonBlankStringIfPresent(forKey: .messageAr)
+    }
+}

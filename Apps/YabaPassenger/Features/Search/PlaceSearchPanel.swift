@@ -30,8 +30,36 @@ struct PlaceSearchPanelView: View {
     let userCoordinate: CLLocationCoordinate2D?
     let savedPlaces: [SavedPlaceItem]
     let recentDestinations: [RecentDestinationItem]
+    let isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))?
+    let searchGovernorateCode: String
     let onSelectPoint: (LatLngPoint) -> Void
     let onPickOnMap: () -> Void
+
+    init(
+        target: PlacePickTarget,
+        tripMode: Binding<TripBookingMode>,
+        cityId: Int,
+        biasCoordinate: CLLocationCoordinate2D,
+        userCoordinate: CLLocationCoordinate2D?,
+        savedPlaces: [SavedPlaceItem],
+        recentDestinations: [RecentDestinationItem],
+        isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))? = nil,
+        searchGovernorateCode: String = "baghdad",
+        onSelectPoint: @escaping (LatLngPoint) -> Void,
+        onPickOnMap: @escaping () -> Void
+    ) {
+        self.target = target
+        self._tripMode = tripMode
+        self.cityId = cityId
+        self.biasCoordinate = biasCoordinate
+        self.userCoordinate = userCoordinate
+        self.savedPlaces = savedPlaces
+        self.recentDestinations = recentDestinations
+        self.isCoordinateAllowed = isCoordinateAllowed
+        self.searchGovernorateCode = searchGovernorateCode
+        self.onSelectPoint = onSelectPoint
+        self.onPickOnMap = onPickOnMap
+    }
 
     @State private var query: String = ""
     @State private var localResults: [BaghdadPlaceResult] = []
@@ -72,8 +100,7 @@ struct PlaceSearchPanelView: View {
                                     addressAr: "موقعي الحالي",
                                     addressEn: "Current location"
                                 )
-                                onSelectPoint(point)
-                                dismiss()
+                                selectPointIfAllowed(point, govHint: nil)
                             } label: {
                                 Label(
                                     language.tr("استخدم موقعي الحالي", "Use my location"),
@@ -239,25 +266,31 @@ struct PlaceSearchPanelView: View {
             .padding(28)
         } else {
             ForEach(merged) { item in
+                let coordCheck = isCoordinateAllowed?(item.latitude, item.longitude)
+                let effectiveAvailable = item.serviceAvailable && (coordCheck?.allowed ?? true)
+                let resolvedGovNameAr: String = {
+                    if let name = coordCheck?.governorateNameAr, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return name
+                    }
+                    if !item.governorateNameAr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return item.governorateNameAr
+                    }
+                    return "هذه المحافظة"
+                }()
                 Button {
-                    guard item.serviceAvailable else {
-                        coverageWarning = language.tr(
-                            "عذراً، خدمة تكسي يابا غير متوفرة حالياً في \(item.governorateNameAr).",
-                            "Sorry, Taxi Yaba service is not yet available in \(item.governorateNameAr).",
-                            "ببورە، خزمەتگوزاری تەکسی یابە لە ئێستادا لە \(item.governorateNameAr) بەردەست نییە."
-                        )
+                    guard effectiveAvailable else {
+                        showOutsideAreaWarning(govNameAr: resolvedGovNameAr)
                         return
                     }
-                    onSelectPoint(item.toLatLngPoint())
-                    dismiss()
+                    selectPointIfAllowed(item.toLatLngPoint(), govHint: resolvedGovNameAr)
                 } label: {
                     HStack(spacing: 12) {
                         Circle()
-                            .fill(item.serviceAvailable ? palette.accentBg : palette.warnBg)
+                            .fill(effectiveAvailable ? palette.accentBg : palette.warnBg)
                             .frame(width: 40, height: 40)
                             .overlay(
-                                Image(systemName: item.serviceAvailable ? "mappin.circle.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundColor(item.serviceAvailable ? palette.primary : YabaColors.warningAmber)
+                                Image(systemName: effectiveAvailable ? "mappin.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundColor(effectiveAvailable ? palette.primary : YabaColors.warningAmber)
                             )
 
                         VStack(alignment: .leading, spacing: 3) {
@@ -276,7 +309,7 @@ struct PlaceSearchPanelView: View {
 
                         Spacer()
 
-                        if !item.serviceAvailable {
+                        if !effectiveAvailable {
                             Text(language.tr("خارج التغطية", "Outside area"))
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(YabaColors.lightWarnFg)
@@ -303,15 +336,15 @@ struct PlaceSearchPanelView: View {
             sectionHeader(language.tr("الأماكن المحفوظة", "Saved places"))
             ForEach(savedPlaces) { place in
                 Button {
-                    onSelectPoint(
+                    selectPointIfAllowed(
                         LatLngPoint(
                             lat: place.latitude,
                             lng: place.longitude,
                             addressAr: place.address.isEmpty ? place.label : place.address,
                             addressEn: place.address.isEmpty ? place.label : place.address
-                        )
+                        ),
+                        govHint: nil
                     )
-                    dismiss()
                 } label: {
                     HStack(spacing: 12) {
                         Circle()
@@ -346,15 +379,15 @@ struct PlaceSearchPanelView: View {
             sectionHeader(language.tr("وجهاتك الأخيرة", "Recent destinations"))
             ForEach(recentDestinations) { recent in
                 Button {
-                    onSelectPoint(
+                    selectPointIfAllowed(
                         LatLngPoint(
                             lat: recent.dropoffLatitude,
                             lng: recent.dropoffLongitude,
                             addressAr: recent.dropoffAddress,
                             addressEn: recent.dropoffAddress
-                        )
+                        ),
+                        govHint: nil
                     )
-                    dismiss()
                 } label: {
                     HStack(spacing: 12) {
                         Circle()
@@ -412,6 +445,26 @@ struct PlaceSearchPanelView: View {
         case "work": return "briefcase.fill"
         default: return "bookmark.fill"
         }
+    }
+
+    private func selectPointIfAllowed(_ point: LatLngPoint, govHint: String?) {
+        if let check = isCoordinateAllowed?(point.lat, point.lng), !check.allowed {
+            let govName = check.governorateNameAr
+                ?? govHint
+                ?? "هذه المحافظة"
+            showOutsideAreaWarning(govNameAr: govName)
+            return
+        }
+        onSelectPoint(point)
+        dismiss()
+    }
+
+    private func showOutsideAreaWarning(govNameAr: String) {
+        coverageWarning = language.tr(
+            "عذراً، خدمة تكسي يابا غير متوفرة حالياً في \(govNameAr).",
+            "Sorry, Taxi Yaba service is not yet available in \(govNameAr).",
+            "ببورە، خزمەتگوزاری تەکسی یابە لە ئێستادا لە \(govNameAr) بەردەست نییە."
+        )
     }
 
     private func mergedResults() -> [BaghdadPlaceResult] {
@@ -478,7 +531,7 @@ struct PlaceSearchPanelView: View {
         if let fetched = try? await sessionStore.apiClient.searchPlaces(req) {
             remoteResults = fetched
             if localResults.isEmpty && fetched.isEmpty {
-                try? await sessionStore.apiClient.logSearchGap(query: trimmed, governorateCode: "baghdad")
+                try? await sessionStore.apiClient.logSearchGap(query: trimmed, governorateCode: searchGovernorateCode)
             }
         }
     }

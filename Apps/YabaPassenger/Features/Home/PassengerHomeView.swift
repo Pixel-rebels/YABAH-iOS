@@ -99,8 +99,13 @@ struct PassengerHomeView: View {
     @State private var activeSearchSheet: ActiveSearchTarget? = nil
 
     // Server Reference & Account Context
+    @State private var allCities: [IraqiCity] = []
     @State private var cities: [IraqiCity] = []
     @State private var selectedCity: IraqiCity? = nil
+    @State private var resolvedGeoStatus: GeoResolveResponse? = nil
+    @State private var homePickupInsideServiceArea: Bool = true
+    @State private var homePickupOutsideGovernorateNameAr: String? = nil
+    @State private var serviceAreaAlertMessage: String? = nil
     @State private var vehicleClasses: [VehicleClassOption] = []
     @State private var nearbyCaptains: [NearbyCaptainMarker] = []
     @State private var savedPlaces: [SavedPlaceItem] = []
@@ -241,6 +246,12 @@ struct PassengerHomeView: View {
                     approximateLocationBanner()
                 }
 
+                if activeTrip == nil, mapPickTarget == nil, !homePickupInsideServiceArea || (resolvedGeoStatus?.serviceAvailable == false) {
+                    governorateUnavailableBanner()
+                } else if let alertMsg = serviceAreaAlertMessage, activeTrip == nil {
+                    serviceAreaAlertPill(message: alertMsg)
+                }
+
                 if enforcement.restricted, activeTrip == nil {
                     restrictionStatusBanner()
                 }
@@ -327,7 +338,7 @@ struct PassengerHomeView: View {
                         savedPlacesCount: savedPlaces.count,
                         followedTripsCount: followedFamilyTrips.count,
                         unreadNotificationsCount: unreadNotificationsCount,
-                        activeCityLabel: selectedCity.map { $0.nameAr },
+                        activeCityLabel: resolvedGeoStatus?.governorate?.nameAr ?? selectedCity?.nameAr,
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -394,6 +405,12 @@ struct PassengerHomeView: View {
                 userCoordinate: locationManager.userCoordinate,
                 savedPlaces: savedPlaces,
                 recentDestinations: recentDestinations,
+                isCoordinateAllowed: { lat, lng in
+                    let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                    let check = evaluateCoordinateForTarget(coord, target: item.target)
+                    return (check.allowed, check.detectedGovNameAr)
+                },
+                searchGovernorateCode: selectedCity?.code ?? "baghdad",
                 onSelectPoint: { chosen in
                     applyPickedPlace(chosen, for: item.target)
                 },
@@ -597,20 +614,49 @@ struct PassengerHomeView: View {
                 .overlay(Capsule().stroke(YabaColors.pureWhite.opacity(0.35), lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
             } else {
-                Menu {
-                    ForEach(cities) { city in
-                        Button {
-                            selectCity(city)
-                        } label: {
-                            HStack {
-                                Text(city.nameAr)
-                                if selectedCity?.id == city.id {
-                                    Image(systemName: "checkmark")
+                let headerGovLabel = resolvedGeoStatus?.governorate?.nameAr
+                    ?? selectedCity?.nameAr
+                    ?? "بغداد"
+                let enabledCities = cities.filter { $0.isActive && $0.ridesEnabled }
+                if enabledCities.count > 1 {
+                    Menu {
+                        ForEach(enabledCities) { city in
+                            Button {
+                                selectCity(city)
+                            } label: {
+                                HStack {
+                                    Text(city.nameAr)
+                                    if selectedCity?.id == city.id {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
                         }
+                    } label: {
+                        HStack(spacing: 8) {
+                            YabaBrandWordmark(
+                                lightOnDark: false,
+                                isEnglish: language == .english,
+                                width: 48,
+                                height: 24
+                            )
+
+                            Rectangle()
+                                .fill(YabaColors.baghdadGreen.opacity(0.28))
+                                .frame(width: 1, height: 14)
+
+                            Text(headerGovLabel)
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .background(Capsule().fill(YabaColors.sandBeige))
+                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
                     }
-                } label: {
+                } else {
                     HStack(spacing: 8) {
                         YabaBrandWordmark(
                             lightOnDark: false,
@@ -623,7 +669,7 @@ struct PassengerHomeView: View {
                             .fill(YabaColors.baghdadGreen.opacity(0.28))
                             .frame(width: 1, height: 14)
 
-                        Text(selectedCity?.nameAr ?? "بغداد")
+                        Text(headerGovLabel)
                             .font(YabaTypography.labelMediumExtraBold)
                             .foregroundColor(YabaColors.baghdadGreen)
                             .lineLimit(1)
@@ -633,6 +679,11 @@ struct PassengerHomeView: View {
                     .background(Capsule().fill(YabaColors.sandBeige))
                     .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                    .onTapGesture {
+                        if !homePickupInsideServiceArea, let allowed = selectedCity {
+                            recenterToAllowedCity(allowed)
+                        }
+                    }
                 }
             }
 
@@ -778,6 +829,89 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
+    private func governorateUnavailableBanner() -> some View {
+        let govName = homePickupOutsideGovernorateNameAr
+            ?? resolvedGeoStatus?.governorate?.nameAr
+        let titleText: String = {
+            if let govName, !govName.isEmpty {
+                return language.tr("محافظة \(govName)", "\(govName) Governorate", "پارێزگای \(govName)")
+            }
+            return language.tr("خارج نطاق الخدمة", "Outside service area")
+        }()
+        let subtitleText = resolvedGeoStatus?.messageAr
+            ?? outsideServiceAreaMessage(
+                govNameAr: govName,
+                outsideIraq: resolvedGeoStatus?.outsideIraq ?? (govName == nil)
+            )
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "location.slash.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(YabaColors.baghdadGreen)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(palette.onSurface)
+                Text(subtitleText)
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 4)
+
+            if let allowed = selectedCity {
+                Button {
+                    recenterToAllowedCity(allowed)
+                } label: {
+                    Text(allowed.nameAr)
+                        .font(YabaTypography.labelSmallExtraBold)
+                        .foregroundColor(YabaColors.pureWhite)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(YabaColors.baghdadGreen))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(palette.surface.opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(YabaColors.warningAmber, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+    }
+
+    @ViewBuilder
+    private func serviceAreaAlertPill(message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(YabaColors.dangerRed)
+            Text(message)
+                .font(YabaTypography.bodySmallBold)
+                .foregroundColor(palette.onSurface)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                serviceAreaAlertMessage = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 14).fill(palette.surface.opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(YabaColors.dangerRed.opacity(0.55), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+    }
+
+    @ViewBuilder
     private func restrictionStatusBanner() -> some View {
         let rem = enforcement.restriction?.remainingSeconds ?? 0
         HStack(spacing: 10) {
@@ -859,20 +993,31 @@ struct PassengerHomeView: View {
     private func centerCrosshairView() -> some View {
         let isDropoff = (mapPickTarget == .dropoff)
         let isSecondStop = (mapPickTarget == .secondStop)
-        let pinColor: Color = isDropoff
-            ? YabaColors.brandDarkSlate
-            : (isSecondStop ? YabaColors.warningAmber : YabaColors.turquoise)
+        let liveCoord = mapCameraTracker.currentCenter ?? cameraTarget
+        let insideArea: Bool = {
+            if let pick = mapPickTarget {
+                return evaluateCoordinateForTarget(liveCoord, target: pick).allowed
+            }
+            return homePickupInsideServiceArea
+        }()
+        let pinColor: Color = !insideArea
+            ? YabaColors.dangerRed
+            : (isDropoff
+                ? YabaColors.brandDarkSlate
+                : (isSecondStop ? YabaColors.warningAmber : YabaColors.turquoise))
 
         VStack(spacing: 6) {
             Text(
-                mapPickTarget?.title(for: language)
-                    ?? language.tr("اسحب الخريطة لتحديد نقطة الانطلاق", "Drag map to set pickup")
+                insideArea
+                    ? (mapPickTarget?.title(for: language)
+                        ?? language.tr("اسحب الخريطة لتحديد نقطة الانطلاق", "Drag map to set pickup"))
+                    : language.tr("خارج نطاق الخدمة", "Outside service area")
             )
             .font(YabaTypography.labelSmallExtraBold)
             .foregroundColor(YabaColors.pureWhite)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Capsule().fill(YabaColors.deepCharcoal.opacity(0.88)))
+            .background(Capsule().fill((insideArea ? YabaColors.deepCharcoal : YabaColors.dangerRed).opacity(0.9)))
             .offset(y: isMapDragging ? -8 : 0)
             .animation(.easeOut(duration: 0.16), value: isMapDragging)
 
@@ -894,6 +1039,7 @@ struct PassengerHomeView: View {
     @ViewBuilder
     private func mapPickConfirmationCard(target: PlacePickTarget) -> some View {
         let liveCoord = mapCameraTracker.currentCenter ?? cameraTarget
+        let pickEval = evaluateCoordinateForTarget(liveCoord, target: target)
         let matchingPending = pendingMapPickPoint.flatMap { pending in
             GeoMath.distanceMeters(
                 lat1: pending.lat,
@@ -928,34 +1074,56 @@ struct PassengerHomeView: View {
                     .foregroundColor(palette.onSurfaceVariant)
                 }
 
-                HStack(spacing: 10) {
-                    if isResolvingMapPoint {
-                        ProgressView()
-                            .tint(YabaColors.turquoise)
-                    } else {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(target == .dropoff ? YabaColors.brandDarkSlate : YabaColors.turquoise)
+                if !pickEval.allowed {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(YabaColors.dangerRed)
+                        Text(pickEval.errorMessage ?? language.tr("هذه النقطة خارج نطاق خدمة المحافظة الفعالة.", "This point is outside the active governorate service area."))
+                            .font(YabaTypography.bodySmallBold)
+                            .foregroundColor(YabaColors.dangerRed)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(point.addressAr.isEmpty ? point.addressEn : point.addressAr)
-                            .font(YabaTypography.titleSmallBold)
-                            .foregroundColor(palette.onSurface)
-                            .lineLimit(2)
-                        if let neigh = point.neighborhoodAr, !neigh.isEmpty {
-                            Text(neigh)
-                                .font(YabaTypography.bodySmall)
-                                .foregroundColor(palette.onSurfaceVariant)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(YabaColors.dangerSurface))
+                } else {
+                    HStack(spacing: 10) {
+                        if isResolvingMapPoint {
+                            ProgressView()
+                                .tint(YabaColors.turquoise)
+                        } else {
+                            Image(systemName: "mappin.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundColor(target == .dropoff ? YabaColors.brandDarkSlate : YabaColors.turquoise)
                         }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
 
-                YabaPrimaryButton(language.tr("تأكيد النقطة", "Confirm Location")) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(point.addressAr.isEmpty ? point.addressEn : point.addressAr)
+                                .font(YabaTypography.titleSmallBold)
+                                .foregroundColor(palette.onSurface)
+                                .lineLimit(2)
+                            if let neigh = point.neighborhoodAr, !neigh.isEmpty {
+                                Text(neigh)
+                                    .font(YabaTypography.bodySmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
+                }
+
+                YabaPrimaryButton(
+                    language.tr("تأكيد النقطة", "Confirm Location"),
+                    isEnabled: pickEval.allowed
+                ) {
                     let chosenCoord = mapCameraTracker.currentCenter ?? liveCoord
+                    let finalEval = evaluateCoordinateForTarget(chosenCoord, target: target)
+                    guard finalEval.allowed else {
+                        serviceAreaAlertMessage = finalEval.errorMessage
+                        return
+                    }
                     let needsLabelResolve = (matchingPending == nil)
                     let resolved = matchingPending ?? LatLngPoint(
                         lat: chosenCoord.latitude,
@@ -1137,15 +1305,26 @@ struct PassengerHomeView: View {
         // Pinned Pickup Reference Strip (`WarmIvory` 14.dp card with Bookmark + "تعديل" pill)
         HStack(spacing: 8) {
             Circle()
-                .fill(YabaColors.baghdadGreen)
+                .fill(homePickupInsideServiceArea ? YabaColors.baghdadGreen : YabaColors.warningAmber)
                 .frame(width: 10, height: 10)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(language.tr("نقطة الانطلاق المثبتة", "Pinned pickup"))
+                Text(
+                    homePickupInsideServiceArea
+                        ? language.tr("نقطة الانطلاق المثبتة", "Pinned pickup")
+                        : language.tr("خارج نطاق الخدمة", "Outside service area")
+                )
                     .font(YabaTypography.labelSmall)
-                    .foregroundColor(palette.onSurfaceVariant)
+                    .foregroundColor(homePickupInsideServiceArea ? palette.onSurfaceVariant : YabaColors.warningAmber)
                     .lineLimit(1)
-                Text(pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
+                Text(
+                    homePickupInsideServiceArea
+                        ? (pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
+                        : outsideServiceAreaMessage(
+                            govNameAr: homePickupOutsideGovernorateNameAr,
+                            outsideIraq: homePickupOutsideGovernorateNameAr == nil
+                        )
+                )
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurface)
                     .lineLimit(1)
@@ -1185,11 +1364,18 @@ struct PassengerHomeView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(palette.outline, lineWidth: 1)
+                .stroke(homePickupInsideServiceArea ? palette.outline : YabaColors.warningAmber, lineWidth: homePickupInsideServiceArea ? 1 : 1.5)
         )
 
         // Primary 58pt Baghdad Green CTA: «إلى أين؟» (`yaba_set_trip_btn` vc23)
         Button {
+            guard homePickupInsideServiceArea else {
+                serviceAreaAlertMessage = outsideServiceAreaMessage(
+                    govNameAr: homePickupOutsideGovernorateNameAr,
+                    outsideIraq: homePickupOutsideGovernorateNameAr == nil
+                )
+                return
+            }
             activeSearchSheet = ActiveSearchTarget(target: .dropoff)
         } label: {
             HStack(spacing: 8) {
@@ -2215,9 +2401,18 @@ struct PassengerHomeView: View {
             async let citiesTask = sessionStore.apiClient.fetchCities()
             async let classesTask = sessionStore.apiClient.fetchVehicleClasses()
             let (fetchedCities, fetchedClasses) = try await (citiesTask, classesTask)
-            cities = fetchedCities.filter(\.isActive)
-            if selectedCity == nil {
-                selectedCity = cities.first(where: { $0.id == 1 }) ?? cities.first
+            allCities = fetchedCities
+            let allowed = fetchedCities.filter { $0.isActive && $0.ridesEnabled }
+            cities = allowed
+            if let current = selectedCity, let refreshedCurrent = allowed.first(where: { $0.id == current.id }) {
+                selectedCity = refreshedCurrent
+            } else {
+                selectedCity = allowed.first(where: {
+                    ServiceAreaGeometry.canonicalGovernorateCode($0.code) == "baghdad"
+                }) ?? allowed.first
+            }
+            if let userCoord = locationManager.userCoordinate {
+                await refreshServerGovernorateStatus(for: userCoord)
             }
             vehicleClasses = fetchedClasses.filter(\.isEnabledOnServer).sorted { $0.sortOrder < $1.sortOrder }
         } catch {
@@ -2375,6 +2570,24 @@ struct PassengerHomeView: View {
         cameraZoom = 15.0
         cameraCommandId += 1
 
+        Task {
+            await refreshServerGovernorateStatus(for: coord)
+        }
+
+        let eval = evaluatePointInAnyAllowedCity(lat: coord.latitude, lng: coord.longitude)
+        guard eval.allowed else {
+            homePickupInsideServiceArea = false
+            homePickupOutsideGovernorateNameAr = eval.detectedGovNameAr
+            return
+        }
+
+        if let matched = eval.matchedCity {
+            selectedCity = matched
+        }
+        homePickupInsideServiceArea = true
+        homePickupOutsideGovernorateNameAr = nil
+        serviceAreaAlertMessage = nil
+
         if activeTrip == nil, bookingStep == .plan, dropoffPoint == nil, mapPickTarget == nil {
             lastReverseGeocodedKey = ""
             pickupPoint = LatLngPoint(
@@ -2404,6 +2617,25 @@ struct PassengerHomeView: View {
             cameraTarget = coord
             cameraZoom = 15.2
             cameraCommandId += 1
+            Task {
+                await refreshServerGovernorateStatus(for: coord)
+            }
+            let eval = evaluatePointInAnyAllowedCity(lat: coord.latitude, lng: coord.longitude)
+            if !eval.allowed {
+                homePickupInsideServiceArea = false
+                homePickupOutsideGovernorateNameAr = eval.detectedGovNameAr
+                serviceAreaAlertMessage = outsideServiceAreaMessage(
+                    govNameAr: eval.detectedGovNameAr,
+                    outsideIraq: eval.outsideIraq
+                )
+                return
+            }
+            if let matched = eval.matchedCity {
+                selectedCity = matched
+            }
+            homePickupInsideServiceArea = true
+            homePickupOutsideGovernorateNameAr = nil
+            serviceAreaAlertMessage = nil
             if activeTrip == nil && bookingStep == .plan && mapPickTarget == nil {
                 hasUserManuallyMovedPickup = false
                 lastReverseGeocodedKey = ""
@@ -2437,6 +2669,31 @@ struct PassengerHomeView: View {
         let shouldReversePickup = (activeTrip == nil && bookingStep == .plan && dropoffPoint == nil && mapPickTarget == nil && userInitiated)
         let shouldReverseMapPick = (mapPickTarget != nil)
         guard shouldReversePickup || shouldReverseMapPick else { return }
+
+        if let target = mapPickTarget {
+            let pickCheck = evaluateCoordinateForTarget(center, target: target)
+            guard pickCheck.allowed else {
+                lastReverseGeocodedKey = ""
+                pendingMapPickPoint = nil
+                isResolvingMapPoint = false
+                return
+            }
+        } else if shouldReversePickup {
+            let pickupCheck = evaluatePointInAnyAllowedCity(lat: center.latitude, lng: center.longitude)
+            guard pickupCheck.allowed else {
+                homePickupInsideServiceArea = false
+                homePickupOutsideGovernorateNameAr = pickupCheck.detectedGovNameAr
+                lastReverseGeocodedKey = ""
+                return
+            }
+            homePickupInsideServiceArea = true
+            homePickupOutsideGovernorateNameAr = nil
+            serviceAreaAlertMessage = nil
+            if let matched = pickupCheck.matchedCity, matched.id != selectedCity?.id {
+                selectedCity = matched
+                Task { await refreshNearbyCaptains() }
+            }
+        }
 
         let key = String(format: "%.5f,%.5f", center.latitude, center.longitude)
         guard key != lastReverseGeocodedKey else { return }
@@ -2561,9 +2818,26 @@ struct PassengerHomeView: View {
     }
 
     private func applyPickedPlace(_ point: LatLngPoint, for target: PlacePickTarget) {
+        let check = evaluateCoordinateForTarget(point.coordinate, target: target)
+        guard check.allowed else {
+            serviceAreaAlertMessage = check.errorMessage
+            return
+        }
+        serviceAreaAlertMessage = nil
+
         switch target {
         case .pickup:
             hasUserManuallyMovedPickup = true
+            homePickupInsideServiceArea = true
+            homePickupOutsideGovernorateNameAr = nil
+            if let matched = check.matchedCity, matched.id != selectedCity?.id {
+                selectedCity = matched
+                if let drop = dropoffPoint, !ServiceAreaGeometry.shared.contains(city: matched, lat: drop.lat, lng: drop.lng) {
+                    dropoffPoint = nil
+                    secondStopPoint = nil
+                }
+                Task { await refreshNearbyCaptains() }
+            }
             pickupPoint = point
         case .secondStop:
             secondStopPoint = point
@@ -2588,6 +2862,27 @@ struct PassengerHomeView: View {
     }
 
     private func applySavedCommute(_ commute: SavedCommuteItem) {
+        let pickupCoord = CLLocationCoordinate2D(latitude: commute.pickupLatitude, longitude: commute.pickupLongitude)
+        let pickupCheck = evaluatePointInAnyAllowedCity(lat: pickupCoord.latitude, lng: pickupCoord.longitude)
+        guard pickupCheck.allowed, let matchedCity = pickupCheck.matchedCity else {
+            serviceAreaAlertMessage = outsideServiceAreaMessage(
+                govNameAr: pickupCheck.detectedGovNameAr,
+                outsideIraq: pickupCheck.outsideIraq
+            )
+            return
+        }
+        guard ServiceAreaGeometry.shared.contains(city: matchedCity, lat: commute.dropoffLatitude, lng: commute.dropoffLongitude) else {
+            let dropEval = evaluatePointInAnyAllowedCity(lat: commute.dropoffLatitude, lng: commute.dropoffLongitude)
+            serviceAreaAlertMessage = outsideServiceAreaMessage(
+                govNameAr: dropEval.detectedGovNameAr,
+                outsideIraq: dropEval.outsideIraq
+            )
+            return
+        }
+        serviceAreaAlertMessage = nil
+        selectedCity = matchedCity
+        homePickupInsideServiceArea = true
+        homePickupOutsideGovernorateNameAr = nil
         hasUserManuallyMovedPickup = true
         pickupPoint = LatLngPoint(lat: commute.pickupLatitude, lng: commute.pickupLongitude, addressAr: commute.pickupAddress, addressEn: commute.pickupAddress)
         dropoffPoint = LatLngPoint(lat: commute.dropoffLatitude, lng: commute.dropoffLongitude, addressAr: commute.dropoffAddress, addressEn: commute.dropoffAddress)
@@ -2608,6 +2903,14 @@ struct PassengerHomeView: View {
 
     private func swapPickupAndDropoff() {
         guard let drop = dropoffPoint else { return }
+        let dropCheck = evaluateCoordinateForTarget(drop.coordinate, target: .pickup)
+        guard dropCheck.allowed else {
+            serviceAreaAlertMessage = dropCheck.errorMessage
+            return
+        }
+        serviceAreaAlertMessage = nil
+        homePickupInsideServiceArea = true
+        homePickupOutsideGovernorateNameAr = nil
         hasUserManuallyMovedPickup = true
         let oldPickup = pickupPoint
         pickupPoint = drop
@@ -2846,29 +3149,37 @@ struct PassengerHomeView: View {
 
     private func recenterToIdleUserLocation() {
         if let coord = locationManager.userCoordinate {
-            hasUserManuallyMovedPickup = false
-            lastReverseGeocodedKey = ""
-            cameraTarget = coord
-            cameraZoom = 15.0
-            cameraCommandId += 1
-            pickupPoint = LatLngPoint(
-                lat: coord.latitude,
-                lng: coord.longitude,
-                addressAr: "موقعي الحالي",
-                addressEn: "Current location"
-            )
-            Task {
-                if let resolved = await reverseGeocodePoint(coord) {
-                    if !hasUserManuallyMovedPickup, activeTrip == nil, bookingStep == .plan {
+            let eval = evaluatePointInAnyAllowedCity(lat: coord.latitude, lng: coord.longitude)
+            if eval.allowed {
+                hasUserManuallyMovedPickup = false
+                lastReverseGeocodedKey = ""
+                homePickupInsideServiceArea = true
+                homePickupOutsideGovernorateNameAr = nil
+                serviceAreaAlertMessage = nil
+                if let matched = eval.matchedCity {
+                    selectedCity = matched
+                }
+                cameraTarget = coord
+                cameraZoom = 15.0
+                cameraCommandId += 1
+                pickupPoint = LatLngPoint(
+                    lat: coord.latitude,
+                    lng: coord.longitude,
+                    addressAr: "موقعي الحالي",
+                    addressEn: "Current location"
+                )
+                Task {
+                    if let resolved = await reverseGeocodePoint(coord),
+                       !hasUserManuallyMovedPickup,
+                       activeTrip == nil {
                         pickupPoint = resolved
                     }
                 }
+                return
             }
-        } else if let city = selectedCity {
-            locationManager.requestPermissionAndStart()
-            cameraTarget = CLLocationCoordinate2D(latitude: city.centerLat, longitude: city.centerLng)
-            cameraZoom = 13.5
-            cameraCommandId += 1
+        }
+        if let allowed = selectedCity {
+            recenterToAllowedCity(allowed)
         } else {
             locationManager.requestPermissionAndStart()
             cameraTarget = GeoMath.baghdadCenter.coordinate
@@ -3055,11 +3366,175 @@ struct PassengerHomeView: View {
     }
 
     private func selectCity(_ city: IraqiCity) {
+        guard city.isActive && city.ridesEnabled else {
+            serviceAreaAlertMessage = outsideServiceAreaMessage(
+                govNameAr: city.nameAr,
+                outsideIraq: false
+            )
+            return
+        }
+        serviceAreaAlertMessage = nil
         selectedCity = city
+        homePickupOutsideGovernorateNameAr = nil
+        if !ServiceAreaGeometry.shared.contains(city: city, lat: pickupPoint.lat, lng: pickupPoint.lng) {
+            hasUserManuallyMovedPickup = false
+            pickupPoint = LatLngPoint(
+                lat: city.centerLat,
+                lng: city.centerLng,
+                addressAr: city.nameAr,
+                addressEn: city.nameEn
+            )
+        }
+        if let drop = dropoffPoint,
+           !ServiceAreaGeometry.shared.contains(city: city, lat: drop.lat, lng: drop.lng) {
+            dropoffPoint = nil
+            secondStopPoint = nil
+            routePayload = nil
+            fareQuote = nil
+            bookingStep = .plan
+        }
+        homePickupInsideServiceArea = true
         cameraTarget = CLLocationCoordinate2D(latitude: city.centerLat, longitude: city.centerLng)
         cameraZoom = 12.8
         cameraCommandId += 1
         Task { await refreshNearbyCaptains() }
+    }
+
+    private func recenterToAllowedCity(_ city: IraqiCity) {
+        selectCity(city)
+        cameraZoom = 14.2
+        cameraCommandId += 1
+    }
+
+    private func refreshServerGovernorateStatus(for coord: CLLocationCoordinate2D) async {
+        guard coord.latitude.isFinite, coord.longitude.isFinite else { return }
+        if let resolved = try? await sessionStore.apiClient.resolveGovernorate(
+            lat: coord.latitude,
+            lng: coord.longitude,
+            accuracyM: locationManager.horizontalAccuracyMeters
+        ) {
+            resolvedGeoStatus = resolved
+            if !resolved.serviceAvailable {
+                homePickupInsideServiceArea = false
+                homePickupOutsideGovernorateNameAr = resolved.governorate?.nameAr
+            } else if let cid = resolved.governorate?.cityId,
+                      let matched = cities.first(where: { $0.id == cid && $0.isActive && $0.ridesEnabled }) {
+                selectedCity = matched
+                homePickupInsideServiceArea = true
+                homePickupOutsideGovernorateNameAr = nil
+            }
+        }
+    }
+
+    private func allowedCitiesPool() -> [IraqiCity] {
+        let enabled = cities.filter { $0.isActive && $0.ridesEnabled }
+        if !enabled.isEmpty {
+            return enabled
+        }
+        return [
+            IraqiCity(
+                id: 1,
+                code: "baghdad",
+                nameAr: "بغداد",
+                nameEn: "Baghdad",
+                isActive: true,
+                ridesEnabled: true,
+                centerLat: 33.3152,
+                centerLng: 44.3661,
+                serviceRadiusM: 45_000
+            )
+        ]
+    }
+
+    private func evaluatePointInAnyAllowedCity(
+        lat: Double,
+        lng: Double
+    ) -> (allowed: Bool, matchedCity: IraqiCity?, detectedGovNameAr: String?, outsideIraq: Bool) {
+        let pool = allowedCitiesPool()
+        let geometry = ServiceAreaGeometry.shared
+
+        if let current = selectedCity,
+           pool.contains(where: { $0.id == current.id }),
+           geometry.contains(city: current, lat: lat, lng: lng) {
+            return (true, current, current.nameAr, false)
+        }
+
+        if let matched = pool.first(where: { geometry.contains(city: $0, lat: lat, lng: lng) }) {
+            return (true, matched, matched.nameAr, false)
+        }
+
+        if let govCode = geometry.resolveOperationalGovernorateCode(lat: lat, lng: lng) {
+            let canonical = ServiceAreaGeometry.canonicalGovernorateCode(govCode)
+            let cityMatch = allCities.first {
+                ServiceAreaGeometry.canonicalGovernorateCode($0.code) == canonical
+            }
+            let govName = cityMatch?.nameAr ?? ServiceAreaGeometry.governorateNameAr(forCode: canonical)
+            return (false, nil, govName, false)
+        }
+
+        if let nearbyDisabled = allCities.first(where: {
+            !($0.isActive && $0.ridesEnabled) && GeoMath.isWithinCityServiceRadius(city: $0, lat: lat, lng: lng)
+        }) {
+            return (false, nil, nearbyDisabled.nameAr, false)
+        }
+
+        return (false, nil, nil, true)
+    }
+
+    private func evaluateCoordinateForTarget(
+        _ coord: CLLocationCoordinate2D,
+        target: PlacePickTarget
+    ) -> (allowed: Bool, matchedCity: IraqiCity?, detectedGovNameAr: String?, outsideIraq: Bool, errorMessage: String?) {
+        let eval = evaluatePointInAnyAllowedCity(lat: coord.latitude, lng: coord.longitude)
+        guard eval.allowed, let matched = eval.matchedCity else {
+            return (
+                false,
+                nil,
+                eval.detectedGovNameAr,
+                eval.outsideIraq,
+                outsideServiceAreaMessage(govNameAr: eval.detectedGovNameAr, outsideIraq: eval.outsideIraq)
+            )
+        }
+
+        // Rides require pickup, second stop, and dropoff within the same enabled governorate.
+        if target != .pickup, let activeCity = selectedCity, activeCity.id != matched.id {
+            return (
+                false,
+                nil,
+                matched.nameAr,
+                false,
+                language.tr(
+                    "يجب أن تكون الوجهة ضمن نطاق محافظة الانطلاق (\(activeCity.nameAr)).",
+                    "Destination must be within the active governorate (\(activeCity.nameAr)).",
+                    "پێویستە شوێنی مەبەست لە ناو سنووری پارێزگای دەستپێک (\(activeCity.nameAr)) بێت."
+                )
+            )
+        }
+
+        return (true, matched, matched.nameAr, false, nil)
+    }
+
+    private func outsideServiceAreaMessage(govNameAr: String?, outsideIraq: Bool) -> String {
+        let enabledNames = allowedCitiesPool().map(\.nameAr).joined(separator: "، ")
+        if let govNameAr, !govNameAr.isEmpty {
+            return language.tr(
+                "عذراً، خدمة يابا غير متوفرة حالياً في \(govNameAr). الخدمة متاحة حالياً في: \(enabledNames) فقط.",
+                "Sorry, YABA service is not yet available in \(govNameAr). Currently available in: \(enabledNames) only.",
+                "ببورە، خزمەتگوزاری یابە لە ئێستادا لە \(govNameAr) بەردەست نییە. لە ئێستادا تەنها لە: \(enabledNames) بەردەستە."
+            )
+        }
+        if outsideIraq {
+            return language.tr(
+                "خدمة يابا متاحة داخل العراق فقط ضمن: \(enabledNames).",
+                "YABA service is available in Iraq only within: \(enabledNames).",
+                "خزمەتگوزاری یابە تەنها لە ناو عێراق لە سنووری: \(enabledNames) بەردەستە."
+            )
+        }
+        return language.tr(
+            "الموقع خارج نطاق الخدمة المتاح حالياً (\(enabledNames) فقط).",
+            "Location is outside the active service area (\(enabledNames) only).",
+            "شوێنەکە لە دەرەوەی سنووری خزمەتگوزاری بەردەستە (تەنها \(enabledNames))."
+        )
     }
 
     // MARK: - Formatting & Domain Helpers

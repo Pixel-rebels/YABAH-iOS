@@ -12,6 +12,7 @@ import MapboxMaps
 @MainActor
 public final class PassengerLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published public private(set) var userCoordinate: CLLocationCoordinate2D?
+    @Published public private(set) var horizontalAccuracyMeters: Double?
     @Published public private(set) var authorizationStatus: CLAuthorizationStatus
     @Published public private(set) var isApproximateAccuracy: Bool = false
     @Published public private(set) var locationRevision: Int = 0
@@ -34,8 +35,9 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
             manager.requestWhenInUseAuthorization()
         } else if status == .authorizedWhenInUse || status == .authorizedAlways {
             manager.startUpdatingLocation()
-            if userCoordinate == nil, let cached = manager.location?.coordinate {
-                userCoordinate = cached
+            if userCoordinate == nil, let cached = manager.location {
+                userCoordinate = cached.coordinate
+                horizontalAccuracyMeters = cached.horizontalAccuracy >= 0 ? cached.horizontalAccuracy : nil
                 locationRevision &+= 1
             }
         }
@@ -44,14 +46,15 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         let reduced = manager.accuracyAuthorization == .reducedAccuracy
-        let cached = manager.location?.coordinate
+        let cached = manager.location
         Task { @MainActor in
             self.authorizationStatus = status
             self.isApproximateAccuracy = reduced
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 manager.startUpdatingLocation()
                 if self.userCoordinate == nil, let cached {
-                    self.userCoordinate = cached
+                    self.userCoordinate = cached.coordinate
+                    self.horizontalAccuracyMeters = cached.horizontalAccuracy >= 0 ? cached.horizontalAccuracy : nil
                     self.locationRevision &+= 1
                 }
             }
@@ -61,8 +64,10 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
     public nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let latest = locations.last else { return }
         let coord = latest.coordinate
+        let accuracy = latest.horizontalAccuracy >= 0 ? latest.horizontalAccuracy : nil
         Task { @MainActor in
             self.userCoordinate = coord
+            self.horizontalAccuracyMeters = accuracy
             self.locationRevision &+= 1
         }
     }
