@@ -206,15 +206,25 @@ public struct MapboxMapView: UIViewRepresentable {
         puckConfig.showsAccuracyRing = true
         puckConfig.opacity = 1.0
         mapView.location.options.puckType = .puck2D(puckConfig)
+        // Match Android `BaghdadInteractiveMap.kt` (`scaleBar = {}, compass = {}`): hide built-in top
+        // ornaments so they never collide with the iOS status bar clock/Dynamic Island or top bar.
+        mapView.ornaments.options.scaleBar.visibility = .hidden
+        mapView.ornaments.options.compass.visibility = .hidden
         mapView.gestures.delegate = context.coordinator
 
         container.attach(mapView: mapView)
 
         let routeCasingManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-casing")
+        routeCasingManager.lineCap = .round
         let routeLineManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-line")
+        routeLineManager.lineCap = .round
         let nearbyCarManager = mapView.annotations.makePointAnnotationManager(id: "yaba-nearby-cars")
+        nearbyCarManager.iconAllowOverlap = true
         let pinManager = mapView.annotations.makePointAnnotationManager(id: "yaba-pins")
+        pinManager.iconAllowOverlap = true
+        pinManager.textAllowOverlap = false
         let captainManager = mapView.annotations.makePointAnnotationManager(id: "yaba-assigned-captain")
+        captainManager.iconAllowOverlap = true
 
         context.coordinator.configure(
             mapView: mapView,
@@ -335,39 +345,36 @@ public struct MapboxMapView: UIViewRepresentable {
         }
 
         func syncRouteAndPins(isDark: Bool) {
-            // 1. Route Polyline + Traffic Segments (`YabaGoogleMapStyles.kt` parity)
+            // 1. Continuous Smooth Route Polyline + Traffic Overlay (`YabaGoogleMapStyles.kt` parity)
             if parent.routeCoordinates.count >= 2 {
                 var casing = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
                 casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
                 casing.lineWidth = 9.0
                 routeCasingManager?.annotations = [casing]
 
+                // Always draw a full continuous base route line first so partial traffic intervals
+                // can never expose white gaps along multi-stop or long routes.
+                var baseRoute = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F5E4D))
+                baseRoute.lineWidth = 5.5
+
+                var routeLines: [PolylineAnnotation] = [baseRoute]
                 if parent.showTraffic && !parent.speedIntervals.isEmpty {
-                    var segLines: [PolylineAnnotation] = []
                     for interval in parent.speedIntervals {
-                        let startIdx = max(0, min(parent.routeCoordinates.count - 1, interval.startIndex))
-                        let endIdx = max(startIdx + 1, min(parent.routeCoordinates.count - 1, interval.endIndex))
+                        let upper = parent.routeCoordinates.count - 1
+                        let startIdx = max(0, min(upper, interval.startIndex))
+                        let endIdx = max(0, min(upper, interval.endIndex))
                         guard endIdx > startIdx else { continue }
+                        let speedUpper = interval.speed.uppercased()
+                        guard speedUpper == "SLOW" || speedUpper == "TRAFFIC_JAM" || speedUpper == "NORMAL" else { continue }
                         let slice = Array(parent.routeCoordinates[startIdx...endIdx])
                         var seg = PolylineAnnotation(lineCoordinates: slice)
-                        seg.lineColor = StyleColor(Self.trafficColor(for: interval.speed, isDark: isDark))
+                        seg.lineColor = StyleColor(Self.trafficColor(for: speedUpper, isDark: isDark))
                         seg.lineWidth = 5.5
-                        segLines.append(seg)
+                        routeLines.append(seg)
                     }
-                    if segLines.isEmpty {
-                        var primary = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
-                        primary.lineColor = StyleColor(isDark ? UIColor(hex: 0x5CE1FF) : UIColor(hex: 0x1AB3D9))
-                        primary.lineWidth = 5.5
-                        routeLineManager?.annotations = [primary]
-                    } else {
-                        routeLineManager?.annotations = segLines
-                    }
-                } else {
-                    var primary = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
-                    primary.lineColor = StyleColor(isDark ? UIColor(hex: 0xE7D7B1) : UIColor(hex: 0x0F4D3F))
-                    primary.lineWidth = 5.5
-                    routeLineManager?.annotations = [primary]
                 }
+                routeLineManager?.annotations = routeLines
 
                 let routeSignature = Self.routeSignature(for: parent.routeCoordinates)
                 if lastRouteSignature != routeSignature, let mv = mapView {
@@ -381,36 +388,41 @@ public struct MapboxMapView: UIViewRepresentable {
                 routeLineManager?.annotations = []
             }
 
-            // 2. Pickup, Second Stop, Anchor & Dropoff Pins
+            // 2. Pickup, First Stop (1), Final Destination (2 / gold square), & Anchor Pins
             guard parent.showRoutePins else {
                 pinManager?.annotations = []
                 return
             }
 
+            let isTwoStops = (parent.secondStopCoordinate != nil)
             var pins: [PointAnnotation] = []
+            if let anchor = parent.anchorCoordinate {
+                var aPin = PointAnnotation(coordinate: anchor)
+                aPin.image = .init(image: YabaMapMarkerImages.anchorPin(), name: "yaba-anchor")
+                aPin.iconAnchor = .bottom
+                pins.append(aPin)
+            }
             if let pickup = parent.pickupCoordinate {
                 var pPin = PointAnnotation(coordinate: pickup)
                 pPin.image = .init(image: YabaMapMarkerImages.pickupPin(isDark: isDark), name: "yaba-pickup-\(isDark)")
                 pPin.iconAnchor = .bottom
                 pins.append(pPin)
             }
-            if let second = parent.secondStopCoordinate {
-                var sPin = PointAnnotation(coordinate: second)
-                sPin.image = .init(image: YabaMapMarkerImages.secondStopPin(), name: "yaba-stop-2")
-                sPin.iconAnchor = .center
+            if let firstStop = parent.secondStopCoordinate {
+                var sPin = PointAnnotation(coordinate: firstStop)
+                sPin.image = .init(image: YabaMapMarkerImages.numberedStopPin(number: 1, fillHex: 0xB88A4B, ringHex: 0xFFFDF8), name: "yaba-stop-1")
+                sPin.iconAnchor = .bottom
                 pins.append(sPin)
             }
             if let dropoff = parent.dropoffCoordinate {
                 var dPin = PointAnnotation(coordinate: dropoff)
-                dPin.image = .init(image: YabaMapMarkerImages.dropoffPin(), name: "yaba-dropoff")
+                if isTwoStops {
+                    dPin.image = .init(image: YabaMapMarkerImages.numberedStopPin(number: 2, fillHex: 0x0F5E4D, ringHex: 0xFFFDF8), name: "yaba-stop-2")
+                } else {
+                    dPin.image = .init(image: YabaMapMarkerImages.dropoffPin(), name: "yaba-dropoff")
+                }
                 dPin.iconAnchor = .bottom
                 pins.append(dPin)
-            }
-            if let anchor = parent.anchorCoordinate {
-                var aPin = PointAnnotation(coordinate: anchor)
-                aPin.image = .init(image: YabaMapMarkerImages.anchorPin(), name: "yaba-anchor")
-                aPin.iconAnchor = .bottom
-                pins.append(aPin)
             }
             pinManager?.annotations = pins
         }
@@ -521,13 +533,17 @@ public struct MapboxMapView: UIViewRepresentable {
             let minLng = lngs.min() ?? GeoMath.baghdadCenter.lng
             let maxLng = lngs.max() ?? GeoMath.baghdadCenter.lng
 
-            let center = CLLocationCoordinate2D(
-                latitude: (minLat + maxLat) / 2.0,
+            let spanLat = max(maxLat - minLat, 0.005)
+            let spanLng = max(maxLng - minLng, 0.005)
+            // Shift camera target slightly south so the route sits cleanly above the bottom sheet
+            // and safely below the top header bar.
+            let visualCenter = CLLocationCoordinate2D(
+                latitude: ((minLat + maxLat) / 2.0) - (spanLat * 0.28),
                 longitude: (minLng + maxLng) / 2.0
             )
-            let span = max(maxLat - minLat, maxLng - minLng, 0.008)
-            let zoom = min(15.2, max(10.5, log2(360.0 / (span * 2.4))))
-            return CameraOptions(center: center, zoom: zoom)
+            let paddedSpan = max(spanLat * 2.25, spanLng * 1.45, 0.012)
+            let zoom = min(14.8, max(10.5, log2(360.0 / (paddedSpan * 2.0))))
+            return CameraOptions(center: visualCenter, zoom: zoom)
         }
         #else
         weak var mkMapView: MKMapView?
@@ -706,22 +722,36 @@ private enum YabaMapMarkerImages {
         }
     }
 
-    static func secondStopPin() -> UIImage {
-        let size = CGSize(width: 34, height: 34)
+    static func numberedStopPin(number: Int, fillHex: UInt32, ringHex: UInt32) -> UIImage {
+        let size = CGSize(width: 40, height: 52)
         return UIGraphicsImageRenderer(size: size).image { ctx in
             let cg = ctx.cgContext
-            cg.setFillColor(UIColor(hex: 0xB88A4B).cgColor)
-            cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 32, height: 32))
-            cg.setFillColor(UIColor(hex: 0x0F4D3F).cgColor)
-            cg.fillEllipse(in: CGRect(x: 3.5, y: 3.5, width: 27, height: 27))
+            let cx: CGFloat = 20
+            let headCy: CGFloat = 18
+            let tipY: CGFloat = 49
+            let fillColor = UIColor(hex: fillHex)
+
+            cg.setFillColor(fillColor.cgColor)
+            cg.move(to: CGPoint(x: cx - 8.5, y: headCy + 6))
+            cg.addLine(to: CGPoint(x: cx + 8.5, y: headCy + 6))
+            cg.addLine(to: CGPoint(x: cx, y: tipY))
+            cg.closePath()
+            cg.fillPath()
+
+            cg.setFillColor(UIColor(hex: ringHex).cgColor)
+            cg.fillEllipse(in: CGRect(x: cx - 15.5, y: headCy - 15.5, width: 31, height: 31))
+
+            cg.setFillColor(fillColor.cgColor)
+            cg.fillEllipse(in: CGRect(x: cx - 12.8, y: headCy - 12.8, width: 25.6, height: 25.6))
+
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 14, weight: .heavy),
                 .foregroundColor: UIColor.white
             ]
-            let str = NSString(string: "2")
+            let str = NSString(string: "\(number)")
             let textSize = str.size(withAttributes: attrs)
             str.draw(
-                at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2),
+                at: CGPoint(x: cx - textSize.width / 2, y: headCy - textSize.height / 2),
                 withAttributes: attrs
             )
         }

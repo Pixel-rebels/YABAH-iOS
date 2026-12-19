@@ -254,7 +254,7 @@ struct PassengerHomeView: View {
 
                 Spacer()
             }
-            .padding(.top, 8)
+            .padding(.top, 10)
             .padding(.horizontal, YabaMetrics.Spacing.lg)
             .zIndex(10)
 
@@ -1442,7 +1442,8 @@ struct PassengerHomeView: View {
         // Route Stop Rows
         VStack(spacing: 8) {
             routeStopRow(
-                dotColor: YabaColors.turquoise,
+                dotColor: YabaColors.baghdadGreen,
+                badgeNumber: nil,
                 label: isArabic ? "نقطة الانطلاق" : "Pickup",
                 value: isArabic ? pickupPoint.addressAr : pickupPoint.addressEn,
                 onTap: { activeSearchSheet = ActiveSearchTarget(target: .pickup) },
@@ -1451,7 +1452,8 @@ struct PassengerHomeView: View {
 
             if tripMode == .twoStops {
                 routeStopRow(
-                    dotColor: YabaColors.warningAmber,
+                    dotColor: YabaColors.historicGold,
+                    badgeNumber: 1,
                     label: isArabic ? "التوقف الأول" : "First stop",
                     value: secondStopPoint.map { isArabic ? $0.addressAr : $0.addressEn }
                         ?? (isArabic ? "اضغط لاختيار التوقف الأول" : "Tap to choose first stop"),
@@ -1461,7 +1463,8 @@ struct PassengerHomeView: View {
             }
 
             routeStopRow(
-                dotColor: YabaColors.brandDarkSlate,
+                dotColor: tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.historicGold,
+                badgeNumber: tripMode == .twoStops ? 2 : nil,
                 label: tripMode == .twoStops ? (isArabic ? "الوجهة النهائية" : "Final dropoff") : (isArabic ? "الوجهة" : "Dropoff"),
                 value: dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
                     ?? (isArabic ? "اختر الوجهة" : "Choose destination"),
@@ -1484,6 +1487,8 @@ struct PassengerHomeView: View {
                 Button(isArabic ? "عكس" : "Swap") {
                     secondStopPoint = drop
                     dropoffPoint = stop
+                    routePayload = nil
+                    routeError = nil
                     Task { await fetchPreviewRoute() }
                 }
                 .font(YabaTypography.labelMediumBold)
@@ -1909,23 +1914,41 @@ struct PassengerHomeView: View {
     @ViewBuilder
     private func routeStopRow(
         dotColor: Color,
+        badgeNumber: Int? = nil,
         label: String,
         value: String,
         onTap: @escaping () -> Void,
         onMapTap: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 10) {
-            Circle().fill(dotColor).frame(width: YabaMetrics.Size.placeDot, height: YabaMetrics.Size.placeDot)
+            if let badgeNumber {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 20, height: 20)
+                    .overlay(
+                        Text("\(badgeNumber)")
+                            .font(YabaTypography.labelSmallExtraBold)
+                            .foregroundColor(YabaColors.pureWhite)
+                            .yabaTabularNumerals()
+                    )
+            } else {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: YabaMetrics.Size.placeDot, height: YabaMetrics.Size.placeDot)
+            }
 
             Button(action: onTap) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label)
                         .font(YabaTypography.labelSmall)
                         .foregroundColor(palette.onSurfaceVariant)
+                        .lineLimit(1)
                     Text(value)
                         .font(YabaTypography.titleSmallBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1939,6 +1962,7 @@ struct PassengerHomeView: View {
                     .background(Circle().fill(palette.accentBg))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("تحديد على الخريطة")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -2566,7 +2590,7 @@ struct PassengerHomeView: View {
     }
 
     private func loadQuoteAndAdvanceToTiers() async {
-        guard let dropoff = dropoffPoint else { return }
+        guard !isLoadingQuote, let dropoff = dropoffPoint else { return }
         isLoadingQuote = true
         quoteError = nil
         bookingError = nil
@@ -2629,7 +2653,7 @@ struct PassengerHomeView: View {
     }
 
     private func submitTripRequest() async {
-        guard let quote = fareQuote, let dropoff = dropoffPoint else { return }
+        guard !isSubmittingTrip, let quote = fareQuote, let dropoff = dropoffPoint else { return }
         if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso), expDate <= Date() {
             bookingError = "انتهت صلاحية التسعيرة. جاري تحديث السعر..."
             await loadQuoteAndAdvanceToTiers()

@@ -705,6 +705,7 @@ struct PassengerAuthView: View {
     }
 
     private func handleContinue(isArabic: Bool) async {
+        guard !isLoading else { return }
         errorMessage = nil
         guard isPhoneValid else {
             errorMessage = isArabic
@@ -730,6 +731,7 @@ struct PassengerAuthView: View {
     }
 
     private func proceedAfterPhoneConfirmed(isArabic: Bool) async {
+        guard !isLoading else { return }
         let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         isLoading = true
         defer { isLoading = false }
