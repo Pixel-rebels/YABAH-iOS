@@ -590,19 +590,30 @@ struct ActiveTripPanelView: View {
     @ViewBuilder
     private func standardCaptainCard(isArabic: Bool) -> some View {
         let captain = trip.captain
+        let tierLabel = displayVehicleClassName(isArabic: isArabic, captain: captain)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 captainAvatarView(captain: captain, ringColor: YabaColors.turquoise)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(captain?.fullName ?? (isArabic ? "كابتن يابه" : "Yaba Captain"))
                             .font(YabaTypography.titleSmallExtraBold)
                             .foregroundColor(palette.onSurface)
+                            .lineLimit(1)
 
-                        if let tierName = captain?.tierNameAr, !tierName.isEmpty {
-                            Text("★ \(tierName)")
-                                .font(YabaTypography.labelSmallBold)
+                        Text(tierLabel)
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(YabaColors.sandBeigeLight))
+                            .overlay(Capsule().stroke(palette.outline, lineWidth: 0.8))
+
+                        if let captain, captain.rating > 0 {
+                            Text(String(format: "★ %.1f", captain.rating))
+                                .font(YabaTypography.labelSmallExtraBold)
+                                .yabaTabularNumerals()
                                 .foregroundColor(YabaColors.softGoldDark)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -646,6 +657,7 @@ struct ActiveTripPanelView: View {
     @ViewBuilder
     private func arrivedHeroCaptainCard(isArabic: Bool) -> some View {
         let captain = trip.captain
+        let tierLabel = displayVehicleClassName(isArabic: isArabic, captain: captain)
         VStack(alignment: .leading, spacing: 10) {
             // Sand Beige arrival banner (`captain_arrived_banner`)
             HStack(spacing: 8) {
@@ -667,9 +679,19 @@ struct ActiveTripPanelView: View {
                 captainAvatarView(captain: captain, ringColor: YabaColors.maintSand)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(captain?.fullName ?? (isArabic ? "كابتن يابه" : "Yaba Captain"))
-                        .font(YabaTypography.titleMediumExtraBold)
-                        .foregroundColor(YabaColors.pureWhite)
+                    HStack(spacing: 6) {
+                        Text(captain?.fullName ?? (isArabic ? "كابتن يابه" : "Yaba Captain"))
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .foregroundColor(YabaColors.pureWhite)
+                            .lineLimit(1)
+
+                        Text(tierLabel)
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(YabaColors.maintSand))
+                    }
 
                     let spotter = [captain?.vehicleMakeModel, captain?.vehicleColorAr]
                         .compactMap { $0 }
@@ -681,13 +703,25 @@ struct ActiveTripPanelView: View {
                             .foregroundColor(YabaColors.maintSand)
                     }
 
-                    if let color = captain?.vehicleColorAr, !color.isEmpty {
-                        Text("اللون: \(color)")
-                            .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(YabaColors.baghdadGreenDeep)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(YabaColors.maintSand))
+                    HStack(spacing: 6) {
+                        if let color = captain?.vehicleColorAr, !color.isEmpty {
+                            Text("اللون: \(color)")
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(YabaColors.maintSand))
+                        }
+
+                        if let captain, captain.rating > 0 {
+                            Text(String(format: "★ %.1f", captain.rating))
+                                .font(YabaTypography.labelSmallExtraBold)
+                                .yabaTabularNumerals()
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(YabaColors.pureWhite))
+                        }
                     }
                 }
 
@@ -763,20 +797,23 @@ struct ActiveTripPanelView: View {
                         .resizable()
                         .scaledToFill()
                 } else {
-                    Circle()
-                        .fill(YabaColors.turquoiseSoft)
-                        .overlay(
-                            Text(String((captain?.fullName ?? "ك").prefix(1)))
-                                .font(YabaTypography.titleMediumExtraBold)
-                                .foregroundColor(YabaColors.turquoiseDeep)
+                    ZStack {
+                        LinearGradient(
+                            colors: [YabaColors.mintSoft, YabaColors.turquoiseSoft],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
+                    }
                 }
             }
             .frame(width: YabaMetrics.Size.avatarRing, height: YabaMetrics.Size.avatarRing)
             .clipShape(Circle())
             .overlay(Circle().stroke(ringColor, lineWidth: 2.5))
 
-            if let captain, captain.ratingCount > 0, captain.rating > 0 {
+            if let captain, captain.rating > 0 {
                 Text(String(format: "★ %.1f", captain.rating))
                     .font(YabaTypography.labelSmallExtraBold)
                     .yabaTabularNumerals()
@@ -789,6 +826,19 @@ struct ActiveTripPanelView: View {
             }
         }
         .frame(width: 56, height: 58)
+    }
+
+    private func displayVehicleClassName(isArabic: Bool, captain: AssignedCaptainSummary?) -> String {
+        if let tier = captain?.tierNameAr?.trimmingCharacters(in: .whitespacesAndNewlines), !tier.isEmpty {
+            return tier
+        }
+        switch trip.vehicleClass.lowercased() {
+        case "economy": return isArabic ? "توفير" : "Economy"
+        case "taxi": return isArabic ? "تكسي" : "Taxi"
+        case "comfort", "plus": return isArabic ? "بلس" : "Plus"
+        case "family", "super": return isArabic ? "سوبر" : "Super"
+        default: return trip.vehicleClass
+        }
     }
 
     // MARK: - Communication & Quick Chat
@@ -835,19 +885,6 @@ struct ActiveTripPanelView: View {
                 .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous).stroke(YabaColors.turquoise, lineWidth: 1.2))
             }
             .buttonStyle(.plain)
-
-            Button {
-                shareTripSummary(isArabic: isArabic)
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(palette.onSurface)
-                    .frame(width: 46, height: 46)
-                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous).fill(palette.surfaceVariant))
-                    .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous).stroke(palette.outline, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isArabic ? "مشاركة الرحلة" : "Share trip")
         }
     }
 
@@ -1095,15 +1132,22 @@ struct ActiveTripPanelView: View {
         Button {
             showCancelReasonsSheet = true
         } label: {
-            Text(trip.stage == .requested ? (isArabic ? "إلغاء المشوار" : "Cancel ride") : (isArabic ? "إلغاء الطلب" : "Cancel trip"))
-                .font(YabaTypography.titleSmallExtraBold)
-                .foregroundColor(YabaColors.dangerRed)
-                .frame(maxWidth: .infinity)
-                .frame(height: YabaMetrics.Height.compactButton)
-                .background(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                        .stroke(YabaColors.dangerRed.opacity(0.6), lineWidth: 1)
-                )
+            Label(
+                trip.stage == .requested ? (isArabic ? "إلغاء البحث" : "Cancel search") : (isArabic ? "إلغاء الرحلة" : "Cancel trip"),
+                systemImage: "xmark.circle"
+            )
+            .font(YabaTypography.titleSmallExtraBold)
+            .foregroundColor(YabaColors.dangerRed)
+            .frame(maxWidth: .infinity)
+            .frame(height: YabaMetrics.Height.compactButton)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                    .fill(YabaColors.dangerSurface.opacity(0.6))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                    .stroke(YabaColors.dangerRed.opacity(0.65), lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
         .disabled(isMutating)
@@ -1545,6 +1589,7 @@ private struct ControlledCancelSheet: View {
     }
 
     private func confirmCancel() async {
+        guard !isSubmitting else { return }
         let chosen = policy.allowedReasons.first { $0.code == selectedCode }
         let trimmedNote = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
         errorMessage = nil

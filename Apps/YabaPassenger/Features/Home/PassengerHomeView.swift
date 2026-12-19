@@ -2308,6 +2308,9 @@ struct PassengerHomeView: View {
             }
         }
         liveCaptainCoordinate = next
+        if let trip = activeTrip, trip.stage == .accepted {
+            Task { await refreshActiveTripRouteIfNeeded(for: trip) }
+        }
     }
 
     private func snapToFirstGpsIfNeeded() {
@@ -2870,12 +2873,19 @@ struct PassengerHomeView: View {
             activeTripRouteSignature = nil
             return
         }
-        let waypoints = trip.routeStops
+        let baseWaypoints = trip.routeStops
             .filter { $0.role == .stop }
             .sorted { $0.order < $1.order }
             .map(\.point)
-        let stopSig = waypoints.map { "\($0.lat),\($0.lng)" }.joined(separator: "|")
-        let signature = "\(trip.tripId):\(trip.pickup.lat),\(trip.pickup.lng)->\(trip.dropoff.lat),\(trip.dropoff.lng):\(trip.tripMode):\(stopSig)"
+
+        let captainCoord: CLLocationCoordinate2D? = (trip.stage == .accepted) ? effectiveCaptainCoordinate : nil
+        // Quantize captain coordinate to ~250m grid (~0.0025 deg) so smooth WebSocket steps
+        // keep the captain->pickup->dropoff route updated without spamming every 4 meters.
+        let capBucket: String = captainCoord.map {
+            String(format: "%.3f,%.3f", ($0.latitude * 400).rounded() / 400, ($0.longitude * 400).rounded() / 400)
+        } ?? "none"
+        let stopSig = baseWaypoints.map { "\($0.lat),\($0.lng)" }.joined(separator: "|")
+        let signature = "\(trip.tripId):\(trip.stage.rawValue):\(capBucket):\(trip.pickup.lat),\(trip.pickup.lng)->\(trip.dropoff.lat),\(trip.dropoff.lng):\(trip.tripMode):\(stopSig)"
         guard signature != activeTripRouteSignature else { return }
         activeTripRouteSignature = signature
 
@@ -2886,14 +2896,27 @@ struct PassengerHomeView: View {
         default: mode = .oneWay
         }
 
+        let routePickup: LatLngPoint
+        let routeWaypoints: [LatLngPoint]
+        let routeMode: TripBookingMode
+        if let cap = captainCoord {
+            routePickup = LatLngPoint(lat: cap.latitude, lng: cap.longitude, addressAr: "موقع الكابتن", addressEn: "موقع الكابتن")
+            routeWaypoints = [trip.pickup] + baseWaypoints
+            routeMode = .twoStops
+        } else {
+            routePickup = trip.pickup
+            routeWaypoints = baseWaypoints
+            routeMode = mode
+        }
+
         if let fetched = try? await sessionStore.apiClient.fetchPassengerRoute(
             request: PassengerRouteRequest(
-                pickup: trip.pickup,
+                pickup: routePickup,
                 dropoff: trip.dropoff,
                 cityId: selectedCity?.id ?? 1,
                 purpose: "active_trip",
-                tripMode: mode,
-                waypoints: waypoints
+                tripMode: routeMode,
+                waypoints: routeWaypoints
             )
         ) {
             activeTripRoutePayload = fetched
