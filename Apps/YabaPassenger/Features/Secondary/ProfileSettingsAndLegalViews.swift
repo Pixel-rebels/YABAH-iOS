@@ -313,7 +313,7 @@ struct ProfileSettingsAndLegalView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task {
@@ -464,6 +464,11 @@ struct PrivacyAndTermsSheet: View {
             .background(palette.background.ignoresSafeArea())
             .navigationTitle("سياسة الخصوصية وشروط الاستخدام")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    YabaBackButton { dismiss() }
+                }
+            }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }
@@ -500,6 +505,11 @@ private struct CommunityRulesSheet: View {
             .background(palette.background.ignoresSafeArea())
             .navigationTitle("قواعد يابه وإرشادات المجتمع")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    YabaBackButton { dismiss() }
+                }
+            }
         }
         .environment(\.layoutDirection, .rightToLeft)
     }
@@ -579,7 +589,7 @@ private struct DeleteAccountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }

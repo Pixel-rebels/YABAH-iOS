@@ -485,7 +485,7 @@ struct PassengerAuthView: View {
                         otpCode = ""
                         isOtpFieldFocused = false
                     } label: {
-                        Image(systemName: "arrow.forward")
+                        Image(systemName: isArabic ? "arrow.right" : "arrow.left")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundColor(palette.onSurface)
                             .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
@@ -661,6 +661,20 @@ struct PassengerAuthView: View {
         .onAppear {
             isOtpFieldFocused = true
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    let isSwipeBack = isArabic ? (dx < -70) : (dx > 70)
+                    if isSwipeBack && abs(dy) < 45 && !isLoading {
+                        errorMessage = nil
+                        awaitingOtp = false
+                        otpCode = ""
+                        isOtpFieldFocused = false
+                    }
+                }
+        )
     }
 
     // MARK: - Actions
@@ -1050,7 +1064,7 @@ private struct AlternateDeviceLostItemSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }

@@ -173,6 +173,7 @@ struct PassengerHomeView: View {
     @State private var realtimeTask: Task<Void, Never>? = nil
     @State private var watchedTripKey: String? = nil
     @State private var lastReverseGeocodedKey: String = ""
+    @State private var recentlyClearedTripIds: [String: Date] = [:]
 
     var body: some View {
         let isArabic = language.isRTL
@@ -281,18 +282,18 @@ struct PassengerHomeView: View {
                                     await refreshActiveTripNow()
                                 },
                                 onTripCleared: {
-                                    clearCompletedOrCancelledTrip()
+                                    clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
                                 },
                                 onOpenSupport: {
-                                    presentedRoute = .support
+                                    openSheetRoute(.support)
                                 },
                                 onDismissCompleted: {
-                                    clearCompletedOrCancelledTrip()
+                                    clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
                                 }
                             )
                             .padding(.bottom, 16)
                         }
-                        .frame(maxHeight: UIScreen.main.bounds.height * 0.54)
+                        .frame(maxHeight: UIScreen.main.bounds.height * 0.52)
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
@@ -340,6 +341,7 @@ struct PassengerHomeView: View {
 
                     Spacer(minLength: 0)
                 }
+                .ignoresSafeArea(edges: .vertical)
                 .transition(.move(edge: .leading))
                 .zIndex(31)
             }
@@ -467,6 +469,9 @@ struct PassengerHomeView: View {
         if let active = activeTrip {
             return active.pickup.coordinate
         }
+        guard bookingStep != .plan || dropoffPoint != nil else {
+            return nil
+        }
         return pickupPoint.coordinate
     }
 
@@ -532,27 +537,7 @@ struct PassengerHomeView: View {
             // Start slot: Back on map-pick / Steps 2-4, Hamburger Drawer on Step 1 / Active Trip
             if mapPickTarget != nil || isPlanningSubStep {
                 Button {
-                    if mapPickTarget != nil {
-                        mapPickTarget = nil
-                        pendingMapPickPoint = nil
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            switch bookingStep {
-                            case .paymentAndPromo:
-                                bookingStep = .selectTier
-                            case .selectTier:
-                                bookingStep = .confirmRoute
-                            case .confirmRoute:
-                                bookingStep = .plan
-                                dropoffPoint = nil
-                                routePayload = nil
-                                fareQuote = nil
-                                sheetDetent = .half
-                            case .plan:
-                                break
-                            }
-                        }
-                    }
+                    stepBackFromBooking()
                 } label: {
                     Circle()
                         .fill(palette.surface.opacity(0.96))
@@ -690,7 +675,7 @@ struct PassengerHomeView: View {
             } else {
                 Button {
                     tripSheetInitialFilter = .supportAndNotifications
-                    presentedRoute = .notifications
+                    openSheetRoute(.notifications)
                 } label: {
                     ZStack(alignment: .topTrailing) {
                         Circle()
@@ -1014,7 +999,7 @@ struct PassengerHomeView: View {
         let baseHeight = sheetDetent.height(for: bookingStep)
         let effectiveHeight = max(
             YabaMetrics.Height.sheetCollapsed,
-            min(UIScreen.main.bounds.height * 0.72, baseHeight - sheetDragOffset)
+            min(UIScreen.main.bounds.height * 0.58, baseHeight - sheetDragOffset)
         )
 
         YabaSheetContainer(
@@ -1044,10 +1029,17 @@ struct PassengerHomeView: View {
         .gesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .local)
                 .updating($sheetDragOffset) { value, state, _ in
-                    state = value.translation.height
+                    if abs(value.translation.height) >= abs(value.translation.width) {
+                        state = value.translation.height
+                    }
                 }
                 .onEnded { value in
+                    let dx = value.translation.width
                     let dy = value.translation.height
+                    if bookingStep != .plan && abs(dy) < 40 && ((isArabic && dx < -70) || (!isArabic && dx > 70)) {
+                        stepBackFromBooking()
+                        return
+                    }
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                         if dy < -55 {
                             sheetDetent = (sheetDetent == .collapsed) ? .half : .expanded
@@ -1111,7 +1103,7 @@ struct PassengerHomeView: View {
 
             Button {
                 tripSheetInitialFilter = .places
-                presentedRoute = .savedPlaces
+                openSheetRoute(.savedPlaces)
             } label: {
                 Image(systemName: "bookmark")
                     .font(.system(size: 16, weight: .bold))
@@ -1298,7 +1290,7 @@ struct PassengerHomeView: View {
                     Spacer()
                     Button(isArabic ? "إدارة" : "Manage") {
                         tripSheetInitialFilter = .places
-                        presentedRoute = .savedPlaces
+                        openSheetRoute(.savedPlaces)
                     }
                     .font(YabaTypography.labelSmallBold)
                     .foregroundColor(YabaColors.turquoise)
@@ -1377,18 +1369,16 @@ struct PassengerHomeView: View {
     private func confirmRouteStepContent(isArabic: Bool) -> some View {
         HStack {
             Button {
-                withAnimation {
-                    bookingStep = .plan
-                    sheetDetent = .half
-                }
+                stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "chevron.right" : "chevron.left")
+                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isArabic ? "رجوع" : "Back")
 
             Text(isArabic ? "مراجعة المسار" : "Review Route")
                 .font(YabaTypography.titleMediumExtraBold)
@@ -1518,18 +1508,16 @@ struct PassengerHomeView: View {
     private func selectTierStepContent(isArabic: Bool) -> some View {
         HStack {
             Button {
-                withAnimation {
-                    bookingStep = .confirmRoute
-                    sheetDetent = .half
-                }
+                stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "chevron.right" : "chevron.left")
+                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isArabic ? "رجوع" : "Back")
 
             Text(isArabic ? "اختر فئة السيارة" : "Choose Your Ride")
                 .font(YabaTypography.titleMediumExtraBold)
@@ -1748,18 +1736,16 @@ struct PassengerHomeView: View {
 
         HStack {
             Button {
-                withAnimation {
-                    bookingStep = .selectTier
-                    sheetDetent = .half
-                }
+                stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "chevron.right" : "chevron.left")
+                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isArabic ? "رجوع" : "Back")
 
             Text(isArabic ? "الدفع وتأكيد الرحلة" : "Payment & Confirmation")
                 .font(YabaTypography.titleMediumExtraBold)
@@ -1820,7 +1806,7 @@ struct PassengerHomeView: View {
 
         // Promo Code Row -> opens `PromoCodesSheetView`
         Button {
-            presentedRoute = .promos
+            openSheetRoute(.promos)
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "tag.fill")
@@ -1966,7 +1952,7 @@ struct PassengerHomeView: View {
                     applyPickedPlace(dest, for: .dropoff)
                 },
                 onOpenZeroAiSupport: {
-                    presentedRoute = .support
+                    switchPresentedRouteAfterDismiss(.support)
                 }
             )
             .environmentObject(sessionStore)
@@ -1997,18 +1983,21 @@ struct PassengerHomeView: View {
         case .profile:
             ProfileSettingsAndLegalView(
                 onOpenSupport: {
-                    presentedRoute = .support
+                    switchPresentedRouteAfterDismiss(.support)
                 },
                 onOpenNotifications: {
                     tripSheetInitialFilter = .supportAndNotifications
-                    presentedRoute = .notifications
+                    switchPresentedRouteAfterDismiss(.notifications)
                 }
             )
             .environmentObject(sessionStore)
 
         case .familyTracking:
             FamilyTrackingJoinDialog { sessionId in
-                activeFamilyTrackingSession = FamilyTrackingSessionItem(id: sessionId)
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    activeFamilyTrackingSession = FamilyTrackingSessionItem(id: sessionId)
+                }
             }
             .environmentObject(sessionStore)
 
@@ -2174,8 +2163,11 @@ struct PassengerHomeView: View {
         do {
             let loaded = try await sessionStore.apiClient.fetchActiveTripDetails()
             if let loaded {
+                let cutoff = Date().addingTimeInterval(-15)
+                recentlyClearedTripIds = recentlyClearedTripIds.filter { $0.value > cutoff }
+                let wasRecentlyCleared = recentlyClearedTripIds[loaded.tripId] != nil
                 let isSameCompletedAlreadyDismissed = (activeTrip == nil && loaded.stage.isTerminal && loaded.ratingSubmitted)
-                if !isSameCompletedAlreadyDismissed {
+                if !isSameCompletedAlreadyDismissed && !wasRecentlyCleared {
                     activeTrip = loaded
                     if let cLat = loaded.captain?.lastLocationLat,
                        let cLng = loaded.captain?.lastLocationLng {
@@ -2605,21 +2597,124 @@ struct PassengerHomeView: View {
         }
     }
 
-    private func clearCompletedOrCancelledTrip() {
+    private func stepBackFromBooking() {
+        if mapPickTarget != nil {
+            mapPickTarget = nil
+            pendingMapPickPoint = nil
+            isResolvingMapPoint = false
+            return
+        }
+
+        withAnimation(.easeInOut(duration: 0.22)) {
+            switch bookingStep {
+            case .paymentAndPromo:
+                bookingError = nil
+                bookingStep = .selectTier
+                sheetDetent = .half
+
+            case .selectTier:
+                fareQuote = nil
+                classFareOptions = []
+                quoteError = nil
+                bookingError = nil
+                activePromoCode = ""
+                promoDiscountIqd = 0
+                bookingStep = .confirmRoute
+                sheetDetent = .half
+
+            case .confirmRoute:
+                dropoffPoint = nil
+                secondStopPoint = nil
+                tripMode = .oneWay
+                routePayload = nil
+                routeError = nil
+                fareQuote = nil
+                classFareOptions = []
+                quoteError = nil
+                bookingError = nil
+                activePromoCode = ""
+                promoDiscountIqd = 0
+                bookingStep = .plan
+                sheetDetent = .half
+                recenterToIdleUserLocation()
+                Task { await refreshNearbyCaptains() }
+
+            case .plan:
+                break
+            }
+        }
+    }
+
+    private func recenterToIdleUserLocation() {
+        if let coord = locationManager.userCoordinate {
+            cameraTarget = coord
+            cameraZoom = 15.0
+            cameraCommandId += 1
+            Task {
+                if let resolved = await reverseGeocodePoint(coord) {
+                    if activeTrip == nil && bookingStep == .plan {
+                        pickupPoint = resolved
+                    }
+                }
+            }
+        } else if let city = selectedCity {
+            locationManager.requestPermissionAndStart()
+            cameraTarget = CLLocationCoordinate2D(latitude: city.centerLat, longitude: city.centerLng)
+            cameraZoom = 13.5
+            cameraCommandId += 1
+        } else {
+            locationManager.requestPermissionAndStart()
+            cameraTarget = GeoMath.baghdadCenter.coordinate
+            cameraZoom = 14.0
+            cameraCommandId += 1
+        }
+    }
+
+    private func clearCompletedOrCancelledTrip(clearedTripId: String? = nil) {
+        if let clearedTripId, !clearedTripId.isEmpty {
+            recentlyClearedTripIds[clearedTripId] = Date()
+        }
+        realtimeTask?.cancel()
+        realtimeTask = nil
+        watchedTripKey = nil
+        sessionStore.hasProtectedActiveTrip = false
+
         activeTrip = nil
         activeTripRoutePayload = nil
         activeTripRouteSignature = nil
         liveCaptainCoordinate = nil
+        previousCaptainCoordinate = nil
         liveCaptainBearing = nil
         openFareRevision = nil
         unreadChatCount = 0
-        bookingStep = .plan
-        sheetDetent = .half
+        deepLinkChatTrip = nil
+
+        mapPickTarget = nil
+        pendingMapPickPoint = nil
+        isResolvingMapPoint = false
+        activeSearchSheet = nil
+
+        withAnimation(.easeInOut(duration: 0.22)) {
+            bookingStep = .plan
+            sheetDetent = .half
+        }
         dropoffPoint = nil
         secondStopPoint = nil
+        tripMode = .oneWay
         routePayload = nil
+        routeError = nil
         fareQuote = nil
-        Task { await refreshEnforcementAndMeta() }
+        classFareOptions = []
+        quoteError = nil
+        bookingError = nil
+        activePromoCode = ""
+        promoDiscountIqd = 0
+
+        recenterToIdleUserLocation()
+        Task {
+            await refreshNearbyCaptains()
+            await refreshEnforcementAndMeta()
+        }
     }
 
     private func refreshActiveTripRouteIfNeeded(for trip: ActiveTripSummary) async {
@@ -2671,23 +2766,40 @@ struct PassengerHomeView: View {
         passengerNote = ""
     }
 
+    private func openSheetRoute(_ route: PassengerDestinationRoute) {
+        activeSearchSheet = nil
+        showScheduleRideSheet = false
+        showAppealSheet = false
+        openFareRevision = nil
+        deepLinkChatTrip = nil
+        presentedRoute = route
+    }
+
+    private func switchPresentedRouteAfterDismiss(_ route: PassengerDestinationRoute) {
+        presentedRoute = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            openSheetRoute(route)
+        }
+    }
+
     private func handleDrawerSelection(_ route: PassengerDestinationRoute) {
         switch route {
         case .homeMap:
             presentedRoute = nil
         case .familyTracking:
-            presentedRoute = .familyTracking
+            openSheetRoute(.familyTracking)
         case .tripsAndPlaces:
             tripSheetInitialFilter = .trips
-            presentedRoute = .tripsAndPlaces
+            openSheetRoute(.tripsAndPlaces)
         case .savedPlaces:
             tripSheetInitialFilter = .places
-            presentedRoute = .savedPlaces
+            openSheetRoute(.savedPlaces)
         case .notifications:
             tripSheetInitialFilter = .supportAndNotifications
-            presentedRoute = .notifications
+            openSheetRoute(.notifications)
         case .wallet, .promos, .support, .profile:
-            presentedRoute = route
+            openSheetRoute(route)
         }
     }
 
@@ -2698,9 +2810,9 @@ struct PassengerHomeView: View {
         switch link {
         case .notifications:
             tripSheetInitialFilter = .supportAndNotifications
-            presentedRoute = .notifications
+            openSheetRoute(.notifications)
         case .supportTicket:
-            presentedRoute = .support
+            openSheetRoute(.support)
         case .familyTracking(let sessionId):
             activeFamilyTrackingSession = FamilyTrackingSessionItem(id: sessionId)
         case .trip(let tripId, let openChat, _):

@@ -177,7 +177,7 @@ struct WalletAndPaymentsSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task {
@@ -305,7 +305,7 @@ private struct TopupRequestSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .onChange(of: selectedPhoto) { item in
@@ -444,7 +444,7 @@ struct PromoCodesSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .onAppear {

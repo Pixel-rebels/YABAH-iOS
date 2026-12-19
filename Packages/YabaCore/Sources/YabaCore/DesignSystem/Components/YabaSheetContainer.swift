@@ -136,3 +136,41 @@ public struct YabaMapFloatingPill: View {
         .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
     }
 }
+
+/// Consistent RTL-aware back button (`arrow.right` for Arabic/Kurdish, `arrow.left` for English)
+/// for all sheets and pushed subscreens.
+public struct YabaBackButton: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
+
+    private let title: String?
+    private let action: () -> Void
+
+    public init(title: String? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    public var body: some View {
+        let isRTL = language.isRTL
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
+                    .font(.system(size: 14, weight: .bold))
+                if let title, !title.isEmpty {
+                    Text(title)
+                        .font(YabaTypography.labelLargeBold)
+                } else {
+                    Text(isRTL ? "رجوع" : "Back")
+                        .font(YabaTypography.labelLargeBold)
+                }
+            }
+            .foregroundColor(palette.accentText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(palette.accentBg.opacity(0.85)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isRTL ? "رجوع" : "Back")
+    }
+}

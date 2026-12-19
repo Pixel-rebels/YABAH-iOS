@@ -201,7 +201,7 @@ struct FamilyTripShareOwnerDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task { await loadStatus() }
@@ -377,7 +377,7 @@ struct FamilyTrackingJoinDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task {
@@ -451,14 +451,16 @@ struct FamilyTrackingScreenView: View {
             VStack {
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: isArabic ? "chevron.right" : "chevron.left")
+                        Image(systemName: isArabic ? "arrow.right" : "arrow.left")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(palette.onSurface)
                             .frame(width: 44, height: 44)
                             .background(Circle().fill(palette.surface.opacity(0.95)))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                             .shadow(radius: 6)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isArabic ? "رجوع" : "Back")
 
                     Spacer()
 

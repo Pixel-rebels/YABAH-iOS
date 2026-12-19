@@ -178,7 +178,7 @@ struct TripChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "رجوع" : "Back") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
                 if !isReadOnly {
                     ToolbarItemGroup(placement: .navigationBarTrailing) {

@@ -172,7 +172,7 @@ struct ZeroAiSupportChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {

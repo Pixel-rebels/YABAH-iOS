@@ -38,7 +38,7 @@ public struct YabaConfig: Sendable {
                   let parsed = Int(buildStr), parsed > 0 {
             self.versionCode = parsed
         } else {
-            self.versionCode = appTarget == .passenger ? 32 : 20
+            self.versionCode = appTarget == .passenger ? 33 : 20
         }
     }
 

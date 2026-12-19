@@ -155,7 +155,7 @@ struct PlaceSearchPanelView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }
@@ -524,7 +524,7 @@ private struct SubmitMissingPlaceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .onAppear {

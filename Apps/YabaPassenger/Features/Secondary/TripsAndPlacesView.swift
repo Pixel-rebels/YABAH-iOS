@@ -118,7 +118,7 @@ struct TripsAndPlacesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .onAppear {
@@ -145,7 +145,13 @@ struct TripsAndPlacesView: View {
                     .background(palette.background.ignoresSafeArea())
                     .navigationTitle("تقييم الرحلة")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            YabaBackButton { ratingTargetTrip = nil }
+                        }
+                    }
                 }
+                .environment(\.layoutDirection, language.layoutDirection)
                 .environmentObject(sessionStore)
             }
             .sheet(isPresented: $showAddPlaceSheet) {
@@ -713,7 +719,7 @@ private struct SaveOrEditPlaceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إلغاء") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .onAppear {
@@ -815,7 +821,7 @@ private struct SupportTicketThreadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task {

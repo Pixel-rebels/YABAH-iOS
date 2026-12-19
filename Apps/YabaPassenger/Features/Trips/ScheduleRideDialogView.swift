@@ -206,7 +206,7 @@ struct CreateScheduledRideDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إلغاء" : "Cancel") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }

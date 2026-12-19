@@ -168,7 +168,7 @@ struct DestinationChangeSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }

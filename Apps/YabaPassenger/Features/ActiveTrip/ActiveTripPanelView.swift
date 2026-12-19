@@ -247,6 +247,10 @@ struct ActiveTripPanelView: View {
                         actionNotice = "تم إلغاء الرحلة مع تسجيل مخالفة."
                     }
                     onTripCleared()
+                },
+                onForceResetLocally: {
+                    showCancelReasonsSheet = false
+                    onTripCleared()
                 }
             )
             .environmentObject(sessionStore)
@@ -1409,38 +1413,49 @@ struct TripFareBreakdownCard: View {
 
 private struct ControlledCancelSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
     let trip: ActiveTripSummary
     let policy: EnforcementPolicyConfig
     let onCancelled: (ControlledCancelResult) -> Void
+    let onForceResetLocally: () -> Void
 
     @State private var selectedCode: String = "changed_mind"
     @State private var noteText: String = ""
     @State private var isSubmitting = false
+    @State private var showConfirmAlert = false
     @State private var errorMessage: String?
 
     var body: some View {
+        let isArabic = language.isRTL
+        let isSearching = (trip.stage == .requested)
+
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("فترة السماح للإلغاء بدون مخالفة: \(policy.gracePeriodSeconds) ثانية من قبول الطلب.")
-                        .font(YabaTypography.bodySmallBold)
-                        .foregroundColor(YabaColors.lightWarnFg)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.softGoldSurface))
+                    Text(
+                        isSearching
+                            ? "أنت الآن في مرحلة البحث عن كابتن — يمكنك إلغاء الطلب مجاناً بدون أي مخالفة."
+                            : "فترة السماح للإلغاء بدون مخالفة: \(policy.gracePeriodSeconds) ثانية من قبول الطلب."
+                    )
+                    .font(YabaTypography.bodySmallBold)
+                    .foregroundColor(isSearching ? YabaColors.baghdadGreenDeep : YabaColors.lightWarnFg)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(isSearching ? YabaColors.mintSoft : YabaColors.softGoldSurface))
 
                     ForEach(policy.allowedReasons) { option in
                         let selected = selectedCode == option.code
                         Button {
                             selectedCode = option.code
+                            errorMessage = nil
                         } label: {
                             HStack {
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                     .foregroundColor(selected ? YabaColors.turquoise : palette.onSurfaceVariant)
-                                Text(option.labelAr)
+                                Text(isArabic ? option.labelAr : option.labelEn)
                                     .font(YabaTypography.bodyMediumBold)
                                     .foregroundColor(palette.onSurface)
                                 Spacer()
@@ -1464,17 +1479,38 @@ private struct ControlledCancelSheet: View {
                     )
 
                     if let errorMessage {
-                        Text(errorMessage)
-                            .font(YabaTypography.bodySmallBold)
-                            .foregroundColor(YabaColors.dangerRed)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(errorMessage)
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(YabaColors.dangerRed)
+
+                            Button {
+                                onForceResetLocally()
+                            } label: {
+                                Text("العودة للشاشة الرئيسية وتصفير الحالة")
+                                    .font(YabaTypography.labelLargeBold)
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 42)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.mintSoft))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
                     YabaPrimaryButton(
-                        "تأكيد الإلغاء",
+                        "إلغاء الرحلة",
                         isLoading: isSubmitting,
                         backgroundColor: YabaColors.dangerRed
                     ) {
-                        Task { await confirmCancel() }
+                        let chosen = policy.allowedReasons.first { $0.code == selectedCode }
+                        let trimmedNote = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
+                        if chosen?.requiresNote == true && trimmedNote.count < 3 {
+                            errorMessage = "يرجى كتابة السبب (3 أحرف على الأقل)."
+                            return
+                        }
+                        errorMessage = nil
+                        showConfirmAlert = true
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
@@ -1484,20 +1520,28 @@ private struct ControlledCancelSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("رجوع") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
+            .alert("تأكيد إلغاء الرحلة", isPresented: $showConfirmAlert) {
+                Button("تراجع", role: .cancel) {}
+                Button("نعم، إلغاء الرحلة", role: .destructive) {
+                    Task { await confirmCancel() }
+                }
+            } message: {
+                Text(
+                    isSearching
+                        ? "هل أنت متأكد من إلغاء البحث عن كابتن والعودة للشاشة الرئيسية؟"
+                        : "هل أنت متأكد من رغبتك بإلغاء هذا المشوار؟ سيتم مسح المسار والعودة للشاشة الرئيسية."
+                )
+            }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     private func confirmCancel() async {
         let chosen = policy.allowedReasons.first { $0.code == selectedCode }
         let trimmedNote = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
-        if chosen?.requiresNote == true && trimmedNote.count < 3 {
-            errorMessage = "يرجى كتابة السبب (3 أحرف على الأقل)."
-            return
-        }
         errorMessage = nil
         isSubmitting = true
         defer { isSubmitting = false }
@@ -1507,11 +1551,29 @@ private struct ControlledCancelSheet: View {
                 tripId: trip.tripId,
                 reasonCode: selectedCode,
                 reasonNote: trimmedNote.isEmpty ? nil : trimmedNote,
-                reasonText: chosen?.labelAr ?? selectedCode
+                reasonText: chosen?.labelAr ?? selectedCode,
+                onlyIfSearching: trip.stage == .requested
             )
             onCancelled(result)
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: true)
+            let code = (apiError.errorCode ?? "").uppercased()
+            let status = apiError.statusCode ?? 0
+            let isAlreadyFinished = status == 404
+                || status == 409
+                || code.contains("CANCEL")
+                || code.contains("NOT_ACTIVE")
+                || code.contains("NOT_FOUND")
+                || code.contains("COMPLETED")
+                || code.contains("EXPIRED")
+                || code.contains("INVALID_TRANSITION")
+            if isAlreadyFinished {
+                onForceResetLocally()
+            } else if let refreshed = try? await sessionStore.apiClient.fetchTripDetails(tripId: trip.tripId),
+                      refreshed.stage.isTerminal {
+                onForceResetLocally()
+            } else {
+                errorMessage = apiError.localizedMessage(isArabic: true)
+            }
         } catch {
             errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
         }
@@ -1585,7 +1647,7 @@ private struct EditPickupSpotSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
             .task {
@@ -1677,7 +1739,7 @@ private struct CashDisputeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("إغلاق") { dismiss() }
+                    YabaBackButton { dismiss() }
                 }
             }
         }
