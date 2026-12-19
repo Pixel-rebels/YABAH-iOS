@@ -169,9 +169,6 @@ struct PassengerHomeView: View {
     @State private var showAppealSheet = false
 
     // Tickers & Polling
-    @State private var nowDate = Date()
-    private let secondTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    private let pollTicker = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     @State private var realtimeTask: Task<Void, Never>? = nil
     @State private var watchedTripKey: String? = nil
     @State private var lastReverseGeocodedKey: String = ""
@@ -376,11 +373,12 @@ struct PassengerHomeView: View {
         .onChange(of: sessionStore.pendingDeepLink) { link in
             consumePendingDeepLinkIfNeeded(link)
         }
-        .onReceive(secondTicker) { value in
-            nowDate = value
-        }
-        .onReceive(pollTicker) { _ in
-            Task { await periodicRefreshTick() }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { break }
+                await periodicRefreshTick()
+            }
         }
         .onDisappear {
             realtimeTask?.cancel()
@@ -816,25 +814,27 @@ struct PassengerHomeView: View {
     @ViewBuilder
     private func quoteCountdownPill(quote: ServerFareQuote, isArabic: Bool) -> some View {
         if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso) {
-            let remaining = Int(expDate.timeIntervalSince(nowDate))
-            if remaining <= 180 {
-                HStack(spacing: 6) {
-                    Image(systemName: remaining > 0 ? "timer" : "exclamationmark.circle.fill")
-                        .font(.system(size: 12, weight: .bold))
-                    Text(
-                        remaining > 0
-                            ? (isArabic ? "صلاحية التسعيرة: \(formatCountdown(remaining))" : "Quote expires in \(formatCountdown(remaining))")
-                            : (isArabic ? "انتهت صلاحية التسعيرة — حدّث السعر" : "Quote expired — refresh")
+            TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                let remaining = Int(expDate.timeIntervalSince(context.date))
+                if remaining <= 180 {
+                    HStack(spacing: 6) {
+                        Image(systemName: remaining > 0 ? "timer" : "exclamationmark.circle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(
+                            remaining > 0
+                                ? (isArabic ? "صلاحية التسعيرة: \(formatCountdown(remaining))" : "Quote expires in \(formatCountdown(remaining))")
+                                : (isArabic ? "انتهت صلاحية التسعيرة — حدّث السعر" : "Quote expired — refresh")
+                        )
+                        .font(YabaTypography.labelSmallBold)
+                        .yabaTabularNumerals()
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule().fill((remaining > 30 ? YabaColors.deepCharcoal : YabaColors.dangerRed).opacity(0.92))
                     )
-                    .font(YabaTypography.labelSmallBold)
-                    .yabaTabularNumerals()
                 }
-                .foregroundColor(remaining > 30 ? YabaColors.pureWhite : YabaColors.pureWhite)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule().fill((remaining > 30 ? YabaColors.deepCharcoal : YabaColors.dangerRed).opacity(0.92))
-                )
             }
         }
     }

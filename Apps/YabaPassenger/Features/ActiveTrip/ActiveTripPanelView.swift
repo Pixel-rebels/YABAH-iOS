@@ -22,26 +22,11 @@ struct ActiveTripPanelView: View {
     let onOpenSupport: () -> Void
     let onDismissCompleted: () -> Void
 
-    @State private var nowDate = Date()
-    @State private var showCancelReasonsSheet = false
-    @State private var showTripChat = false
-    @State private var showDestinationChange = false
-    @State private var showMoreActions = false
-    @State private var showSafetyDialog = false
-    @State private var showEmergencyConfirm = false
-    @State private var showCashDisputeSheet = false
-    @State private var showArrivedDetails = false
-    @State private var showEditPickupSheet = false
-    @State private var showFamilyShareSheet = false
-    @State private var showConvertOneWayConfirm = false
-    @State private var captainAvatarImage: UIImage?
-    @State private var actionError: String?
-    @State private var actionNotice: String?
-    @State private var isMutating = false
     @State private var searchPulse = false
     @State private var searchStartedAt = Date()
-
-    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var searchStartedTripId: String = ""
+    @State private var arrivedFallbackAt = Date()
+    @State private var arrivedFallbackTripId: String = ""
 
     var body: some View {
         let isArabic = language.isRTL
@@ -217,9 +202,6 @@ struct ActiveTripPanelView: View {
                     onTripCleared()
                 }
             }
-        }
-        .onReceive(ticker) { date in
-            nowDate = date
         }
         .task(id: trip.captain?.photoPath) {
             await loadCaptainAvatarIfAvailable()
@@ -459,57 +441,70 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func searchingSection(isArabic: Bool) -> some View {
-        let elapsedSeconds = max(0, Int(nowDate.timeIntervalSince(searchStartedAt)))
-        let waitingHeadline: String = {
-            if let count = trip.availableCaptainsCount, count > 0 {
-                return isArabic
-                    ? "يتم إرسال طلبك الآن إلى \(count) كباتن متاحين بالقرب منك…"
-                    : "Dispatching your ride to \(count) nearby captains…"
-            } else if elapsedSeconds < 45 {
-                return isArabic
-                    ? "نبحث عن أقرب كابتن متاح لنقطة انطلاقك الآن…"
-                    : "Finding the nearest available captain to your pickup…"
-            } else {
-                return isArabic
-                    ? "البحث مستمر — بعض المناطق مزدحمة الآن"
-                    : "Still searching — nearby demand is high"
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let elapsedSeconds = max(0, Int(context.date.timeIntervalSince(searchStartedAt)))
+            let waitingHeadline: String = {
+                if let count = trip.availableCaptainsCount, count > 0 {
+                    return isArabic
+                        ? "يتم إرسال طلبك الآن إلى \(count) كباتن متاحين بالقرب منك…"
+                        : "Dispatching your ride to \(count) nearby captains…"
+                } else if elapsedSeconds < 45 {
+                    return isArabic
+                        ? "نبحث عن أقرب كابتن متاح لنقطة انطلاقك الآن…"
+                        : "Finding the nearest available captain to your pickup…"
+                } else {
+                    return isArabic
+                        ? "البحث مستمر — بعض المناطق مزدحمة الآن"
+                        : "Still searching — nearby demand is high"
+                }
+            }()
+
+            VStack(alignment: .leading, spacing: 12) {
+                // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + SandBeigeLight Fare Pill
+                HStack(spacing: 8) {
+                    Text(isArabic ? "جاري البحث عن كابتن قريب" : "Searching for a nearby captain")
+                        .font(YabaTypography.titleMediumExtraBold)
+                        .foregroundColor(palette.onSurface)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Text("\(trip.fareIqd) \(isArabic ? "د.ع" : "IQD")")
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .yabaTabularNumerals()
+                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(YabaColors.sandBeigeLight))
+                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                }
+
+                HStack(spacing: 8) {
+                    Text(waitingHeadline)
+                        .font(YabaTypography.bodySmall)
+                        .foregroundColor(palette.onSurfaceVariant)
+
+                    Spacer(minLength: 4)
+
+                    Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
+                        .font(YabaTypography.labelSmallBold)
+                        .yabaTabularNumerals()
+                        .foregroundColor(YabaColors.baghdadGreen)
+                }
             }
-        }()
-
-        // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + SandBeigeLight Fare Pill
-        HStack(spacing: 8) {
-            Text(isArabic ? "جاري البحث عن كابتن قريب" : "Searching for a nearby captain")
-                .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(palette.onSurface)
-                .lineLimit(1)
-
-            Spacer(minLength: 4)
-
-            Text("\(trip.fareIqd) \(isArabic ? "د.ع" : "IQD")")
-                .font(YabaTypography.labelMediumExtraBold)
-                .yabaTabularNumerals()
-                .foregroundColor(YabaColors.baghdadGreenDeep)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(YabaColors.sandBeigeLight))
-                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-        }
-
-        HStack(spacing: 8) {
-            Text(waitingHeadline)
-                .font(YabaTypography.bodySmall)
-                .foregroundColor(palette.onSurfaceVariant)
-
-            Spacer(minLength: 4)
-
-            Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
-                .font(YabaTypography.labelSmallBold)
-                .yabaTabularNumerals()
-                .foregroundColor(YabaColors.baghdadGreen)
         }
         .onAppear {
-            searchStartedAt = Date()
+            if searchStartedTripId != trip.tripId {
+                searchStartedTripId = trip.tripId
+                searchStartedAt = Date()
+            }
             searchPulse = true
+        }
+        .onChange(of: trip.tripId) { newId in
+            if searchStartedTripId != newId {
+                searchStartedTripId = newId
+                searchStartedAt = Date()
+            }
         }
 
         ProgressView()
@@ -710,43 +705,53 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func arrivedWaitingBanner(isArabic: Bool) -> some View {
-        let elapsed: Int = {
-            if let iso = trip.arrivedAtIso, let arrivedDate = YabaDateParser.parseISO8601(iso) {
-                return max(0, Int(nowDate.timeIntervalSince(arrivedDate)))
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let arrivedDate = trip.arrivedAtIso.flatMap(YabaDateParser.parseISO8601) ?? arrivedFallbackAt
+            let elapsed = max(0, Int(context.date.timeIntervalSince(arrivedDate)))
+            let freeSeconds = max(1, trip.freeWaitingMinutes) * 60
+            let remaining = freeSeconds - elapsed
+            let isOvertime = remaining < 0
+            let displaySeconds = abs(remaining)
+            let mm = displaySeconds / 60
+            let ss = displaySeconds % 60
+            let formatted = String(format: "%02d:%02d", mm, ss)
+
+            HStack {
+                Image(systemName: "timer")
+                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                Text(
+                    isOvertime
+                        ? (isArabic ? "انتهى الانتظار المجاني · وقت إضافي" : "Free wait ended · Overtime")
+                        : (isArabic ? "وقت الانتظار المجاني المتبقي" : "Free waiting time remaining")
+                )
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(isOvertime ? YabaColors.dangerRed : palette.onSurface)
+
+                Spacer()
+
+                Text(formatted)
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .yabaTabularNumerals()
+                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
             }
-            return 0
-        }()
-        let freeSeconds = 300
-        let remaining = freeSeconds - elapsed
-        let isOvertime = remaining < 0
-        let displaySeconds = abs(remaining)
-        let mm = displaySeconds / 60
-        let ss = displaySeconds % 60
-        let formatted = String(format: "%02d:%02d", mm, ss)
-
-        HStack {
-            Image(systemName: "timer")
-                .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
-            Text(
-                isOvertime
-                    ? (isArabic ? "انتهى الانتظار المجاني · وقت إضافي" : "Free wait ended · Overtime")
-                    : (isArabic ? "وقت الانتظار المجاني المتبقي" : "Free waiting time remaining")
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                    .fill(isOvertime ? YabaColors.dangerSurface : YabaColors.softGoldSurface)
             )
-            .font(YabaTypography.labelMediumBold)
-            .foregroundColor(isOvertime ? YabaColors.dangerRed : palette.onSurface)
-
-            Spacer()
-
-            Text(formatted)
-                .font(YabaTypography.titleSmallExtraBold)
-                .yabaTabularNumerals()
-                .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
-                .fill(isOvertime ? YabaColors.dangerSurface : YabaColors.softGoldSurface)
-        )
+        .onAppear {
+            if arrivedFallbackTripId != trip.tripId {
+                arrivedFallbackTripId = trip.tripId
+                arrivedFallbackAt = Date()
+            }
+        }
+        .onChange(of: trip.tripId) { newId in
+            if arrivedFallbackTripId != newId {
+                arrivedFallbackTripId = newId
+                arrivedFallbackAt = Date()
+            }
+        }
     }
 
     @ViewBuilder

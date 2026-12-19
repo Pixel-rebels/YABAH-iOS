@@ -27,8 +27,6 @@ struct PassengerAuthView: View {
     @State private var capabilities: AuthCapabilities?
     @FocusState private var isPhoneFieldFocused: Bool
 
-    private let otpTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
     private var isPhoneValid: Bool {
         GeoMath.normalizeIraqiPhone(phoneInput) != nil
     }
@@ -63,9 +61,13 @@ struct PassengerAuthView: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
-        .onReceive(otpTimer) { tick in
-            if awaitingOtp {
-                timerNow = tick
+        .task(id: awaitingOtp) {
+            guard awaitingOtp else { return }
+            timerNow = Date()
+            while awaitingOtp && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled || !awaitingOtp { break }
+                timerNow = Date()
             }
         }
         .task {
