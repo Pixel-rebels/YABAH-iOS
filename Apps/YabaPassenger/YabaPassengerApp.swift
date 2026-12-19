@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -112,8 +113,14 @@ struct YabaPassengerApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(YabaPassengerAppDelegate.self) private var appDelegate
     @StateObject private var sessionStore = PassengerSessionStore()
+    @StateObject private var networkMonitor = YabaNetworkMonitor()
 
     init() {
+        URLCache.shared = URLCache(
+            memoryCapacity: DesignSystem.Network.memoryCacheBytes,
+            diskCapacity: DesignSystem.Network.diskCacheBytes,
+            directory: nil
+        )
         YabaTypography.registerBundledFontsIfNeeded()
         Self.configureMapboxTokenFromEnvironmentOrPlist()
     }
@@ -142,7 +149,23 @@ struct YabaPassengerApp: App {
                         .padding(.top, 8)
                         .zIndex(40)
                     }
+
+                    if networkMonitor.isOffline && sessionStore.gateState != .restoring {
+                        YabaOfflineBanner(language: sessionStore.language) {
+                            Task {
+                                await sessionStore.refreshMaintenanceStatus()
+                                if case .serviceUnavailable = sessionStore.gateState {
+                                    await sessionStore.restoreSession()
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                        .zIndex(45)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
+                .animation(DesignSystem.Motion.quickSpring, value: networkMonitor.isOffline)
                 .onOpenURL { url in
                     sessionStore.handleDeepLink(url: url)
                 }
@@ -150,6 +173,7 @@ struct YabaPassengerApp: App {
                     guard sessionStore.currentSession != nil else { return }
                     if phase == .active {
                         sessionStore.startPresenceHeartbeat()
+                        Task { await sessionStore.refreshMaintenanceStatus() }
                     } else if phase == .background {
                         Task {
                             await sessionStore.stopPresenceHeartbeat(reason: "backgrounded", loggedOut: false)
@@ -584,5 +608,66 @@ final class PassengerSessionStore: ObservableObject {
         currentSession = nil
         hasProtectedActiveTrip = false
         gateState = .unauthenticated
+    }
+}
+
+// MARK: - Live Network Connectivity Monitor (`NWPathMonitor`) & Offline Banner
+
+@MainActor
+final class YabaNetworkMonitor: ObservableObject {
+    @Published private(set) var isOffline: Bool = false
+
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "taxi.yaba.network.monitor")
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let offline = (path.status != .satisfied)
+            Task { @MainActor [weak self] in
+                self?.isOffline = offline
+            }
+        }
+        monitor.start(queue: queue)
+    }
+
+    deinit {
+        monitor.cancel()
+    }
+}
+
+private struct YabaOfflineBanner: View {
+    let language: YabaAppLanguage
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(YabaColors.pureWhite)
+
+            Text(language.tr("لا يوجد اتصال بالإنترنت — جاري انتظار الشبكة", "No internet connection — waiting for network"))
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(YabaColors.pureWhite)
+                .lineLimit(2)
+
+            Spacer(minLength: 4)
+
+            Button {
+                YabaHaptics.impact(.light)
+                onRetry()
+            } label: {
+                Text(language.tr("إعادة المحاولة", "Retry"))
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(YabaColors.deepCharcoal)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(YabaColors.pureWhite))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YabaColors.dangerRed.opacity(0.95)))
+        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 3)
     }
 }

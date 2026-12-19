@@ -283,6 +283,9 @@ public struct MapboxMapView: UIViewRepresentable {
         private var lastCommandId: Int = -1
         private var lastIsDark: Bool?
         private var lastRouteSignature: String = ""
+        private var lastRouteOverlayRenderKey: String = ""
+        private var lastPinsRenderKey: String = ""
+        private var lastCarsRenderKey: String = ""
         private var userInitiatedCameraMove: Bool = false
 
         #if canImport(MapboxMaps)
@@ -359,49 +362,68 @@ public struct MapboxMapView: UIViewRepresentable {
 
         func syncRouteAndPins(isDark: Bool) {
             // 1. Continuous Smooth Route Polyline + Traffic Overlay (`YabaGoogleMapStyles.kt` parity)
-            if parent.routeCoordinates.count >= 2 {
-                var casing = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
-                casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
-                casing.lineWidth = 9.0
-                routeCasingManager?.annotations = [casing]
+            let routeSignature = Self.routeSignature(for: parent.routeCoordinates)
+            let speedKey = parent.showTraffic
+                ? parent.speedIntervals.map { "\($0.startIndex)-\($0.endIndex)-\($0.speed)" }.joined(separator: "|")
+                : "notraffic"
+            let routeRenderKey = "\(routeSignature):\(isDark):\(speedKey)"
 
-                // Always draw a full continuous base route line first so partial traffic intervals
-                // can never expose white gaps along multi-stop or long routes.
-                var baseRoute = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
-                baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F5E4D))
-                baseRoute.lineWidth = 5.5
+            if lastRouteOverlayRenderKey != routeRenderKey {
+                lastRouteOverlayRenderKey = routeRenderKey
+                if parent.routeCoordinates.count >= 2 {
+                    var casing = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                    casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
+                    casing.lineWidth = 9.0
+                    routeCasingManager?.annotations = [casing]
 
-                var routeLines: [PolylineAnnotation] = [baseRoute]
-                if parent.showTraffic && !parent.speedIntervals.isEmpty {
-                    for interval in parent.speedIntervals {
-                        let upper = parent.routeCoordinates.count - 1
-                        let startIdx = max(0, min(upper, interval.startIndex))
-                        let endIdx = max(0, min(upper, interval.endIndex))
-                        guard endIdx > startIdx else { continue }
-                        let speedUpper = interval.speed.uppercased()
-                        guard speedUpper == "SLOW" || speedUpper == "TRAFFIC_JAM" || speedUpper == "NORMAL" else { continue }
-                        let slice = Array(parent.routeCoordinates[startIdx...endIdx])
-                        var seg = PolylineAnnotation(lineCoordinates: slice)
-                        seg.lineColor = StyleColor(Self.trafficColor(for: speedUpper, isDark: isDark))
-                        seg.lineWidth = 5.5
-                        routeLines.append(seg)
+                    // Always draw a full continuous base route line first so partial traffic intervals
+                    // can never expose white gaps along multi-stop or long routes.
+                    var baseRoute = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                    baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F5E4D))
+                    baseRoute.lineWidth = 5.5
+
+                    var routeLines: [PolylineAnnotation] = [baseRoute]
+                    if parent.showTraffic && !parent.speedIntervals.isEmpty {
+                        for interval in parent.speedIntervals {
+                            let upper = parent.routeCoordinates.count - 1
+                            let startIdx = max(0, min(upper, interval.startIndex))
+                            let endIdx = max(0, min(upper, interval.endIndex))
+                            guard endIdx > startIdx else { continue }
+                            let speedUpper = interval.speed.uppercased()
+                            guard speedUpper == "SLOW" || speedUpper == "TRAFFIC_JAM" || speedUpper == "NORMAL" else { continue }
+                            let slice = Array(parent.routeCoordinates[startIdx...endIdx])
+                            var seg = PolylineAnnotation(lineCoordinates: slice)
+                            seg.lineColor = StyleColor(Self.trafficColor(for: speedUpper, isDark: isDark))
+                            seg.lineWidth = 5.5
+                            routeLines.append(seg)
+                        }
                     }
-                }
-                routeLineManager?.annotations = routeLines
+                    routeLineManager?.annotations = routeLines
 
-                let routeSignature = Self.routeSignature(for: parent.routeCoordinates)
-                if lastRouteSignature != routeSignature, let mv = mapView {
-                    lastRouteSignature = routeSignature
-                    let fitted = Self.cameraFitting(coordinates: parent.routeCoordinates)
-                    mv.camera.ease(to: fitted, duration: 0.5)
+                    if lastRouteSignature != routeSignature, let mv = mapView {
+                        lastRouteSignature = routeSignature
+                        let fitted = Self.cameraFitting(coordinates: parent.routeCoordinates)
+                        mv.camera.ease(to: fitted, duration: 0.5)
+                    }
+                } else {
+                    lastRouteSignature = ""
+                    routeCasingManager?.annotations = []
+                    routeLineManager?.annotations = []
                 }
-            } else {
-                lastRouteSignature = ""
-                routeCasingManager?.annotations = []
-                routeLineManager?.annotations = []
             }
 
             // 2. Pickup, First Stop (1), Final Destination (2 / gold square), & Anchor Pins
+            let pinsKey = Self.pinsSignature(
+                showRoutePins: parent.showRoutePins,
+                isDark: isDark,
+                anchor: parent.anchorCoordinate,
+                pickup: parent.pickupCoordinate,
+                secondStop: parent.secondStopCoordinate,
+                dropoff: parent.dropoffCoordinate
+            )
+            guard lastPinsRenderKey != pinsKey else { return }
+            lastPinsRenderKey = pinsKey
+
             guard parent.showRoutePins else {
                 pinManager?.annotations = []
                 return
@@ -442,6 +464,17 @@ public struct MapboxMapView: UIViewRepresentable {
 
         @MainActor
         func syncCars() {
+            let carsKey = Self.carsSignature(
+                assignedCoord: parent.assignedCaptainCoordinate,
+                assignedBearing: parent.assignedCaptainBearing,
+                assignedClass: parent.assignedCaptainVehicleClass,
+                assignedColor: parent.assignedCaptainColorHex,
+                showNearby: parent.showNearbyCars,
+                nearby: parent.nearbyCaptains
+            )
+            guard lastCarsRenderKey != carsKey else { return }
+            lastCarsRenderKey = carsKey
+
             // Assigned live captain car (`markers_3d/*.webp` 36-frame atlas + vector fallback)
             if let coord = parent.assignedCaptainCoordinate {
                 var pin = PointAnnotation(coordinate: coord)
@@ -536,6 +569,40 @@ public struct MapboxMapView: UIViewRepresentable {
                 last.latitude,
                 last.longitude
             )
+        }
+
+        private static func pinsSignature(
+            showRoutePins: Bool,
+            isDark: Bool,
+            anchor: CLLocationCoordinate2D?,
+            pickup: CLLocationCoordinate2D?,
+            secondStop: CLLocationCoordinate2D?,
+            dropoff: CLLocationCoordinate2D?
+        ) -> String {
+            func fmt(_ c: CLLocationCoordinate2D?) -> String {
+                guard let c else { return "-" }
+                return String(format: "%.5f,%.5f", c.latitude, c.longitude)
+            }
+            return "\(showRoutePins):\(isDark):\(fmt(anchor)):\(fmt(pickup)):\(fmt(secondStop)):\(fmt(dropoff))"
+        }
+
+        private static func carsSignature(
+            assignedCoord: CLLocationCoordinate2D?,
+            assignedBearing: Double?,
+            assignedClass: String?,
+            assignedColor: String?,
+            showNearby: Bool,
+            nearby: [NearbyCaptainMarker]
+        ) -> String {
+            if let c = assignedCoord {
+                let b = Int((assignedBearing ?? 0).rounded())
+                return String(format: "A:%.5f,%.5f:%d:%@:%@", c.latitude, c.longitude, b, assignedClass ?? "", assignedColor ?? "")
+            }
+            guard showNearby, !nearby.isEmpty else { return "none" }
+            let listKey = nearby.prefix(10).map {
+                String(format: "%.4f,%.4f,%d", $0.lat, $0.lng, Int(($0.bearing ?? 0).rounded()))
+            }.joined(separator: ";")
+            return "N:\(listKey)"
         }
 
         private static func cameraFitting(coordinates: [CLLocationCoordinate2D]) -> CameraOptions {

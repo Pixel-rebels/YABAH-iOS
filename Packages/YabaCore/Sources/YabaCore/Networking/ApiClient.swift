@@ -20,9 +20,14 @@ public final class ApiClient: Sendable {
     ) {
         let configuration = URLSessionConfiguration.default
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
-        configuration.timeoutIntervalForRequest = 25
-        configuration.timeoutIntervalForResource = 60
+        configuration.timeoutIntervalForRequest = DesignSystem.Network.requestTimeoutSeconds
+        configuration.timeoutIntervalForResource = DesignSystem.Network.resourceTimeoutSeconds
         configuration.waitsForConnectivity = true
+        configuration.urlCache = URLCache(
+            memoryCapacity: DesignSystem.Network.memoryCacheBytes,
+            diskCapacity: DesignSystem.Network.diskCacheBytes,
+            directory: nil
+        )
 
         let urlSession = URLSession(configuration: configuration)
         self.config = config
@@ -330,7 +335,7 @@ public final class ApiClient: Sendable {
         let path = "storage/v1/object/authenticated/\(bucket)/\(cleanObject)"
         guard let url = URL(string: path, relativeTo: config.baseURL)?.absoluteURL else { return nil }
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: DesignSystem.Network.requestTimeoutSeconds)
         request.httpMethod = "GET"
         try? await authInterceptor.authorize(&request, requireUserToken: true)
         guard let (data, response) = try? await perform(request),
@@ -405,16 +410,22 @@ public final class ApiClient: Sendable {
 
     private func performWithTransientRetry(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let isIdempotent = (request.httpMethod ?? "GET").uppercased() == "GET"
-        do {
-            let (data, response) = try await perform(request)
-            if isIdempotent && [502, 503, 504].contains(response.statusCode) {
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                return try await perform(request)
+        let retryDelaysNs: [UInt64] = isIdempotent ? [300_000_000, 800_000_000] : []
+
+        var attempt = 0
+        while true {
+            do {
+                let (data, response) = try await perform(request)
+                if attempt < retryDelaysNs.count, [502, 503, 504].contains(response.statusCode) {
+                    try? await Task.sleep(nanoseconds: retryDelaysNs[attempt])
+                    attempt += 1
+                    continue
+                }
+                return (data, response)
+            } catch ApiError.networkUnavailable where attempt < retryDelaysNs.count {
+                try? await Task.sleep(nanoseconds: retryDelaysNs[attempt])
+                attempt += 1
             }
-            return (data, response)
-        } catch ApiError.networkUnavailable where isIdempotent {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            return try await perform(request)
         }
     }
 

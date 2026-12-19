@@ -35,7 +35,10 @@ public struct YabaPrimaryButton: View {
         let activeColor = backgroundColor ?? palette.primary
         let interactive = isEnabled && !isLoading
 
-        Button(action: action) {
+        Button {
+            YabaHaptics.impact(.light)
+            action()
+        } label: {
             HStack(spacing: YabaMetrics.Spacing.sm) {
                 if isLoading {
                     ProgressView()

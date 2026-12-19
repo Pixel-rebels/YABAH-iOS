@@ -103,9 +103,8 @@ struct TripsAndPlacesView: View {
                     }
 
                     if isLoading {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(24)
+                        YabaSkeletonListView(count: 4)
+                            .padding(.vertical, 8)
                     } else {
                         if !savedCommutes.isEmpty && (sectionFilter == .all || sectionFilter == .places) {
                             savedCommutesSection
