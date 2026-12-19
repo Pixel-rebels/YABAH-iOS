@@ -16,11 +16,13 @@ public struct BaghdadPlaceResult: Identifiable, Sendable, Equatable {
     public let serviceAvailable: Bool
 
     public func toLatLngPoint() -> LatLngPoint {
-        LatLngPoint(
+        let arabicName = nameAr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = arabicName.isEmpty ? (nameEn ?? "") : arabicName
+        return LatLngPoint(
             lat: latitude,
             lng: longitude,
-            addressAr: nameAr,
-            addressEn: nameEn ?? nameAr,
+            addressAr: resolvedName,
+            addressEn: resolvedName,
             neighborhoodAr: secondaryText.isEmpty ? nil : secondaryText
         )
     }
@@ -261,7 +263,6 @@ public actor BaghdadPlacesSearchService {
             if e.governorateNameAr != primary, e.governorateNameAr != e.areaAr, e.governorateNameAr != e.districtNameAr {
                 parts.append(e.governorateNameAr)
             }
-            if let en = e.nameEn, e.nameAr != nil, en != primary { parts.append(en) }
 
             return BaghdadPlaceResult(
                 id: "yabah:\(e.placeId)",

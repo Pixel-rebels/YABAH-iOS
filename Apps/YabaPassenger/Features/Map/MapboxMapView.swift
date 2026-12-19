@@ -316,6 +316,14 @@ public struct MapboxMapView: UIViewRepresentable {
                 mapView?.mapboxMap.cameraState.center
             }
 
+            let styleToken = mapView.mapboxMap.onStyleLoaded.observe { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let mv = self?.mapView else { return }
+                    try? mv.mapboxMap.localizeLabels(into: Locale(identifier: "ar"))
+                }
+            }
+            cancelables.append(styleToken)
+
             let token = mapView.mapboxMap.onMapIdle.observe { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, let mv = self.mapView else { return }

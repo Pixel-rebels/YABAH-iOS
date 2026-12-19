@@ -925,7 +925,7 @@ struct PassengerHomeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(isArabic ? point.addressAr : point.addressEn)
+                        Text(point.addressAr.isEmpty ? point.addressEn : point.addressAr)
                             .font(YabaTypography.titleSmallBold)
                             .foregroundColor(palette.onSurface)
                             .lineLimit(2)
@@ -1131,7 +1131,7 @@ struct PassengerHomeView: View {
                     .font(YabaTypography.labelSmall)
                     .foregroundColor(palette.onSurfaceVariant)
                     .lineLimit(1)
-                Text(isArabic ? pickupPoint.addressAr : pickupPoint.addressEn)
+                Text(pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurface)
                     .lineLimit(1)
@@ -1183,7 +1183,7 @@ struct PassengerHomeView: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(YabaColors.sandBeigeLight)
                 Text(
-                    dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
+                    dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
                         ?? (isArabic ? "إلى أين؟" : "Where to?")
                 )
                 .font(YabaTypography.titleMediumExtraBold)
@@ -1445,7 +1445,7 @@ struct PassengerHomeView: View {
                 dotColor: YabaColors.baghdadGreen,
                 badgeNumber: nil,
                 label: isArabic ? "نقطة الانطلاق" : "Pickup",
-                value: isArabic ? pickupPoint.addressAr : pickupPoint.addressEn,
+                value: pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr,
                 onTap: { activeSearchSheet = ActiveSearchTarget(target: .pickup) },
                 onMapTap: { beginMapPickMode(for: .pickup) }
             )
@@ -1455,7 +1455,7 @@ struct PassengerHomeView: View {
                     dotColor: YabaColors.historicGold,
                     badgeNumber: 1,
                     label: isArabic ? "التوقف الأول" : "First stop",
-                    value: secondStopPoint.map { isArabic ? $0.addressAr : $0.addressEn }
+                    value: secondStopPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
                         ?? (isArabic ? "اضغط لاختيار التوقف الأول" : "Tap to choose first stop"),
                     onTap: { activeSearchSheet = ActiveSearchTarget(target: .secondStop) },
                     onMapTap: { beginMapPickMode(for: .secondStop) }
@@ -1466,7 +1466,7 @@ struct PassengerHomeView: View {
                 dotColor: tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.historicGold,
                 badgeNumber: tripMode == .twoStops ? 2 : nil,
                 label: tripMode == .twoStops ? (isArabic ? "الوجهة النهائية" : "Final dropoff") : (isArabic ? "الوجهة" : "Dropoff"),
-                value: dropoffPoint.map { isArabic ? $0.addressAr : $0.addressEn }
+                value: dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
                     ?? (isArabic ? "اختر الوجهة" : "Choose destination"),
                 onTap: { activeSearchSheet = ActiveSearchTarget(target: .dropoff) },
                 onMapTap: { beginMapPickMode(for: .dropoff) }
@@ -2422,18 +2422,19 @@ struct PassengerHomeView: View {
             lng: coordinate.longitude,
             maxDistanceMeters: 550
         ) {
+            let arabicLabel = localMatch.nameAr.isEmpty ? (localMatch.nameEn ?? "") : localMatch.nameAr
             return LatLngPoint(
                 lat: coordinate.latitude,
                 lng: coordinate.longitude,
-                addressAr: localMatch.nameAr,
-                addressEn: localMatch.nameEn ?? localMatch.nameAr,
+                addressAr: arabicLabel,
+                addressEn: arabicLabel,
                 neighborhoodAr: localMatch.secondaryText.isEmpty ? nil : localMatch.secondaryText
             )
         }
 
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let geocoder = CLGeocoder()
-        if let placemarks = try? await geocoder.reverseGeocodeLocation(location),
+        if let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "ar_IQ")),
            let first = placemarks.first {
             let parts = [first.thoroughfare, first.subLocality, first.locality]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -58,7 +58,7 @@ struct CreateScheduledRideDialog: View {
                         Text(isArabic ? "نقطة الانطلاق" : "Pickup")
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(palette.onSurfaceVariant)
-                        Text(isArabic ? pickupPoint.addressAr : pickupPoint.addressEn)
+                        Text(pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
                             .font(YabaTypography.titleSmallBold)
                             .foregroundColor(palette.onSurface)
                     }
@@ -73,7 +73,7 @@ struct CreateScheduledRideDialog: View {
                             .foregroundColor(palette.onSurfaceVariant)
 
                         if let dropoffPoint {
-                            Text(isArabic ? dropoffPoint.addressAr : dropoffPoint.addressEn)
+                            Text(dropoffPoint.addressAr.isEmpty ? dropoffPoint.addressEn : dropoffPoint.addressAr)
                                 .font(YabaTypography.titleSmallExtraBold)
                                 .foregroundColor(YabaColors.baghdadGreen)
                                 .padding(12)

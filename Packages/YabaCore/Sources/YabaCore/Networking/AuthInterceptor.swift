@@ -15,6 +15,9 @@ public actor AuthInterceptor {
 
     private static let installIdKey = "yaba_trusted_installation_id"
     private static let deviceIdKey = "yaba_trusted_device_id"
+    private static let keychainInstallAccount = "yaba.trusted.installation_id"
+    private static let keychainDeviceAccount = "yaba.trusted.device_id"
+    private static let metadataKeychain = KeychainManager()
 
     public init(
         config: YabaConfig,
@@ -290,35 +293,58 @@ public actor AuthInterceptor {
         return body.isEmpty ? "ios-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(20))" : "ios-\(body)"
     }
 
-    public static func trustedDeviceMetadata(config: YabaConfig) async -> TrustedDeviceMetadata {
+    private static func loadOrPersistKeychainId(
+        account: String,
+        legacyDefaultsKey: String,
+        preferredSeed: String? = nil
+    ) -> String {
+        if let data = try? metadataKeychain.load(account: account),
+           let existing = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !existing.isEmpty {
+            return existing.hasPrefix("ios-") ? existing : normalizedIosStableId(from: existing)
+        }
+
         let defaults = UserDefaults.standard
+        let candidate: String
+        if let preferredSeed, !preferredSeed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            candidate = normalizedIosStableId(from: preferredSeed)
+        } else if let legacy = defaults.string(forKey: legacyDefaultsKey),
+                  !legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            candidate = legacy.hasPrefix("ios-") ? legacy : normalizedIosStableId(from: legacy)
+        } else {
+            candidate = normalizedIosStableId(from: UUID().uuidString)
+        }
+
+        if let data = candidate.data(using: .utf8) {
+            try? metadataKeychain.save(data: data, account: account)
+        }
+        return candidate
+    }
+
+    public static func trustedDeviceMetadata(config: YabaConfig) async -> TrustedDeviceMetadata {
         let uiFields = await readUIDeviceFields()
 
-        let installId: String
-        if let existing = defaults.string(forKey: installIdKey), !existing.isEmpty {
-            installId = existing.hasPrefix("ios-") ? existing : normalizedIosStableId(from: existing)
-            if installId != existing {
-                defaults.set(installId, forKey: installIdKey)
-            }
-        } else {
-            let generated = normalizedIosStableId(from: UUID().uuidString)
-            defaults.set(generated, forKey: installIdKey)
-            installId = generated
-        }
+        let installId = loadOrPersistKeychainId(
+            account: keychainInstallAccount,
+            legacyDefaultsKey: installIdKey
+        )
+        let deviceId = loadOrPersistKeychainId(
+            account: keychainDeviceAccount,
+            legacyDefaultsKey: deviceIdKey,
+            preferredSeed: uiFields.idfv
+        )
 
-        let deviceId: String
-        if let idfv = uiFields.idfv, !idfv.isEmpty {
-            deviceId = normalizedIosStableId(from: idfv)
-        } else if let existing = defaults.string(forKey: deviceIdKey), !existing.isEmpty {
-            deviceId = existing.hasPrefix("ios-") ? existing : normalizedIosStableId(from: existing)
+        let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildNumber = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedShort = (shortVersion?.isEmpty == false ? shortVersion : nil) ?? "1.3.19"
+        let appVersion: String
+        if let buildNumber, !buildNumber.isEmpty {
+            appVersion = "\(resolvedShort)+\(buildNumber)"
         } else {
-            let generated = normalizedIosStableId(from: UUID().uuidString)
-            defaults.set(generated, forKey: deviceIdKey)
-            deviceId = generated
+            appVersion = resolvedShort
         }
-
-        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-            ?? "1.3.19"
 
         return TrustedDeviceMetadata(
             installationId: installId,

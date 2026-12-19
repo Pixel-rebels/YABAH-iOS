@@ -254,7 +254,7 @@ struct PlaceSearchPanelView: View {
                             )
 
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(isArabic ? item.nameAr : (item.nameEn ?? item.nameAr))
+                            Text(item.nameAr.isEmpty ? (item.nameEn ?? "") : item.nameAr)
                                 .font(YabaTypography.titleSmall)
                                 .foregroundColor(palette.onSurface)
                                 .lineLimit(1)

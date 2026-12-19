@@ -536,7 +536,7 @@ struct ActiveTripPanelView: View {
                             )
                     )
 
-                Text(isArabic ? trip.pickup.addressAr : trip.pickup.addressEn)
+                Text(trip.pickup.addressAr.isEmpty ? trip.pickup.addressEn : trip.pickup.addressAr)
                     .font(YabaTypography.labelMediumBold)
                     .foregroundColor(palette.onSurface)
                     .lineLimit(1)
@@ -558,7 +558,7 @@ struct ActiveTripPanelView: View {
                             .foregroundColor(YabaColors.historicGold)
                     )
 
-                Text(isArabic ? trip.dropoff.addressAr : trip.dropoff.addressEn)
+                Text(trip.dropoff.addressAr.isEmpty ? trip.dropoff.addressEn : trip.dropoff.addressAr)
                     .font(YabaTypography.labelMediumBold)
                     .foregroundColor(YabaColors.baghdadGreen)
                     .lineLimit(1)
