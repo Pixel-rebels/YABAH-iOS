@@ -188,13 +188,13 @@ struct FamilyTripShareOwnerDialog: View {
                         .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).stroke(palette.outline, lineWidth: 1))
                     }
 
-                    // Emergency Police Shortcut (`tel:104`)
+                    // Emergency Shortcut (`tel:911`)
                     Button {
-                        if let url = URL(string: "tel://104") { openURL(url) }
+                        if let url = URL(string: "tel://911") { openURL(url) }
                     } label: {
                         HStack {
                             Image(systemName: "exclamationmark.shield.fill")
-                            Text(language.tr("اتصال سريع بالطوارئ (104)", "Emergency Police Call (104)"))
+                            Text(language.tr("اتصال سريع بالطوارئ (911)", "Emergency Call (911)"))
                         }
                         .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(YabaColors.dangerRed)

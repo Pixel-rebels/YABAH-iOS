@@ -318,8 +318,8 @@ struct ActiveTripPanelView: View {
             Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
         }
         .alert(language.tr("مركز الأمان ومشاركة الرحلة", "Safety & Ride Sharing"), isPresented: $showSafetyDialog) {
-            Button(language.tr("اتصال بالطوارئ (104)", "Call Police (104)"), role: .destructive) {
-                if let url = URL(string: "tel:104") { openURL(url) }
+            Button(language.tr("اتصال بالطوارئ (911)", "Call Emergency (911)"), role: .destructive) {
+                if let url = URL(string: "tel:911") { openURL(url) }
             }
             Button(language.tr("مشاركة تفاصيل الرحلة", "Share trip details")) {
                 shareTripSummary()
