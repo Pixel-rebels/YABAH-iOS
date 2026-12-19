@@ -570,12 +570,7 @@ struct ActiveTripPanelView: View {
             }
         }
 
-        ProgressView()
-            .progressViewStyle(.linear)
-            .tint(YabaColors.baghdadGreen)
-            .frame(height: 6)
-            .background(Capsule().fill(YabaColors.mintSoft))
-            .clipShape(Capsule())
+        SearchingGradualProgressLine(startedAt: searchStartedAt)
 
         // Pixel-aligned Pickup -> Dropoff Summary Strip (`SearchingCaptainStepCard` vc23)
         VStack(alignment: .leading, spacing: 8) {
@@ -1917,5 +1912,41 @@ private struct CashDisputeSheet: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
+    }
+}
+
+private struct SearchingGradualProgressLine: View {
+    let startedAt: Date
+    private let cycleDurationSeconds: TimeInterval = 15.0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.05)) { context in
+            let elapsed = max(0.0, context.date.timeIntervalSince(startedAt))
+            let cyclePos = elapsed.truncatingRemainder(dividingBy: cycleDurationSeconds) / cycleDurationSeconds
+            let fraction = min(1.0, max(0.06, 0.06 + 0.94 * cyclePos))
+
+            GeometryReader { geo in
+                let totalWidth = max(0, geo.size.width)
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(YabaColors.mintSoft)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [YabaColors.baghdadGreen, YabaColors.turquoise],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(8, totalWidth * fraction), height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 6)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 6)
     }
 }

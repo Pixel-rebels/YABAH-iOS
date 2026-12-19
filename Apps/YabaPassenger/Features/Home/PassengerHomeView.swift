@@ -103,6 +103,7 @@ struct PassengerHomeView: View {
     @State private var cities: [IraqiCity] = []
     @State private var selectedCity: IraqiCity? = nil
     @State private var resolvedGeoStatus: GeoResolveResponse? = nil
+    @State private var lastGeoResolvedCoord: CLLocationCoordinate2D? = nil
     @State private var homePickupInsideServiceArea: Bool = true
     @State private var homePickupOutsideGovernorateNameAr: String? = nil
     @State private var serviceAreaAlertMessage: String? = nil
@@ -338,7 +339,7 @@ struct PassengerHomeView: View {
                         savedPlacesCount: savedPlaces.count,
                         followedTripsCount: followedFamilyTrips.count,
                         unreadNotificationsCount: unreadNotificationsCount,
-                        activeCityLabel: resolvedGeoStatus?.governorate?.nameAr ?? selectedCity?.nameAr,
+                        activeCityLabel: displayedGovernorateNameAr,
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -369,6 +370,7 @@ struct PassengerHomeView: View {
         }
         .onChange(of: locationManager.locationRevision) { _ in
             snapToFirstGpsIfNeeded()
+            refreshGovernorateIfMovedSignificantly()
         }
         .onChange(of: activeTrip?.tripId) { _ in
             syncRealtimeSubscription()
@@ -614,75 +616,31 @@ struct PassengerHomeView: View {
                 .overlay(Capsule().stroke(YabaColors.pureWhite.opacity(0.35), lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
             } else {
-                let headerGovLabel = resolvedGeoStatus?.governorate?.nameAr
-                    ?? selectedCity?.nameAr
-                    ?? "بغداد"
-                let enabledCities = cities.filter { $0.isActive && $0.ridesEnabled }
-                if enabledCities.count > 1 {
-                    Menu {
-                        ForEach(enabledCities) { city in
-                            Button {
-                                selectCity(city)
-                            } label: {
-                                HStack {
-                                    Text(city.nameAr)
-                                    if selectedCity?.id == city.id {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            YabaBrandWordmark(
-                                lightOnDark: false,
-                                isEnglish: language == .english,
-                                width: 48,
-                                height: 24
-                            )
+                HStack(spacing: 8) {
+                    YabaBrandWordmark(
+                        lightOnDark: false,
+                        isEnglish: language == .english,
+                        width: 48,
+                        height: 24
+                    )
 
-                            Rectangle()
-                                .fill(YabaColors.baghdadGreen.opacity(0.28))
-                                .frame(width: 1, height: 14)
+                    Rectangle()
+                        .fill(YabaColors.baghdadGreen.opacity(0.28))
+                        .frame(width: 1, height: 14)
 
-                            Text(headerGovLabel)
-                                .font(YabaTypography.labelMediumExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 42)
-                        .background(Capsule().fill(YabaColors.sandBeige))
-                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        YabaBrandWordmark(
-                            lightOnDark: false,
-                            isEnglish: language == .english,
-                            width: 48,
-                            height: 24
-                        )
-
-                        Rectangle()
-                            .fill(YabaColors.baghdadGreen.opacity(0.28))
-                            .frame(width: 1, height: 14)
-
-                        Text(headerGovLabel)
-                            .font(YabaTypography.labelMediumExtraBold)
-                            .foregroundColor(YabaColors.baghdadGreen)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 42)
-                    .background(Capsule().fill(YabaColors.sandBeige))
-                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                    .onTapGesture {
-                        if !homePickupInsideServiceArea, let allowed = selectedCity {
-                            recenterToAllowedCity(allowed)
-                        }
+                    Text(displayedGovernorateNameAr)
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(Capsule().fill(YabaColors.sandBeige))
+                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                .onTapGesture {
+                    if !homePickupInsideServiceArea, let allowed = selectedCity {
+                        recenterToAllowedCity(allowed)
                     }
                 }
             }
@@ -3406,6 +3364,20 @@ struct PassengerHomeView: View {
         cameraCommandId += 1
     }
 
+    private func refreshGovernorateIfMovedSignificantly() {
+        guard didApplyInitialGpsSnap, let coord = locationManager.userCoordinate else { return }
+        if let prev = lastGeoResolvedCoord,
+           GeoMath.distanceMeters(lat1: prev.latitude, lng1: prev.longitude, lat2: coord.latitude, lng2: coord.longitude) < 300 {
+            return
+        }
+        lastGeoResolvedCoord = coord
+        let eval = evaluatePointInAnyAllowedCity(lat: coord.latitude, lng: coord.longitude)
+        if eval.allowed, let matched = eval.matchedCity, matched.id != selectedCity?.id, activeTrip == nil, dropoffPoint == nil {
+            selectedCity = matched
+        }
+        Task { await refreshServerGovernorateStatus(for: coord) }
+    }
+
     private func refreshServerGovernorateStatus(for coord: CLLocationCoordinate2D) async {
         guard coord.latitude.isFinite, coord.longitude.isFinite else { return }
         if let resolved = try? await sessionStore.apiClient.resolveGovernorate(
@@ -3424,6 +3396,23 @@ struct PassengerHomeView: View {
                 homePickupOutsideGovernorateNameAr = nil
             }
         }
+    }
+
+    private var displayedGovernorateNameAr: String {
+        if let serverName = resolvedGeoStatus?.governorate?.nameAr, !serverName.isEmpty {
+            return serverName
+        }
+        if let coord = locationManager.userCoordinate,
+           let govCode = ServiceAreaGeometry.shared.resolveOperationalGovernorateCode(lat: coord.latitude, lng: coord.longitude) {
+            let canonical = ServiceAreaGeometry.canonicalGovernorateCode(govCode)
+            if let match = allCities.first(where: { ServiceAreaGeometry.canonicalGovernorateCode($0.code) == canonical }) {
+                return match.nameAr
+            }
+            if let nameAr = ServiceAreaGeometry.governorateNameAr(forCode: canonical) {
+                return nameAr
+            }
+        }
+        return selectedCity?.nameAr ?? "بغداد"
     }
 
     private func allowedCitiesPool() -> [IraqiCity] {
