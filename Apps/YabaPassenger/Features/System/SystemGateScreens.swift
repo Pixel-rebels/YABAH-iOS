@@ -9,8 +9,6 @@ struct YabaSplashLoadingView: View {
     @State private var glideProgress: CGFloat = 0
 
     var body: some View {
-        let isArabic = language.isRTL
-
         ZStack {
             YabaColors.splashDeepBg.ignoresSafeArea()
 
@@ -75,9 +73,11 @@ struct YabaSplashLoadingView: View {
 
                 VStack(spacing: 8) {
                     Text(
-                        language == .kurdish
-                            ? "گەشتەکەت لە هەموو عێراق... نزیکتر و خێراتر"
-                            : (isArabic ? "رحلتك في كل العراق... أقرب وأسرع" : "Your ride across Iraq, closer & faster")
+                        language.tr(
+                            "رحلتك في كل العراق... أقرب وأسرع",
+                            "Your ride across Iraq, closer & faster",
+                            "گەشتەکەت لە هەموو عێراق... نزیکتر و خێراتر"
+                        )
                     )
                     .font(YabaTypography.headlineSmall)
                     .foregroundColor(YabaColors.pureWhite)
@@ -89,9 +89,10 @@ struct YabaSplashLoadingView: View {
 
                 VStack(spacing: 12) {
                     Text(
-                        isArabic
-                            ? "خرائط ذكية • ازدحام مباشر • تسعير واضح"
-                            : "Smart maps • Live traffic • Transparent fares"
+                        language.tr(
+                            "خرائط ذكية • ازدحام مباشر • تسعير واضح",
+                            "Smart maps • Live traffic • Transparent fares"
+                        )
                     )
                     .font(YabaTypography.labelMediumBold)
                     .foregroundColor(YabaColors.sandBeigeLight)
@@ -139,6 +140,7 @@ struct YabaSplashLoadingView: View {
 
 struct YabaServiceUnavailableView: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     let reasonAr: String
     let hasSavedSession: Bool
     let onRetry: () -> Void
@@ -158,21 +160,29 @@ struct YabaServiceUnavailableView: View {
                             .foregroundColor(YabaColors.dangerRed)
                     )
 
-                Text(hasSavedSession ? "تعذّر الاتصال بالإنترنت" : "الخدمة غير متاحة مؤقتاً")
+                Text(
+                    hasSavedSession
+                        ? language.tr("تعذّر الاتصال بالإنترنت", "Connection failed")
+                        : language.tr("الخدمة غير متاحة مؤقتاً", "Service temporarily unavailable")
+                )
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
-                Text(reasonAr.isEmpty ? "يرجى التحقق من اتصالك بالإنترنت والمحاولة مجدداً." : reasonAr)
+                Text(
+                    reasonAr.isEmpty
+                        ? language.tr("يرجى التحقق من اتصالك بالإنترنت والمحاولة مجدداً.", "Please check your internet connection and try again.")
+                        : (language == .kurdish ? YabaLocalization.kurdish(forArabic: reasonAr, fallbackEnglish: reasonAr) : reasonAr)
+                )
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
 
-                YabaPrimaryButton("إعادة المحاولة", action: onRetry)
+                YabaPrimaryButton(language.tr("إعادة المحاولة", "Retry"), action: onRetry)
 
                 if let onSignInDifferentAccount {
                     Button(action: onSignInDifferentAccount) {
-                        Text("تسجيل الدخول")
+                        Text(language.tr("تسجيل الدخول", "Sign in"))
                             .font(YabaTypography.titleSmall)
                             .foregroundColor(palette.accentText)
                             .frame(maxWidth: .infinity)
@@ -197,7 +207,7 @@ struct YabaServiceUnavailableView: View {
             .padding(24)
             .frame(maxWidth: 460)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
@@ -205,6 +215,7 @@ struct YabaServiceUnavailableView: View {
 
 struct YabaAccountBannedView: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     let phone: String
     let reasonAr: String
     let onReturnToSignIn: () -> Void
@@ -223,12 +234,12 @@ struct YabaAccountBannedView: View {
                             .foregroundColor(YabaColors.dangerRed)
                     )
 
-                Text("تم حظر رقمك من الدخول إلى يابه")
+                Text(language.tr("تم حظر رقمك من الدخول إلى يابه", "Your number has been banned"))
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
-                Text("لا يمكنك الدخول أو استخدام التطبيق لأن إدارة يابه قامت بحظر رقم هاتفك.")
+                Text(language.tr("لا يمكنك الدخول أو استخدام التطبيق لأن إدارة يابه قامت بحظر رقم هاتفك.", "You cannot sign in or use the app because your phone number has been suspended by YABA."))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
@@ -246,11 +257,15 @@ struct YabaAccountBannedView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("سبب الحظر:")
+                    Text(language.tr("سبب الحظر:", "Ban reason:"))
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(YabaColors.dangerRed)
 
-                    Text(reasonAr.isEmpty ? "مخالفة سياسات وشروط استخدام تطبيق يابه." : reasonAr)
+                    Text(
+                        reasonAr.isEmpty
+                            ? language.tr("مخالفة سياسات وشروط استخدام تطبيق يابه.", "Violation of YABA terms and policies.")
+                            : (language == .kurdish ? YabaLocalization.kurdish(forArabic: reasonAr, fallbackEnglish: reasonAr) : reasonAr)
+                    )
                         .font(YabaTypography.bodyMedium)
                         .foregroundColor(palette.onSurface)
                 }
@@ -265,7 +280,7 @@ struct YabaAccountBannedView: View {
                         .stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1)
                 )
 
-                YabaPrimaryButton("العودة لتسجيل الدخول برقم آخر", action: onReturnToSignIn)
+                YabaPrimaryButton(language.tr("العودة لتسجيل الدخول برقم آخر", "Sign in with another number"), action: onReturnToSignIn)
             }
             .padding(24)
             .background(
@@ -279,7 +294,7 @@ struct YabaAccountBannedView: View {
             .padding(24)
             .frame(maxWidth: 480)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
@@ -287,6 +302,7 @@ struct YabaAccountBannedView: View {
 
 struct YabaPendingDeletionView: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     let fullName: String
     let remainingDays: Int
     let scheduledFor: String?
@@ -308,7 +324,7 @@ struct YabaPendingDeletionView: View {
                             .foregroundColor(YabaColors.softGoldDark)
                     )
 
-                Text("حسابك مجدول للحذف")
+                Text(language.tr("حسابك مجدول للحذف", "Account scheduled for deletion"))
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(palette.onSurface)
 
@@ -319,12 +335,24 @@ struct YabaPendingDeletionView: View {
                 }
 
                 VStack(spacing: 4) {
-                    Text("متبقي \(remainingDays) يوماً قبل الحذف النهائي")
+                    Text(
+                        language.tr(
+                            "متبقي \(remainingDays) يوماً قبل الحذف النهائي",
+                            "\(remainingDays) days remaining before permanent deletion",
+                            "\(remainingDays) ڕۆژ ماوە پێش سڕینەوەی یەکجاری"
+                        )
+                    )
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(YabaColors.lightWarnFg)
 
                     if let scheduledFor, !scheduledFor.isEmpty {
-                        Text("تاريخ الحذف النهائي: \(String(scheduledFor.prefix(10)))")
+                        Text(
+                            language.tr(
+                                "تاريخ الحذف النهائي: \(String(scheduledFor.prefix(10)))",
+                                "Permanent deletion date: \(String(scheduledFor.prefix(10)))",
+                                "بەرواری سڕینەوەی یەکجاری: \(String(scheduledFor.prefix(10)))"
+                            )
+                        )
                             .font(YabaTypography.bodySmall)
                             .foregroundColor(YabaColors.lightWarnFg.opacity(0.9))
                     }
@@ -340,15 +368,20 @@ struct YabaPendingDeletionView: View {
                         .stroke(YabaColors.softGold, lineWidth: 1)
                 )
 
-                Text("حسابك متوقف حالياً ولا يمكن طلب الرحلات أو استقبال الإشعارات. يمكنك استرجاع حسابك بالكامل الآن والعودة لاستخدام يابه فوراً، أو إبقاءه محذوفاً وتسجيل الخروج.")
+                Text(
+                    language.tr(
+                        "حسابك متوقف حالياً ولا يمكن طلب الرحلات أو استقبال الإشعارات. يمكنك استرجاع حسابك بالكامل الآن والعودة لاستخدام يابه فوراً، أو إبقاءه محذوفاً وتسجيل الخروج.",
+                        "Your account is currently paused and cannot request rides or receive notifications. You can restore it immediately or sign out."
+                    )
+                )
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
 
-                YabaPrimaryButton("استرجاع حسابي الآن", isLoading: isRestoring, action: onRestoreAccount)
+                YabaPrimaryButton(language.tr("استرجاع حسابي الآن", "Restore my account now"), isLoading: isRestoring, action: onRestoreAccount)
 
                 Button(action: onKeepDeletedAndSignOut) {
-                    Text("إبقاء الحساب محذوفاً وتسجيل الخروج")
+                    Text(language.tr("إبقاء الحساب محذوفاً وتسجيل الخروج", "Keep deleted and sign out"))
                         .font(YabaTypography.titleSmall)
                         .foregroundColor(YabaColors.dangerRed)
                         .frame(maxWidth: .infinity)
@@ -373,7 +406,7 @@ struct YabaPendingDeletionView: View {
             .padding(24)
             .frame(maxWidth: 480)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
@@ -381,6 +414,7 @@ struct YabaPendingDeletionView: View {
 
 struct YabaCompleteProfileNameSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @State private var nameInput: String = ""
     @State private var isSaving: Bool = false
     @State private var errorText: String?
@@ -390,17 +424,17 @@ struct YabaCompleteProfileNameSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
-                Text("أكمل اسمك الكامل")
+                Text(language.tr("أكمل اسمك الكامل", "Complete your full name"))
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(palette.onSurface)
 
-                Text("نحتاج اسمك ليظهر للكابتن عند قبول المشوار.")
+                Text(language.tr("نحتاج اسمك ليظهر للكابتن عند قبول المشوار.", "We need your name so it appears to the captain when your ride is accepted."))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
 
                 YabaTextField(
-                    title: "الاسم الكامل",
-                    placeholder: "مثال: علي حسين",
+                    title: language.tr("الاسم الكامل", "Full name"),
+                    placeholder: language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
                     text: $nameInput,
                     textContentType: .name,
                     systemImage: "person.fill",
@@ -408,7 +442,7 @@ struct YabaCompleteProfileNameSheet: View {
                 )
 
                 YabaPrimaryButton(
-                    "حفظ",
+                    language.tr("حفظ", "Save"),
                     isLoading: isSaving,
                     isEnabled: nameInput.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
                 ) {
@@ -428,13 +462,14 @@ struct YabaCompleteProfileNameSheet: View {
             .background(palette.background.ignoresSafeArea())
         }
         .interactiveDismissDisabled(true)
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
 // MARK: - 6. Maintenance & Force Update Overlays (`AppMaintenanceOverlay.kt` & `SmartUpdateOverlay.kt`)
 
 struct YabaMaintenanceBlockingView: View {
+    @Environment(\.yabaLanguage) private var language
     let status: AppMaintenanceStatus
     let onRefresh: () -> Void
 
@@ -448,7 +483,7 @@ struct YabaMaintenanceBlockingView: View {
             .ignoresSafeArea()
 
             VStack(spacing: YabaMetrics.Spacing.lg) {
-                YabaBrandWordmark(lightOnDark: true, width: 136, height: 68)
+                YabaBrandWordmark(lightOnDark: true, isEnglish: language == .english, width: 136, height: 68)
 
                 Circle()
                     .fill(YabaColors.maintGold.opacity(0.22))
@@ -459,24 +494,34 @@ struct YabaMaintenanceBlockingView: View {
                             .foregroundColor(YabaColors.maintSand)
                     )
 
-                Text(status.updateRequired ? "تحديث مطلوب للتطبيق" : "نعمل على تحديث وتحسين يابه")
+                Text(
+                    status.updateRequired
+                        ? language.tr("تحديث مطلوب للتطبيق", "App update required")
+                        : language.tr("نعمل على تحديث وتحسين يابه", "Updating and improving YABA")
+                )
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(YabaColors.pureWhite)
                     .multilineTextAlignment(.center)
 
                 Text(
                     !status.messageAr.isEmpty
-                        ? status.messageAr
+                        ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
                         : (status.updateRequired
-                            ? "يتوفر إصدار أحدث من تطبيق يابه. يرجى التحديث للمتابعة."
-                            : "نقوم الآن بأعمال صيانة سريعة لنقدم لك تجربة أفضل.")
+                            ? language.tr("يتوفر إصدار أحدث من تطبيق يابه. يرجى التحديث للمتابعة.", "A newer version of YABA is available. Please update to continue.")
+                            : language.tr("نقوم الآن بأعمال صيانة سريعة لنقدم لك تجربة أفضل.", "We are performing quick maintenance to give you a better experience."))
                 )
                 .font(YabaTypography.bodyLarge)
                 .foregroundColor(YabaColors.maintCream.opacity(0.92))
                 .multilineTextAlignment(.center)
 
                 if let baghdadTime = status.baghdadEndTimeAr, !baghdadTime.isEmpty {
-                    Text("العودة المتوقعة: \(baghdadTime)")
+                    Text(
+                        language.tr(
+                            "العودة المتوقعة: \(baghdadTime)",
+                            "Expected return: \(baghdadTime)",
+                            "گەڕانەوەی چاوەڕوانکراو: \(baghdadTime)"
+                        )
+                    )
                         .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(YabaColors.maintSand)
                         .padding(.horizontal, 14)
@@ -486,7 +531,7 @@ struct YabaMaintenanceBlockingView: View {
 
                 if status.updateRequired, let rawUrl = status.updateUrl, let url = URL(string: rawUrl) {
                     Link(destination: url) {
-                        Text("تحديث التطبيق الآن")
+                        Text(language.tr("تحديث التطبيق الآن", "Update app now"))
                             .font(YabaTypography.titleSmallExtraBold)
                             .foregroundColor(YabaColors.maintGreenDeep)
                             .frame(maxWidth: .infinity)
@@ -496,7 +541,7 @@ struct YabaMaintenanceBlockingView: View {
                 }
 
                 Button(action: onRefresh) {
-                    Text("إعادة التحقق")
+                    Text(language.tr("إعادة التحقق", "Check again"))
                         .font(YabaTypography.titleSmall)
                         .foregroundColor(YabaColors.maintSand)
                         .frame(maxWidth: .infinity)
@@ -519,11 +564,12 @@ struct YabaMaintenanceBlockingView: View {
             .padding(22)
             .frame(maxWidth: 480)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
 struct YabaInTripMaintenanceBanner: View {
+    @Environment(\.yabaLanguage) private var language
     let status: AppMaintenanceStatus
     let onDismiss: () -> Void
 
@@ -534,8 +580,11 @@ struct YabaInTripMaintenanceBanner: View {
 
             Text(
                 !status.messageAr.isEmpty
-                    ? status.messageAr
-                    : "تجرى صيانة مجدولة حالياً — رحلتك الحالية مستمرة بشكل طبيعي."
+                    ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
+                    : language.tr(
+                        "تجرى صيانة مجدولة حالياً — رحلتك الحالية مستمرة بشكل طبيعي.",
+                        "Scheduled maintenance in progress — your active trip continues normally."
+                    )
             )
             .font(YabaTypography.labelMediumBold)
             .foregroundColor(YabaColors.pureWhite)

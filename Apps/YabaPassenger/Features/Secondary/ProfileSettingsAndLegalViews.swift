@@ -27,7 +27,6 @@ struct ProfileSettingsAndLegalView: View {
 
     var body: some View {
         let session = sessionStore.currentSession
-        let isArabic = language.isRTL
 
         NavigationStack {
             ScrollView {
@@ -35,11 +34,11 @@ struct ProfileSettingsAndLegalView: View {
                     // Account Hero Card
                     let safeName = (session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                         ? (session?.fullName ?? "")
-                        : "مستخدم يابه"
+                        : language.tr("مستخدم يابه", "YABA Passenger")
                     let safePhone = (session?.phoneE164.isEmpty == false)
                         ? (session?.phoneE164 ?? "")
-                        : "بدون رقم هاتف"
-                    let avatarInitial = String((session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).first).map(String.init) ?? "م")
+                        : language.tr("بدون رقم هاتف", "No phone number")
+                    let avatarInitial = String((session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).first).map(String.init) ?? (language.isRTL ? "م" : "Y"))
 
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
@@ -64,7 +63,7 @@ struct ProfileSettingsAndLegalView: View {
                             Spacer()
 
                             let isActive = (session?.accountStatus ?? "active").lowercased() == "active"
-                            Text(isActive ? "فعال" : "موقوف")
+                            Text(isActive ? language.tr("فعال", "Active") : language.tr("موقوف", "Suspended"))
                                 .font(YabaTypography.labelSmallExtraBold)
                                 .foregroundColor(isActive ? YabaColors.successGreen : YabaColors.dangerRed)
                                 .padding(.horizontal, 10)
@@ -78,18 +77,30 @@ struct ProfileSettingsAndLegalView: View {
                                 .foregroundColor(verified ? YabaColors.successGreen : YabaColors.warningAmber)
                             Text(
                                 verified
-                                    ? "رقم الهاتف موثق رسمياً"
-                                    : "رقم الهاتف محفوظ كبيانات تواصل (غير موثق برسالة نصية بعد)"
+                                    ? language.tr("رقم الهاتف موثق رسمياً", "Phone number verified")
+                                    : language.tr(
+                                        "رقم الهاتف محفوظ كبيانات تواصل (غير موثق برسالة نصية بعد)",
+                                        "Phone saved as contact info (not SMS verified yet)"
+                                    )
                             )
                             .font(YabaTypography.bodySmallBold)
                         }
 
                         HStack {
-                            Text("نوع الحساب: راكب")
+                            Text(language.tr("نوع الحساب: راكب", "Account type: Passenger"))
                                 .font(YabaTypography.labelMediumBold)
                                 .foregroundColor(palette.onSurfaceVariant)
                             Spacer()
-                            Text("الحالة: \((session?.accountStatus ?? "active").lowercased() == "active" ? "فعال" : "موقوف")")
+                            let statusText = (session?.accountStatus ?? "active").lowercased() == "active"
+                                ? language.tr("فعال", "Active")
+                                : language.tr("موقوف", "Suspended")
+                            Text(
+                                language.tr(
+                                    "الحالة: \(statusText)",
+                                    "Status: \(statusText)",
+                                    "دۆخ: \(statusText)"
+                                )
+                            )
                                 .font(YabaTypography.labelMediumBold)
                                 .foregroundColor(palette.accentText)
                         }
@@ -100,15 +111,15 @@ struct ProfileSettingsAndLegalView: View {
 
                     // 3-Tile Quick Action Grid
                     HStack(spacing: 10) {
-                        quickTile(icon: "headphones", title: "الدعم") {
+                        quickTile(icon: "headphones", title: language.tr("الدعم", "Support")) {
                             dismiss()
                             onOpenSupport()
                         }
-                        quickTile(icon: "bell.fill", title: "الإشعارات") {
+                        quickTile(icon: "bell.fill", title: language.tr("الإشعارات", "Notifications")) {
                             dismiss()
                             onOpenNotifications()
                         }
-                        quickTile(icon: "book.closed.fill", title: "القواعد") {
+                        quickTile(icon: "book.closed.fill", title: language.tr("القواعد", "Rules")) {
                             showRulesDialog = true
                         }
                     }
@@ -125,10 +136,16 @@ struct ProfileSettingsAndLegalView: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("الدعم والمفقودات")
+                                Text(language.tr("الدعم والمفقودات", "Support & Lost Items"))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .foregroundColor(palette.onSurface)
-                                Text("محادثة سريعة للاستفسارات ونسيان الأغراض ←")
+                                Text(
+                                    language.tr(
+                                        "محادثة سريعة للاستفسارات ونسيان الأغراض ←",
+                                        "Quick chat for inquiries & lost items →",
+                                        "گفتوگۆی خێرا بۆ پرسیار و شتومەکی لەبیرچوو ←"
+                                    )
+                                )
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.accentText)
                             }
@@ -144,7 +161,7 @@ struct ProfileSettingsAndLegalView: View {
 
                     // Language Card (`العربية`, `کوردی`, `English`)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("لغة التطبيق")
+                        Text(language.tr("لغة التطبيق", "App language"))
                             .font(YabaTypography.titleSmallExtraBold)
 
                         HStack(spacing: 8) {
@@ -170,14 +187,14 @@ struct ProfileSettingsAndLegalView: View {
 
                     // Sounds & Vibration Card
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("الأصوات والاهتزاز")
+                        Text(language.tr("الأصوات والاهتزاز", "Sounds & vibration"))
                             .font(YabaTypography.titleSmallExtraBold)
 
                         Toggle(isOn: $sessionStore.interactiveSoundsEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("الأصوات التفاعلية")
+                                Text(language.tr("الأصوات التفاعلية", "Interactive sounds"))
                                     .font(YabaTypography.bodyMediumBold)
-                                Text("نغمات هادئة عند تأكيد البحث وقبول الرحلة ووصول الكابتن")
+                                Text(language.tr("نغمات هادئة عند تأكيد البحث وقبول الرحلة ووصول الكابتن", "Gentle chimes on search, acceptance, and captain arrival"))
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                             }
@@ -188,16 +205,16 @@ struct ProfileSettingsAndLegalView: View {
 
                         Toggle(isOn: $sessionStore.tripNotificationSoundsEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("أصوات إشعارات الرحلات")
+                                Text(language.tr("أصوات إشعارات الرحلات", "Trip notification sounds"))
                                     .font(YabaTypography.bodyMediumBold)
-                                Text("صوت مخصص لتنبيهات حالة الرحلة في الإشعارات")
+                                Text(language.tr("صوت مخصص لتنبيهات حالة الرحلة في الإشعارات", "Custom alert tone for ride status notifications"))
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                             }
                         }
                         .tint(YabaColors.turquoise)
 
-                        Button("إعدادات إشعارات النظام") {
+                        Button(language.tr("إعدادات إشعارات النظام", "System notification settings")) {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                 UIApplication.shared.open(url)
                             }
@@ -209,16 +226,16 @@ struct ProfileSettingsAndLegalView: View {
 
                         Toggle(isOn: $sessionStore.vibrationEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("الاهتزاز")
+                                Text(language.tr("الاهتزاز", "Vibration"))
                                     .font(YabaTypography.bodyMediumBold)
-                                Text("اهتزاز خفيف عند قبول الرحلة ووصول الكابتن وإنهاء المشوار")
+                                Text(language.tr("اهتزاز خفيف عند قبول الرحلة ووصول الكابتن وإنهاء المشوار", "Subtle haptic feedback on ride acceptance, arrival & completion"))
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                             }
                         }
                         .tint(YabaColors.turquoise)
 
-                        Text("يحترم التطبيق الوضع الصامت وعدم الإزعاج وإعدادات الصوت في هاتفك.")
+                        Text(language.tr("يحترم التطبيق الوضع الصامت وعدم الإزعاج وإعدادات الصوت في هاتفك.", "The app respects Silent Mode, Do Not Disturb, and system audio settings."))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(palette.onSurfaceVariant)
                     }
@@ -229,11 +246,16 @@ struct ProfileSettingsAndLegalView: View {
                     // Favorite Captains Card (DEV `YabahUserProfileScreen` vc23)
                     if sessionStore.config.environment == .dev {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(isArabic ? "كباتني المفضلين" : "Favorite Captains")
+                            Text(language.tr("كباتني المفضلين", "Favorite Captains"))
                                 .font(YabaTypography.titleSmallExtraBold)
 
                             if favoriteCaptains.isEmpty {
-                                Text(isArabic ? "لم تقم بإضافة أي كابتن إلى المفضلة بعد (يمكنك إضافتهم عند تقييم الرحلة 5 نجوم)." : "No favorite captains yet.")
+                                Text(
+                                    language.tr(
+                                        "لم تقم بإضافة أي كابتن إلى المفضلة بعد (يمكنك إضافتهم عند تقييم الرحلة 5 نجوم).",
+                                        "No favorite captains yet (you can add them when rating a ride 5 stars)."
+                                    )
+                                )
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                             } else {
@@ -274,20 +296,20 @@ struct ProfileSettingsAndLegalView: View {
 
                     // Legal, Rules & Delete Account Card
                     VStack(spacing: 0) {
-                        menuRow(title: "سياسة الخصوصية والشروط") {
+                        menuRow(title: language.tr("سياسة الخصوصية والشروط", "Privacy Policy & Terms")) {
                             showPrivacyDialog = true
                         }
                         Divider()
-                        menuRow(title: "قواعد يابه وإرشادات المجتمع") {
+                        menuRow(title: language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
                             showRulesDialog = true
                         }
                         Divider()
-                        menuRow(title: "الدعم والتذاكر") {
+                        menuRow(title: language.tr("الدعم والتذاكر", "Support & Tickets")) {
                             dismiss()
                             onOpenSupport()
                         }
                         Divider()
-                        menuRow(title: "حذف حسابي", tint: YabaColors.dangerRed) {
+                        menuRow(title: language.tr("حذف حسابي", "Delete my account"), tint: YabaColors.dangerRed) {
                             showDeleteDialog = true
                         }
                     }
@@ -297,7 +319,7 @@ struct ProfileSettingsAndLegalView: View {
                     Button {
                         showLogoutConfirmation = true
                     } label: {
-                        Text(isArabic ? "تسجيل الخروج" : "Sign out")
+                        Text(language.tr("تسجيل الخروج", "Sign out"))
                             .font(YabaTypography.titleSmallExtraBold)
                             .foregroundColor(YabaColors.dangerRed)
                             .frame(maxWidth: .infinity)
@@ -309,7 +331,7 @@ struct ProfileSettingsAndLegalView: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("حسابي الشخصي")
+            .navigationTitle(language.tr("حسابي الشخصي", "My Profile"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -336,16 +358,16 @@ struct ProfileSettingsAndLegalView: View {
                 .environmentObject(sessionStore)
             }
             .alert(
-                isArabic ? "تأكيد تسجيل الخروج" : "Confirm Sign Out",
+                language.tr("تأكيد تسجيل الخروج", "Confirm Sign Out"),
                 isPresented: $showLogoutConfirmation
             ) {
-                Button(isArabic ? "إلغاء" : "Cancel", role: .cancel) {}
-                Button(isArabic ? "تسجيل الخروج" : "Sign Out", role: .destructive) {
+                Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
+                Button(language.tr("تسجيل الخروج", "Sign out"), role: .destructive) {
                     dismiss()
                     Task { await sessionStore.signOut() }
                 }
             } message: {
-                Text(isArabic ? "هل أنت متأكد من رغبتك بتسجيل الخروج من حسابك؟" : "Are you sure you want to sign out of your account?")
+                Text(language.tr("هل أنت متأكد من رغبتك بتسجيل الخروج من حسابك؟", "Are you sure you want to sign out of your account?"))
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
@@ -354,16 +376,16 @@ struct ProfileSettingsAndLegalView: View {
     @ViewBuilder
     private var phoneVerificationCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("وثّق رقم هاتفك")
+            Text(language.tr("وثّق رقم هاتفك", "Verify your phone number"))
                 .font(YabaTypography.titleSmallExtraBold)
-            Text("نرسل رمز برسالة SMS. حسابك ورحلاتك ورصيدك يبقون نفسهم.")
+            Text(language.tr("نرسل رمز برسالة SMS. حسابك ورحلاتك ورصيدك يبقون نفسهم.", "We'll send an SMS code. Your account, rides, and balance remain unchanged."))
                 .font(YabaTypography.bodySmall)
                 .foregroundColor(palette.onSurfaceVariant)
 
-            YabaTextField(title: "رقم الهاتف", placeholder: "07701234567", text: $linkPhoneInput, keyboardType: .phonePad, prefixBadge: "+964")
+            YabaTextField(title: language.tr("رقم الهاتف", "Phone number"), placeholder: "07701234567", text: $linkPhoneInput, keyboardType: .phonePad, prefixBadge: "+964")
 
             if awaitingLinkOtp {
-                YabaTextField(title: "رمز التحقق", placeholder: "••••", text: $linkOtpInput, keyboardType: .numberPad)
+                YabaTextField(title: language.tr("رمز التحقق", "Verification code"), placeholder: "••••", text: $linkOtpInput, keyboardType: .numberPad)
             }
 
             if let linkError {
@@ -373,7 +395,9 @@ struct ProfileSettingsAndLegalView: View {
             }
 
             YabaPrimaryButton(
-                awaitingLinkOtp ? (isLinkingBusy ? "جارٍ التحقق…" : "تأكيد") : (isLinkingBusy ? "جارٍ الإرسال…" : "أرسل الرمز"),
+                awaitingLinkOtp
+                    ? (isLinkingBusy ? language.tr("جارٍ التحقق…", "Verifying…") : language.tr("تأكيد", "Confirm"))
+                    : (isLinkingBusy ? language.tr("جارٍ الإرسال…", "Sending…") : language.tr("أرسل الرمز", "Send code")),
                 isLoading: isLinkingBusy
             ) {
                 Task { await handlePhoneLink() }
@@ -411,7 +435,7 @@ struct ProfileSettingsAndLegalView: View {
                     .font(YabaTypography.titleSmallBold)
                     .foregroundColor(tint ?? palette.onSurface)
                 Spacer()
-                Image(systemName: "chevron.left")
+                Image(systemName: language.isRTL ? "chevron.left" : "chevron.right")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -435,9 +459,9 @@ struct ProfileSettingsAndLegalView: View {
                 awaitingLinkOtp = false
             }
         } catch let apiError as ApiError {
-            linkError = apiError.localizedMessage(isArabic: true)
+            linkError = apiError.localizedMessage(for: language)
         } catch {
-            linkError = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+            linkError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }
@@ -446,23 +470,48 @@ struct ProfileSettingsAndLegalView: View {
 
 struct PrivacyAndTermsSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    section("١. بيانات الموقع والتتبع المباشر", "يستخدم تطبيق يابه موقعك الجغرافي أثناء طلب الرحلة وتتبع الكابتن لتحديد نقطة الانطلاق بدقة وحساب المسار.")
-                    section("٢. بيانات الحساب ومستندات الكباتن", "تُحفظ بياناتك الشخصية وأرقام التواصل في خوادم مؤمنة ومشفرة ولا تُشارك إلا مع الكابتن المعين لرحلتك أثناء سريان الطلب.")
-                    section("٣. الاحتفاظ بالبيانات وحذف الحساب", "يمكنك طلب حذف حسابك في أي وقت مع فترة سماح لمدة 30 يوماً قبل المسح النهائي.")
-                    section("٤. سياسة الكابتن النسائي، مطابقة الهوية، والحظر الفوري", "يلتزم جميع المستخدمين والكباتن بتطابق الهوية والمركبة، ويتم حظر الحسابات المخالفة فوراً لحماية الجميع.")
+                    section(
+                        language.tr("١. بيانات الموقع والتتبع المباشر", "1. Location & Live Tracking Data"),
+                        language.tr(
+                            "يستخدم تطبيق يابه موقعك الجغرافي أثناء طلب الرحلة وتتبع الكابتن لتحديد نقطة الانطلاق بدقة وحساب المسار.",
+                            "YABA uses your location during ride requests and live tracking to pinpoint pickup and compute routes."
+                        )
+                    )
+                    section(
+                        language.tr("٢. بيانات الحساب ومستندات الكباتن", "2. Account Data & Captain Verification"),
+                        language.tr(
+                            "تُحفظ بياناتك الشخصية وأرقام التواصل في خوادم مؤمنة ومشفرة ولا تُشارك إلا مع الكابتن المعين لرحلتك أثناء سريان الطلب.",
+                            "Your personal details and phone numbers are stored on encrypted servers and shared only with your assigned captain during an active ride."
+                        )
+                    )
+                    section(
+                        language.tr("٣. الاحتفاظ بالبيانات وحذف الحساب", "3. Data Retention & Account Deletion"),
+                        language.tr(
+                            "يمكنك طلب حذف حسابك في أي وقت مع فترة سماح لمدة 30 يوماً قبل المسح النهائي.",
+                            "You can request account deletion at any time with a 30-day grace period before permanent erasure."
+                        )
+                    )
+                    section(
+                        language.tr("٤. سياسة الكابتن النسائي، مطابقة الهوية، والحظر الفوري", "4. Safety, Identity Match & Zero-Tolerance Policy"),
+                        language.tr(
+                            "يلتزم جميع المستخدمين والكباتن بتطابق الهوية والمركبة، ويتم حظر الحسابات المخالفة فوراً لحماية الجميع.",
+                            "All passengers and captains must match verified identity and vehicle records; violators are banned immediately."
+                        )
+                    )
 
-                    YabaPrimaryButton("إغلاق") { dismiss() }
+                    YabaPrimaryButton(language.tr("إغلاق", "Close")) { dismiss() }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("سياسة الخصوصية وشروط الاستخدام")
+            .navigationTitle(language.tr("سياسة الخصوصية وشروط الاستخدام", "Privacy Policy & Terms"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -470,7 +519,7 @@ struct PrivacyAndTermsSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     @ViewBuilder
@@ -487,23 +536,48 @@ struct PrivacyAndTermsSheet: View {
 
 private struct CommunityRulesSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    section("١. قواعد السلوك والسلامة", "الالتزام بالاحترام المتبادل بين الراكب والكابتن والحفاظ على نظافة وسلامة المركبة.")
-                    section("٢. التسعير والانطلاق والنزول العادل", "الأجرة المعروضة قبل التأكيد معتمدة وتغطي المسار المحدد، وأي تغيير في الوجهة يُحسب تلقائياً عبر التطبيق.")
-                    section("٣. الإلغاء والنزاعات والشكاوى", "الإلغاء المتكرر بعد قبول الكابتن قد يعرّض الحساب لتقييد مؤقت للحفاظ على التزام الكباتن.")
-                    section("٤. اشتراكات الكباتن", "يعمل الكباتن المعتمدون وفق فئات واشتراكات واضحة لضمان جودة الخدمة.")
+                    section(
+                        language.tr("١. قواعد السلوك والسلامة", "1. Conduct & Safety Rules"),
+                        language.tr(
+                            "الالتزام بالاحترام المتبادل بين الراكب والكابتن والحفاظ على نظافة وسلامة المركبة.",
+                            "Mutual respect between passenger and captain, and keeping the vehicle clean and safe."
+                        )
+                    )
+                    section(
+                        language.tr("٢. التسعير والانطلاق والنزول العادل", "2. Fair Pricing, Pickup & Dropoff"),
+                        language.tr(
+                            "الأجرة المعروضة قبل التأكيد معتمدة وتغطي المسار المحدد، وأي تغيير في الوجهة يُحسب تلقائياً عبر التطبيق.",
+                            "The quoted fare before confirmation covers the selected route; any destination change is recalculated in-app."
+                        )
+                    )
+                    section(
+                        language.tr("٣. الإلغاء والنزاعات والشكاوى", "3. Cancellations, Disputes & Reports"),
+                        language.tr(
+                            "الإلغاء المتكرر بعد قبول الكابتن قد يعرّض الحساب لتقييد مؤقت للحفاظ على التزام الكباتن.",
+                            "Repeated cancellations after captain acceptance may lead to temporary booking restrictions."
+                        )
+                    )
+                    section(
+                        language.tr("٤. اشتراكات الكباتن", "4. Captain Tiers & Subscriptions"),
+                        language.tr(
+                            "يعمل الكباتن المعتمدون وفق فئات واشتراكات واضحة لضمان جودة الخدمة.",
+                            "Verified captains operate under clear service tiers to guarantee consistent ride quality."
+                        )
+                    )
 
-                    YabaPrimaryButton("إغلاق") { dismiss() }
+                    YabaPrimaryButton(language.tr("إغلاق", "Close")) { dismiss() }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("قواعد يابه وإرشادات المجتمع")
+            .navigationTitle(language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -511,7 +585,7 @@ private struct CommunityRulesSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     @ViewBuilder
@@ -528,6 +602,7 @@ private struct CommunityRulesSheet: View {
 
 private struct DeleteAccountSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -545,12 +620,25 @@ private struct DeleteAccountSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("عند تأكيد الحذف، سيتوقف حسابك فوراً وتدخل في فترة سماح لمدة 30 يوماً يمكنك خلالها استرجاع الحساب عند إعادة الدخول.")
+                Text(
+                    language.tr(
+                        "عند تأكيد الحذف، سيتوقف حسابك فوراً وتدخل في فترة سماح لمدة 30 يوماً يمكنك خلالها استرجاع الحساب عند إعادة الدخول.",
+                        "Once confirmed, your account will pause immediately with a 30-day grace period to restore it on sign-in."
+                    )
+                )
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
 
-                YabaTextField(title: "اكتب «حذف» للتأكيد", placeholder: "حذف", text: $confirmWord)
-                YabaTextField(title: "سبب الحذف (اختياري)", placeholder: "اكتب السبب...", text: $reason)
+                YabaTextField(
+                    title: language.tr("اكتب «حذف» للتأكيد", "Type DELETE to confirm"),
+                    placeholder: language.tr("حذف", "DELETE"),
+                    text: $confirmWord
+                )
+                YabaTextField(
+                    title: language.tr("سبب الحذف (اختياري)", "Reason (optional)"),
+                    placeholder: language.tr("اكتب السبب...", "Write reason..."),
+                    text: $reason
+                )
 
                 if let errorMessage {
                     Text(errorMessage)
@@ -559,7 +647,7 @@ private struct DeleteAccountSheet: View {
                 }
 
                 YabaPrimaryButton(
-                    "تأكيد الحذف",
+                    language.tr("تأكيد الحذف", "Confirm deletion"),
                     isLoading: isDeleting,
                     isEnabled: canConfirm,
                     backgroundColor: YabaColors.dangerRed
@@ -575,9 +663,9 @@ private struct DeleteAccountSheet: View {
                             onDeleted()
                             dismiss()
                         } catch let apiError as ApiError {
-                            errorMessage = apiError.localizedMessage(isArabic: true)
+                            errorMessage = apiError.localizedMessage(for: language)
                         } catch {
-                            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+                            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
                         }
                     }
                 }
@@ -585,7 +673,7 @@ private struct DeleteAccountSheet: View {
             }
             .padding(YabaMetrics.Spacing.lg)
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("حذف الحساب (فترة سماح 30 يوماً)")
+            .navigationTitle(language.tr("حذف الحساب (فترة سماح 30 يوماً)", "Delete Account (30-day grace)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -593,6 +681,6 @@ private struct DeleteAccountSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }

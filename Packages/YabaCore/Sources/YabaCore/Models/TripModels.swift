@@ -51,21 +51,25 @@ public enum TripLifecycleStage: String, Codable, Sendable, CaseIterable {
     }
 
     public func localizedTitle(isArabic: Bool) -> String {
+        localizedTitle(for: isArabic ? .arabic : .english)
+    }
+
+    public func localizedTitle(for language: YabaAppLanguage) -> String {
         switch self {
         case .requested:
-            return isArabic ? "ندوّر لك على كابتن" : "Searching for captain"
+            return language.tr("ندوّر لك على كابتن", "Searching for captain")
         case .accepted:
-            return isArabic ? "الكابتن بالطريق إليك" : "Captain is on the way"
+            return language.tr("الكابتن بالطريق إليك", "Captain is on the way")
         case .arrived:
-            return isArabic ? "الكابتن بانتظارك الآن" : "Captain arrived at pickup"
+            return language.tr("الكابتن بانتظارك الآن", "Captain arrived at pickup")
         case .inProgress:
-            return isArabic ? "أنت في الرحلة • تتبع مباشر" : "Trip in progress • Live"
+            return language.tr("أنت في الرحلة • تتبع مباشر", "Trip in progress • Live")
         case .completed:
-            return isArabic ? "وصلت بالسلامة!" : "Arrived safely!"
+            return language.tr("وصلت بالسلامة!", "Arrived safely!")
         case .cancelled:
-            return isArabic ? "تم إلغاء المشوار" : "Trip cancelled"
+            return language.tr("تم إلغاء المشوار", "Trip cancelled")
         case .noDriver:
-            return isArabic ? "لم يتم العثور على كابتن متاح حالياً" : "No captain available right now"
+            return language.tr("لم يتم العثور على كابتن متاح حالياً", "No captain available right now")
         }
     }
 }
@@ -90,6 +94,10 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         self.nameEn = nameEn
         self.maxPassengers = maxPassengers
         self.fareIqd = fareIqd
+    }
+
+    public func localizedName(for language: YabaAppLanguage) -> String {
+        language.tr(nameAr, nameEn)
     }
 
     enum CodingKeys: String, CodingKey {

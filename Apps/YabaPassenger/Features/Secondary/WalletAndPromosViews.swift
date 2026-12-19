@@ -18,20 +18,18 @@ struct WalletAndPaymentsSheetView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Gradient Wallet Card
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text(isArabic ? "محفظة تكسي يابا" : "Taxi Yaba Wallet")
+                            Text(language.tr("محفظة تكسي يابا", "Taxi Yaba Wallet"))
                                 .font(YabaTypography.titleMediumExtraBold)
                                 .foregroundColor(YabaColors.pureWhite)
                             Spacer()
                             if summary?.wallet.isFrozen == true {
-                                Text(isArabic ? "مجمّدة" : "Frozen")
+                                Text(language.tr("مجمّدة", "Frozen"))
                                     .font(YabaTypography.labelSmallBold)
                                     .foregroundColor(YabaColors.pureWhite)
                                     .padding(.horizontal, 8)
@@ -40,7 +38,7 @@ struct WalletAndPaymentsSheetView: View {
                             }
                         }
 
-                        Text("\(summary?.wallet.balanceIqd ?? walletBalanceIqd) د.ع")
+                        Text(language.currency(summary?.wallet.balanceIqd ?? walletBalanceIqd))
                             .font(YabaTypography.displayLarge)
                             .yabaTabularNumerals()
                             .foregroundColor(YabaColors.pureWhite)
@@ -48,7 +46,7 @@ struct WalletAndPaymentsSheetView: View {
                         Button {
                             showTopupSheet = true
                         } label: {
-                            Label(isArabic ? "شحن الرصيد +" : "Top up wallet +", systemImage: "plus.circle.fill")
+                            Label(language.tr("شحن الرصيد +", "Top up wallet +"), systemImage: "plus.circle.fill")
                                 .font(YabaTypography.labelLargeExtraBold)
                                 .foregroundColor(YabaColors.turquoiseDeep)
                                 .padding(.horizontal, 14)
@@ -70,7 +68,7 @@ struct WalletAndPaymentsSheetView: View {
                             )
                     )
 
-                    Text(isArabic ? "اختر وسيلة الدفع المفضلة" : "Choose preferred payment method")
+                    Text(language.tr("اختر وسيلة الدفع المفضلة", "Choose preferred payment method"))
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(palette.onSurface)
 
@@ -86,10 +84,10 @@ struct WalletAndPaymentsSheetView: View {
                                     .background(Circle().fill(active ? YabaColors.turquoise : palette.accentBg))
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(method.title(isArabic: isArabic))
+                                    Text(method.title(for: language))
                                         .font(YabaTypography.titleSmallExtraBold)
                                         .foregroundColor(palette.onSurface)
-                                    Text(method.subtitle(walletBalanceIqd: summary?.wallet.balanceIqd ?? walletBalanceIqd, isArabic: isArabic))
+                                    Text(method.subtitle(walletBalanceIqd: summary?.wallet.balanceIqd ?? walletBalanceIqd, for: language))
                                         .font(YabaTypography.bodySmall)
                                         .foregroundColor(palette.onSurfaceVariant)
                                         .yabaTabularNumerals()
@@ -111,12 +109,12 @@ struct WalletAndPaymentsSheetView: View {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                     } else if let requests = summary?.topupRequests, !requests.isEmpty {
-                        Text(isArabic ? "طلبات الشحن الأخيرة" : "Recent top-up requests")
+                        Text(language.tr("طلبات الشحن الأخيرة", "Recent top-up requests"))
                             .font(YabaTypography.titleSmallExtraBold)
                         ForEach(requests) { req in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(req.amountIqd) د.ع · \(req.transferMethod)")
+                                    Text("\(language.currency(req.amountIqd)) · \(req.transferMethod)")
                                         .font(YabaTypography.labelLargeBold)
                                         .yabaTabularNumerals()
                                     if let reason = req.rejectionReason, !reason.isEmpty {
@@ -138,7 +136,7 @@ struct WalletAndPaymentsSheetView: View {
                     }
 
                     if let transactions = summary?.transactions, !transactions.isEmpty {
-                        Text(isArabic ? "حركات المحفظة" : "Wallet transactions")
+                        Text(language.tr("حركات المحفظة", "Wallet transactions"))
                             .font(YabaTypography.titleSmallExtraBold)
                         ForEach(transactions) { tx in
                             HStack {
@@ -150,7 +148,8 @@ struct WalletAndPaymentsSheetView: View {
                                         .foregroundColor(palette.onSurfaceVariant)
                                 }
                                 Spacer()
-                                Text("\(tx.amountIqd > 0 ? "+" : "")\(tx.amountIqd) د.ع")
+                                let sign = tx.amountIqd > 0 ? "+" : ""
+                                Text("\(sign)\(language.currency(tx.amountIqd))")
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .yabaTabularNumerals()
                                     .foregroundColor(tx.amountIqd >= 0 ? YabaColors.successGreen : YabaColors.dangerRed)
@@ -166,14 +165,14 @@ struct WalletAndPaymentsSheetView: View {
                             .foregroundColor(YabaColors.dangerRed)
                     }
 
-                    YabaPrimaryButton(isArabic ? "حفظ وسيلة الدفع" : "Save payment method") {
+                    YabaPrimaryButton(language.tr("حفظ وسيلة الدفع", "Save payment method")) {
                         dismiss()
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "المحفظة وطرق الدفع" : "Wallet & Payment")
+            .navigationTitle(language.tr("المحفظة وطرق الدفع", "Wallet & Payment"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -201,15 +200,16 @@ struct WalletAndPaymentsSheetView: View {
             summary = loaded
             walletBalanceIqd = loaded.wallet.balanceIqd
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }
 
 private struct TopupRequestSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -223,12 +223,14 @@ private struct TopupRequestSheet: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    private let methods: [(id: String, title: String)] = [
-        ("zaincash", "زين كاش"),
-        ("qi_card", "كي كارد / ماستر"),
-        ("asiahawala", "آسيا حوالة"),
-        ("bank_transfer", "تحويل مصرفي")
-    ]
+    private var methods: [(id: String, title: String)] {
+        [
+            ("zaincash", language.tr("زين كاش", "ZainCash")),
+            ("qi_card", language.tr("كي كارد / ماستر", "QiCard / Mastercard")),
+            ("asiahawala", language.tr("آسيا حوالة", "AsiaHawala")),
+            ("bank_transfer", language.tr("تحويل مصرفي", "Bank transfer"))
+        ]
+    }
 
     var body: some View {
         NavigationStack {
@@ -239,7 +241,7 @@ private struct TopupRequestSheet: View {
                             Button {
                                 amountText = "\(amt)"
                             } label: {
-                                Text("\(amt) د.ع")
+                                Text(language.currency(amt))
                                     .font(YabaTypography.labelMediumBold)
                                     .yabaTabularNumerals()
                                     .frame(maxWidth: .infinity)
@@ -251,9 +253,9 @@ private struct TopupRequestSheet: View {
                         }
                     }
 
-                    YabaTextField(title: "المبلغ (د.ع)", placeholder: "10000", text: $amountText, keyboardType: .numberPad)
+                    YabaTextField(title: language.tr("المبلغ (د.ع)", "Amount (IQD)"), placeholder: "10000", text: $amountText, keyboardType: .numberPad)
 
-                    Text("طريقة التحويل")
+                    Text(language.tr("طريقة التحويل", "Transfer method"))
                         .font(YabaTypography.labelMediumBold)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
                         ForEach(methods, id: \.id) { m in
@@ -272,13 +274,21 @@ private struct TopupRequestSheet: View {
                         }
                     }
 
-                    YabaTextField(title: "رقم الحوالة / المرجع", placeholder: "أدخل رقم المرجع أو آخر 4 أرقام", text: $senderRef)
+                    YabaTextField(
+                        title: language.tr("رقم الحوالة / المرجع", "Transfer / Reference number"),
+                        placeholder: language.tr("أدخل رقم المرجع أو آخر 4 أرقام", "Enter reference or last 4 digits"),
+                        text: $senderRef
+                    )
 
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
                         HStack {
                             Image(systemName: receiptData == nil ? "photo.badge.plus" : "checkmark.circle.fill")
                                 .foregroundColor(receiptData == nil ? YabaColors.turquoiseDeep : YabaColors.successGreen)
-                            Text(receiptData == nil ? "رفع صورة إيصال التحويل" : "تم اختيار صورة الإيصال ✓")
+                            Text(
+                                receiptData == nil
+                                    ? language.tr("رفع صورة إيصال التحويل", "Upload transfer receipt")
+                                    : language.tr("تم اختيار صورة الإيصال ✓", "Receipt image selected ✓")
+                            )
                                 .font(YabaTypography.titleSmallBold)
                                 .foregroundColor(palette.onSurface)
                             Spacer()
@@ -294,14 +304,14 @@ private struct TopupRequestSheet: View {
                             .foregroundColor(YabaColors.dangerRed)
                     }
 
-                    YabaPrimaryButton("إرسال طلب الشحن للمراجعة", isLoading: isSubmitting) {
+                    YabaPrimaryButton(language.tr("إرسال طلب الشحن للمراجعة", "Submit top-up for review"), isLoading: isSubmitting) {
                         Task { await submit() }
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("شحن محفظة يابا")
+            .navigationTitle(language.tr("شحن محفظة يابا", "Top up Yaba Wallet"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -314,17 +324,17 @@ private struct TopupRequestSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     private func submit() async {
         errorMessage = nil
         guard let amount = Int(amountText.filter(\.isNumber)), amount >= 1000 else {
-            errorMessage = "يرجى إدخال مبلغ صحيح (1,000 د.ع على الأقل)."
+            errorMessage = language.tr("يرجى إدخال مبلغ صحيح (1,000 د.ع على الأقل).", "Please enter a valid amount (at least 1,000 IQD).")
             return
         }
         guard let data = receiptData else {
-            errorMessage = "يرجى اختيار صورة إيصال التحويل أولاً."
+            errorMessage = language.tr("يرجى اختيار صورة إيصال التحويل أولاً.", "Please select a transfer receipt image first.")
             return
         }
         isSubmitting = true
@@ -339,9 +349,9 @@ private struct TopupRequestSheet: View {
             onSubmitted()
             dismiss()
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: true)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }
@@ -363,15 +373,13 @@ struct PromoCodesSheetView: View {
     @State private var statusError: String?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 8) {
                         YabaTextField(
                             title: "",
-                            placeholder: isArabic ? "أدخل كود الخصم" : "Enter promo code",
+                            placeholder: language.tr("أدخل كود الخصم", "Enter promo code"),
                             text: $codeInput,
                             cornerRadius: YabaMetrics.Radius.input
                         )
@@ -383,7 +391,7 @@ struct PromoCodesSheetView: View {
                                 ProgressView()
                                     .frame(width: 72, height: YabaMetrics.Height.textField)
                             } else {
-                                Text(isArabic ? "تطبيق" : "Apply")
+                                Text(language.tr("تطبيق", "Apply"))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .foregroundColor(YabaColors.pureWhite)
                                     .frame(width: 76, height: YabaMetrics.Height.textField)
@@ -399,7 +407,7 @@ struct PromoCodesSheetView: View {
                             .foregroundColor(YabaColors.dangerRed)
                     }
 
-                    Text(isArabic ? "العروض المتاحة" : "Available offers")
+                    Text(language.tr("العروض المتاحة", "Available offers"))
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(palette.onSurface)
 
@@ -411,11 +419,11 @@ struct PromoCodesSheetView: View {
                                     .font(YabaTypography.titleMediumExtraBold)
                                     .foregroundColor(palette.accentText)
                                 Spacer()
-                                Text(isArabic ? coupon.titleAr : coupon.titleEn)
+                                Text(coupon.localizedTitle(for: language))
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .foregroundColor(YabaColors.successGreen)
                             }
-                            Text(isArabic ? coupon.subtitleAr : coupon.subtitleEn)
+                            Text(coupon.localizedSubtitle(for: language))
                                 .font(YabaTypography.bodySmall)
                                 .foregroundColor(palette.onSurfaceVariant)
 
@@ -423,7 +431,11 @@ struct PromoCodesSheetView: View {
                                 codeInput = coupon.code
                                 Task { await applyCode(coupon.code) }
                             } label: {
-                                Text(isActive ? (isArabic ? "مفعّل حالياً ✓" : "Active ✓") : (isArabic ? "استخدام هذا الرمز" : "Use this code"))
+                                Text(
+                                    isActive
+                                        ? language.tr("مفعّل حالياً ✓", "Active ✓")
+                                        : language.tr("استخدام هذا الرمز", "Use this code")
+                                )
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .foregroundColor(isActive ? YabaColors.pureWhite : palette.accentText)
                                     .frame(maxWidth: .infinity)
@@ -440,7 +452,7 @@ struct PromoCodesSheetView: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "الخصومات والبروموكود" : "Promos & Discounts")
+            .navigationTitle(language.tr("الخصومات والبروموكود", "Promos & Discounts"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -473,12 +485,13 @@ struct PromoCodesSheetView: View {
                 promoDiscountIqd = result.discountIqd
                 dismiss()
             } else {
-                statusError = result.reasonAr ?? "كود الخصم غير صالح أو منتهي الصلاحية."
+                statusError = result.reasonAr.map { language.tr($0, $0) }
+                    ?? language.tr("كود الخصم غير صالح أو منتهي الصلاحية.", "Promo code is invalid or expired.")
             }
         } catch let apiError as ApiError {
-            statusError = apiError.localizedMessage(isArabic: language.isRTL)
+            statusError = apiError.localizedMessage(for: language)
         } catch {
-            statusError = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            statusError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

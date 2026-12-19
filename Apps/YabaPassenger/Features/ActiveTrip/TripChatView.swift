@@ -19,12 +19,14 @@ struct TripChatView: View {
     @State private var realtimeConnected: Bool = false
     @State private var chatClient: TripChatRealtimeClient?
 
-    private let quickReplies: [String] = [
-        "أني واگف يم النقطة",
-        "دقيقتين وأطلع لك",
-        "وين وصلت كابتن؟",
-        "خلي السياقة يم الشارع الرئيسي"
-    ]
+    private var quickReplies: [String] {
+        [
+            language.tr("أني واگف يم النقطة", "I am waiting at pickup"),
+            language.tr("دقيقتين وأطلع لك", "Coming out in 2 minutes"),
+            language.tr("وين وصلت كابتن؟", "Where have you reached, captain?"),
+            language.tr("خلي السياقة يم الشارع الرئيسي", "Wait by the main street")
+        ]
+    }
 
     private var isReadOnly: Bool {
         !trip.stage.isCommunicationActive
@@ -35,8 +37,7 @@ struct TripChatView: View {
     }
 
     var body: some View {
-        let isArabic = language.isRTL
-        let counterpartyName = trip.captain?.fullName ?? (isArabic ? "كابتن يابه" : "Yaba Captain")
+        let counterpartyName = trip.captain?.fullName ?? language.tr("كابتن يابه", "Yaba Captain")
 
         NavigationStack {
             VStack(spacing: 0) {
@@ -72,8 +73,8 @@ struct TripChatView: View {
                                         .foregroundColor(YabaColors.turquoise.opacity(0.6))
                                     Text(
                                         isReadOnly
-                                            ? (isArabic ? "لا توجد رسائل مسجلة لهذه الرحلة." : "No messages recorded for this trip.")
-                                            : (isArabic ? "تواصل مع الكابتن لتنسيق الوصول." : "Message your captain to coordinate pickup.")
+                                            ? language.tr("لا توجد رسائل مسجلة لهذه الرحلة.", "No messages recorded for this trip.")
+                                            : language.tr("تواصل مع الكابتن لتنسيق الوصول.", "Message your captain to coordinate pickup.")
                                     )
                                     .font(YabaTypography.bodyMedium)
                                     .foregroundColor(palette.onSurfaceVariant)
@@ -105,7 +106,12 @@ struct TripChatView: View {
                     HStack {
                         Image(systemName: "lock.fill")
                             .foregroundColor(palette.onSurfaceVariant)
-                        Text(isArabic ? "انتهى المشوار. تبقى المحادثة للقراءة فقط لمدة 30 يوماً." : "Trip ended. Chat remains read-only for 30 days.")
+                        Text(
+                            language.tr(
+                                "انتهى المشوار. تبقى المحادثة للقراءة فقط لمدة 30 يوماً.",
+                                "Trip ended. Chat remains read-only for 30 days."
+                            )
+                        )
                             .font(YabaTypography.bodySmall)
                             .foregroundColor(palette.onSurfaceVariant)
                     }
@@ -135,7 +141,7 @@ struct TripChatView: View {
                         }
 
                         HStack(spacing: 8) {
-                            TextField(isArabic ? "اكتب رسالتك هنا…" : "Type your message…", text: $draftText)
+                            TextField(language.tr("اكتب رسالتك هنا…", "Type your message…"), text: $draftText)
                                 .font(YabaTypography.bodyLarge)
                                 .padding(.horizontal, 14)
                                 .frame(height: 44)
@@ -154,7 +160,7 @@ struct TripChatView: View {
                                 draftText = ""
                                 Task { await sendMessage(text) }
                             } label: {
-                                Text(isArabic ? "إرسال" : "Send")
+                                Text(language.tr("إرسال", "Send"))
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .foregroundColor(YabaColors.pureWhite)
                                     .padding(.horizontal, 16)
@@ -187,7 +193,7 @@ struct TripChatView: View {
                         } label: {
                             Image(systemName: "phone.fill")
                         }
-                        .accessibilityLabel(isArabic ? "اتصال" : "Call")
+                        .accessibilityLabel(language.tr("اتصال", "Call"))
 
                         Button {
                             Task { await triggerCallOrSms(isSms: true) }
@@ -239,7 +245,11 @@ struct TripChatView: View {
                             .yabaTabularNumerals()
                     }
                     if isMine {
-                        Text(msg.readAt != nil ? "تمت القراءة" : "تم الإرسال")
+                        Text(
+                            msg.readAt != nil
+                                ? language.tr("تمت القراءة", "Read")
+                                : language.tr("تم الإرسال", "Sent")
+                        )
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(msg.readAt != nil ? YabaColors.turquoiseDeep : palette.onSurfaceVariant)
                     }
@@ -258,9 +268,9 @@ struct TripChatView: View {
             messages = fetched.sorted { $0.createdAt < $1.createdAt }
             try? await sessionStore.apiClient.markTripMessagesRead(tripId: trip.tripId)
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -332,9 +342,9 @@ struct TripChatView: View {
                 )
             }
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -342,7 +352,7 @@ struct TripChatView: View {
         do {
             let contact = try await sessionStore.apiClient.fetchActiveTripContact(tripId: trip.tripId)
             guard let phone = contact.phoneNumber?.filter({ $0.isNumber || $0 == "+" }), !phone.isEmpty else {
-                errorMessage = "رقم التواصل غير متاح لهذه الرحلة حالياً."
+                errorMessage = language.tr("رقم التواصل غير متاح لهذه الرحلة حالياً.", "Contact number is unavailable for this trip right now.")
                 return
             }
             if isSms {
@@ -353,9 +363,9 @@ struct TripChatView: View {
                 openURL(url)
             }
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

@@ -407,9 +407,9 @@ final class PassengerSessionStore: ObservableObject {
             }
             return nil
         } catch let apiError as ApiError {
-            return apiError.localizedMessage(isArabic: language.isRTL)
+            return apiError.localizedMessage(for: language)
         } catch {
-            return ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            return ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 

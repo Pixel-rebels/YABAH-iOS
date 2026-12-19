@@ -33,6 +33,14 @@ public struct VehicleClassOption: Codable, Sendable, Equatable, Identifiable {
         self.isEnabledOnServer = c.decodeFlexibleBoolIfPresent(forKey: .isEnabledOnServer) ?? true
         self.sortOrder = c.decodeFlexibleIntIfPresent(forKey: .sortOrder) ?? 0
     }
+
+    public func localizedName(for language: YabaAppLanguage) -> String {
+        language.tr(nameAr, nameEn)
+    }
+
+    public func localizedDescription(for language: YabaAppLanguage) -> String {
+        language.tr(descriptionAr, nameEn)
+    }
 }
 
 // MARK: - Route Preview (`taxi-passenger-route`)

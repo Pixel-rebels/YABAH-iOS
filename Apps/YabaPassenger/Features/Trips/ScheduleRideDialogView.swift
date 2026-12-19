@@ -48,14 +48,12 @@ struct CreateScheduledRideDialog: View {
     }
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // Pickup summary
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(isArabic ? "نقطة الانطلاق" : "Pickup")
+                        Text(language.tr("نقطة الانطلاق", "Pickup"))
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(palette.onSurfaceVariant)
                         Text(pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
@@ -68,7 +66,7 @@ struct CreateScheduledRideDialog: View {
 
                     // Dropoff selector via savedPlaces quick chips or current dropoff
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(isArabic ? "الوجهة" : "Destination")
+                        Text(language.tr("الوجهة", "Destination"))
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(palette.onSurfaceVariant)
 
@@ -109,21 +107,21 @@ struct CreateScheduledRideDialog: View {
 
                     // Baghdad Date Pills (Today / Tomorrow / +2 Days)
                     HStack(spacing: 8) {
-                        dayChip(0, title: isArabic ? "اليوم" : "Today")
-                        dayChip(1, title: isArabic ? "غداً" : "Tomorrow")
-                        dayChip(2, title: isArabic ? "بعد غد" : "In 2 days")
+                        dayChip(0, title: language.tr("اليوم", "Today"))
+                        dayChip(1, title: language.tr("غداً", "Tomorrow"))
+                        dayChip(2, title: language.tr("بعد غد", "In 2 days"))
                     }
 
                     // Quick Offsets (+30m, +1h, +2h)
                     HStack(spacing: 8) {
-                        offsetChip(minutes: 30, title: "+30 د")
-                        offsetChip(minutes: 60, title: "+1 س")
-                        offsetChip(minutes: 120, title: "+2 س")
+                        offsetChip(minutes: 30, title: language.tr("+30 د", "+30m"))
+                        offsetChip(minutes: 60, title: language.tr("+1 س", "+1h"))
+                        offsetChip(minutes: 120, title: language.tr("+2 س", "+2h"))
                     }
 
                     // Hour Stepper & Quarter-hour Chips
                     HStack {
-                        Text(isArabic ? "الساعة (توقيت بغداد):" : "Hour (Baghdad):")
+                        Text(language.tr("الساعة (توقيت بغداد):", "Hour (Baghdad):"))
                             .font(YabaTypography.titleSmallBold)
                         Spacer()
                         Stepper("\(String(format: "%02d", selectedHour)):\(String(format: "%02d", selectedMinute))", value: $selectedHour, in: 0...23)
@@ -156,18 +154,18 @@ struct CreateScheduledRideDialog: View {
 
                     // Vehicle Tiers (`ScheduleRideDialog.kt`: taxi / comfort / prime)
                     HStack(spacing: 8) {
-                        tierPill("taxi", title: isArabic ? "تكسي" : "Taxi", mult: "1.0x")
-                        tierPill("comfort", title: isArabic ? "كومفورت" : "Comfort", mult: "1.25x")
-                        tierPill("prime", title: isArabic ? "برايم" : "Prime", mult: "1.5x")
+                        tierPill("taxi", title: language.tr("تكسي", "Taxi"), mult: "1.0x")
+                        tierPill("comfort", title: language.tr("كومفورت", "Comfort"), mult: "1.25x")
+                        tierPill("prime", title: language.tr("برايم", "Prime"), mult: "1.5x")
                     }
 
                     if let est = estimatedFareIqd {
                         HStack {
-                            Text(isArabic ? "الأجرة التقديرية المبدئية" : "Estimated fare")
+                            Text(language.tr("الأجرة التقديرية المبدئية", "Estimated fare"))
                                 .font(YabaTypography.bodyMedium)
                                 .foregroundColor(palette.onSurfaceVariant)
                             Spacer()
-                            Text("\(est) د.ع")
+                            Text(language.currency(est))
                                 .font(YabaTypography.titleMediumExtraBold)
                                 .yabaTabularNumerals()
                                 .foregroundColor(YabaColors.baghdadGreen)
@@ -177,8 +175,8 @@ struct CreateScheduledRideDialog: View {
                     }
 
                     YabaTextField(
-                        title: isArabic ? "ملاحظة للكابتن (اختياري)" : "Note (optional)",
-                        placeholder: isArabic ? "أي تفاصيل إضافية..." : "Extra details...",
+                        title: language.tr("ملاحظة للكابتن (اختياري)", "Note (optional)"),
+                        placeholder: language.tr("أي تفاصيل إضافية...", "Extra details..."),
                         text: Binding(
                             get: { notes },
                             set: { notes = String($0.prefix(200)) }
@@ -192,17 +190,17 @@ struct CreateScheduledRideDialog: View {
                     }
 
                     YabaPrimaryButton(
-                        isArabic ? "تأكيد جدولة الرحلة" : "Confirm Scheduled Ride",
+                        language.tr("تأكيد جدولة الرحلة", "Confirm Scheduled Ride"),
                         isLoading: isSubmitting,
                         isEnabled: dropoffPoint != nil
                     ) {
-                        Task { await submit(isArabic: isArabic) }
+                        Task { await submit() }
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "جدولة رحلة مسبقة" : "Schedule a Ride")
+            .navigationTitle(language.tr("جدولة رحلة مسبقة", "Schedule a Ride"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -282,11 +280,14 @@ struct CreateScheduledRideDialog: View {
         .buttonStyle(.plain)
     }
 
-    private func submit(isArabic: Bool) async {
+    private func submit() async {
         errorMessage = nil
         guard let dropoffPoint else { return }
         if GeoMath.distanceMeters(lat1: pickupPoint.lat, lng1: pickupPoint.lng, lat2: dropoffPoint.lat, lng2: dropoffPoint.lng) < 50 {
-            errorMessage = isArabic ? "يجب أن تختلف الوجهة عن نقطة الانطلاق بـ 50 متراً على الأقل." : "Pickup and destination must be at least 50m apart."
+            errorMessage = language.tr(
+                "يجب أن تختلف الوجهة عن نقطة الانطلاق بـ 50 متراً على الأقل.",
+                "Pickup and destination must be at least 50m apart."
+            )
             return
         }
 
@@ -301,7 +302,10 @@ struct CreateScheduledRideDialog: View {
 
         let lead = targetDate.timeIntervalSince(Date())
         guard lead >= 600 && lead <= 14 * 86400 else {
-            errorMessage = isArabic ? "يجب أن يكون الموعد بعد 10 دقائق على الأقل وحتى 14 يوماً." : "Schedule time must be between 10 minutes and 14 days ahead."
+            errorMessage = language.tr(
+                "يجب أن يكون الموعد بعد 10 دقائق على الأقل وحتى 14 يوماً.",
+                "Schedule time must be between 10 minutes and 14 days ahead."
+            )
             return
         }
 
@@ -325,8 +329,10 @@ struct CreateScheduledRideDialog: View {
             )
             onCreated()
             dismiss()
+        } catch let apiError as ApiError {
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

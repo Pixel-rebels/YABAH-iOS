@@ -175,7 +175,7 @@ struct PassengerHomeView: View {
     @State private var recentlyClearedTripIds: [String: Date] = [:]
 
     var body: some View {
-        let isArabic = language.isRTL
+        let isRTL = language.isRTL
 
         ZStack(alignment: .bottom) {
             // 1. Fullscreen Interactive Mapbox Canvas
@@ -224,29 +224,29 @@ struct PassengerHomeView: View {
                     .allowsHitTesting(false)
                     .zIndex(5)
             } else if shouldShowCenterCrosshair {
-                centerCrosshairView(isArabic: isArabic)
+                centerCrosshairView()
                     .allowsHitTesting(false)
                     .zIndex(5)
             }
 
             // 3. Top Header Bar (Menu, City Selector, Notifications, Traffic / Status Pills)
             VStack(spacing: 8) {
-                topHeaderBar(isArabic: isArabic)
+                topHeaderBar(isRTL: isRTL)
 
                 if let route = routePayload, activeTrip == nil, bookingStep != .plan, mapPickTarget == nil {
-                    routeTrafficStatusBar(route: route, isArabic: isArabic)
+                    routeTrafficStatusBar(route: route)
                 }
 
                 if locationManager.isApproximateAccuracy {
-                    approximateLocationBanner(isArabic: isArabic)
+                    approximateLocationBanner()
                 }
 
                 if enforcement.restricted, activeTrip == nil {
-                    restrictionStatusBanner(isArabic: isArabic)
+                    restrictionStatusBanner()
                 }
 
                 if let quote = fareQuote, bookingStep == .selectTier || bookingStep == .paymentAndPromo, activeTrip == nil {
-                    quoteCountdownPill(quote: quote, isArabic: isArabic)
+                    quoteCountdownPill(quote: quote)
                 }
 
                 Spacer()
@@ -262,13 +262,13 @@ struct PassengerHomeView: View {
                 if mapPickTarget == nil {
                     HStack {
                         Spacer()
-                        floatingMapControls(isArabic: isArabic)
+                        floatingMapControls()
                     }
                     .padding(.horizontal, YabaMetrics.Spacing.lg)
                 }
 
                 if let pickTarget = mapPickTarget {
-                    mapPickConfirmationCard(target: pickTarget, isArabic: isArabic)
+                    mapPickConfirmationCard(target: pickTarget)
                 } else if let trip = activeTrip {
                     YabaSheetContainer(
                         topCornerRadius: YabaMetrics.Radius.journeySheet,
@@ -302,7 +302,7 @@ struct PassengerHomeView: View {
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
-                    bookingBottomSheet(isArabic: isArabic)
+                    bookingBottomSheet(isRTL: isRTL)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -327,7 +327,7 @@ struct PassengerHomeView: View {
                         savedPlacesCount: savedPlaces.count,
                         followedTripsCount: followedFamilyTrips.count,
                         unreadNotificationsCount: unreadNotificationsCount,
-                        activeCityLabel: selectedCity.map { isArabic ? $0.nameAr : $0.nameEn },
+                        activeCityLabel: selectedCity.map { $0.nameAr },
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -425,22 +425,22 @@ struct PassengerHomeView: View {
             }
             .environmentObject(sessionStore)
         }
-        .alert(isArabic ? "استيراد موقع من رابط خرائط" : "Import Location from Map Link", isPresented: $showMapsLinkDialog) {
+        .alert(language.tr("استيراد موقع من رابط خرائط", "Import Location from Map Link"), isPresented: $showMapsLinkDialog) {
             TextField("https://maps.app.goo.gl/...", text: $mapsLinkInput)
-            Button(isArabic ? "إلغاء" : "Cancel", role: .cancel) {
+            Button(language.tr("إلغاء", "Cancel"), role: .cancel) {
                 mapsLinkError = nil
             }
-            Button(isArabic ? "تطبيق كوجهة" : "Set Destination") {
+            Button(language.tr("تطبيق كوجهة", "Set Destination")) {
                 if let parsed = parseGoogleMapsLinkCoordinates(mapsLinkInput) {
                     mapsLinkError = nil
                     applyPickedPlace(parsed, for: .dropoff)
                     mapsLinkInput = ""
                 } else {
-                    mapsLinkError = isArabic ? "تعذر استخراج الإحداثيات من الرابط." : "Could not extract coordinates from URL."
+                    mapsLinkError = language.tr("تعذر استخراج الإحداثيات من الرابط.", "Could not extract coordinates from URL.")
                 }
             }
         } message: {
-            Text(mapsLinkError ?? (isArabic ? "الصق رابط خرائط Google أو إحداثيات مثل 33.3152, 44.3661" : "Paste a Google Maps link or coordinates (lat, lng)"))
+            Text(mapsLinkError ?? language.tr("الصق رابط خرائط Google أو إحداثيات مثل 33.3152, 44.3661", "Paste a Google Maps link or coordinates (lat, lng)"))
         }
         .sheet(isPresented: $showAppealSheet) {
             if let restriction = enforcement.restriction {
@@ -455,18 +455,18 @@ struct PassengerHomeView: View {
         }
         // Fare Revision Consent Dialog (driver-initiated destination change / meter revision)
         .sheet(item: $openFareRevision) { revision in
-            fareRevisionConsentSheet(revision: revision, isArabic: isArabic)
+            fareRevisionConsentSheet(revision: revision)
         }
         .alert(
-            isArabic ? "تأكيد تسجيل الخروج" : "Confirm Sign Out",
+            language.tr("تأكيد تسجيل الخروج", "Confirm Sign Out"),
             isPresented: $showLogoutConfirmation
         ) {
-            Button(isArabic ? "إلغاء" : "Cancel", role: .cancel) {}
-            Button(isArabic ? "تسجيل الخروج" : "Sign Out", role: .destructive) {
+            Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
+            Button(language.tr("تسجيل الخروج", "Sign out"), role: .destructive) {
                 Task { await sessionStore.signOut() }
             }
         } message: {
-            Text(isArabic ? "هل أنت متأكد من رغبتك بتسجيل الخروج من حسابك؟" : "Are you sure you want to sign out of your account?")
+            Text(language.tr("هل أنت متأكد من رغبتك بتسجيل الخروج من حسابك؟", "Are you sure you want to sign out of your account?"))
         }
     }
 
@@ -537,7 +537,7 @@ struct PassengerHomeView: View {
     // MARK: - Top Header Bar & Status Pills
 
     @ViewBuilder
-    private func topHeaderBar(isArabic: Bool) -> some View {
+    private func topHeaderBar(isRTL: Bool) -> some View {
         let isPlanningSubStep = (activeTrip == nil && bookingStep != .plan && mapPickTarget == nil)
 
         HStack(spacing: 10) {
@@ -552,7 +552,7 @@ struct PassengerHomeView: View {
                         .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                         .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
                         .overlay(
-                            Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                            Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundColor(palette.onSurface)
                         )
@@ -583,10 +583,10 @@ struct PassengerHomeView: View {
                 let isPickupStage = (pick == .pickup)
                 Text(
                     isPickupStage
-                        ? (isArabic ? "1 / 2 · نقطة الانطلاق" : "1 / 2 · Pickup")
+                        ? language.tr("1 / 2 · نقطة الانطلاق", "1 / 2 · Pickup")
                         : (pick == .secondStop
-                           ? (isArabic ? "التوقف الإضافي" : "Extra stop")
-                           : (isArabic ? "2 / 2 · نقطة الوصول" : "2 / 2 · Destination"))
+                           ? language.tr("التوقف الإضافي", "Extra stop")
+                           : language.tr("2 / 2 · نقطة الوصول", "2 / 2 · Destination"))
                 )
                 .font(YabaTypography.labelLargeExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
@@ -603,7 +603,7 @@ struct PassengerHomeView: View {
                             selectCity(city)
                         } label: {
                             HStack {
-                                Text(isArabic ? city.nameAr : city.nameEn)
+                                Text(city.nameAr)
                                 if selectedCity?.id == city.id {
                                     Image(systemName: "checkmark")
                                 }
@@ -623,7 +623,7 @@ struct PassengerHomeView: View {
                             .fill(YabaColors.baghdadGreen.opacity(0.28))
                             .frame(width: 1, height: 14)
 
-                        Text(selectedCity.map { isArabic ? $0.nameAr : $0.nameEn } ?? (isArabic ? "بغداد" : "Baghdad"))
+                        Text(selectedCity?.nameAr ?? "بغداد")
                             .font(YabaTypography.labelMediumExtraBold)
                             .foregroundColor(YabaColors.baghdadGreen)
                             .lineLimit(1)
@@ -714,7 +714,7 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func routeTrafficStatusBar(route: VerifiedRoutePayload, isArabic: Bool) -> some View {
+    private func routeTrafficStatusBar(route: VerifiedRoutePayload) -> some View {
         let minutes = max(1, Int(ceil(route.durationSeconds / 60.0)))
         let kmText = String(format: "%.1f", route.distanceMeters / 1000.0)
         let ratio = (route.staticDurationSeconds ?? 0) > 0
@@ -729,7 +729,7 @@ struct PassengerHomeView: View {
                 .fill(trafficColor)
                 .frame(width: 9, height: 9)
 
-            Text(isArabic ? "\(minutes) د • \(kmText) كم" : "\(minutes) min • \(kmText) km")
+            Text("\(language.minutesShort(minutes)) • \(language.kmShort(kmText))")
                 .font(YabaTypography.titleSmallExtraBold)
                 .yabaTabularNumerals()
                 .foregroundColor(palette.onSurface)
@@ -738,8 +738,8 @@ struct PassengerHomeView: View {
             if route.trafficAvailable {
                 Text(
                     ratio >= 1.45
-                        ? (isArabic ? "ازدحام" : "Heavy")
-                        : (ratio >= 1.18 ? (isArabic ? "متوسط" : "Moderate") : (isArabic ? "سالك" : "Clear"))
+                        ? language.tr("ازدحام", "Heavy")
+                        : (ratio >= 1.18 ? language.tr("متوسط", "Moderate") : language.tr("سالك", "Clear"))
                 )
                 .font(YabaTypography.labelSmallBold)
                 .foregroundColor(trafficColor)
@@ -755,14 +755,17 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func approximateLocationBanner(isArabic: Bool) -> some View {
+    private func approximateLocationBanner() -> some View {
         HStack(spacing: 8) {
             Image(systemName: "location.slash.fill")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(YabaColors.warningAmber)
-            Text(isArabic
-                 ? "الموقع تقريبي حالياً. فعّل الموقع الدقيق من الإعدادات لدقة وصول الكابتن."
-                 : "Location accuracy is approximate. Enable Precise Location for accurate pickup.")
+            Text(
+                language.tr(
+                    "الموقع تقريبي حالياً. فعّل الموقع الدقيق من الإعدادات لدقة وصول الكابتن.",
+                    "Location accuracy is approximate. Enable Precise Location for accurate pickup."
+                )
+            )
                 .font(YabaTypography.labelSmallBold)
                 .foregroundColor(palette.onSurface)
                 .lineLimit(2)
@@ -775,7 +778,7 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func restrictionStatusBanner(isArabic: Bool) -> some View {
+    private func restrictionStatusBanner() -> some View {
         let rem = enforcement.restriction?.remainingSeconds ?? 0
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -783,10 +786,17 @@ struct PassengerHomeView: View {
                 .foregroundColor(YabaColors.warningAmber)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(isArabic ? "تقييد مؤقت لطلبات الرحلات" : "Temporary Booking Restriction")
+                Text(language.tr("تقييد مؤقت لطلبات الرحلات", "Temporary Booking Restriction"))
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurface)
-                Text(enforcement.restriction?.reasonAr ?? (isArabic ? "متبقي: \(formatCountdown(rem))" : "Remaining: \(formatCountdown(rem))"))
+                Text(
+                    enforcement.restriction?.reasonAr.map { language.tr($0, $0) }
+                        ?? language.tr(
+                            "متبقي: \(formatCountdown(rem))",
+                            "Remaining: \(formatCountdown(rem))",
+                            "ماوە: \(formatCountdown(rem))"
+                        )
+                )
                     .font(YabaTypography.labelSmall)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -796,7 +806,7 @@ struct PassengerHomeView: View {
             Button {
                 showAppealSheet = true
             } label: {
-                Text(isArabic ? "اعتراض" : "Appeal")
+                Text(language.tr("اعتراض", "Appeal"))
                     .font(YabaTypography.labelSmallExtraBold)
                     .foregroundColor(YabaColors.pureWhite)
                     .padding(.horizontal, 10)
@@ -812,7 +822,7 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func quoteCountdownPill(quote: ServerFareQuote, isArabic: Bool) -> some View {
+    private func quoteCountdownPill(quote: ServerFareQuote) -> some View {
         if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso) {
             TimelineView(.periodic(from: .now, by: 1.0)) { context in
                 let remaining = Int(expDate.timeIntervalSince(context.date))
@@ -822,8 +832,12 @@ struct PassengerHomeView: View {
                             .font(.system(size: 12, weight: .bold))
                         Text(
                             remaining > 0
-                                ? (isArabic ? "صلاحية التسعيرة: \(formatCountdown(remaining))" : "Quote expires in \(formatCountdown(remaining))")
-                                : (isArabic ? "انتهت صلاحية التسعيرة — حدّث السعر" : "Quote expired — refresh")
+                                ? language.tr(
+                                    "صلاحية التسعيرة: \(formatCountdown(remaining))",
+                                    "Quote expires in \(formatCountdown(remaining))",
+                                    "ماوەی بەسەرچوونی نرخ: \(formatCountdown(remaining))"
+                                )
+                                : language.tr("انتهت صلاحية التسعيرة — حدّث السعر", "Quote expired — refresh")
                         )
                         .font(YabaTypography.labelSmallBold)
                         .yabaTabularNumerals()
@@ -842,7 +856,7 @@ struct PassengerHomeView: View {
     // MARK: - Map Center Crosshair & Map Pick Card
 
     @ViewBuilder
-    private func centerCrosshairView(isArabic: Bool) -> some View {
+    private func centerCrosshairView() -> some View {
         let isDropoff = (mapPickTarget == .dropoff)
         let isSecondStop = (mapPickTarget == .secondStop)
         let pinColor: Color = isDropoff
@@ -851,8 +865,8 @@ struct PassengerHomeView: View {
 
         VStack(spacing: 6) {
             Text(
-                mapPickTarget?.title(isArabic: isArabic)
-                    ?? (isArabic ? "اسحب الخريطة لتحديد نقطة الانطلاق" : "Drag map to set pickup")
+                mapPickTarget?.title(for: language)
+                    ?? language.tr("اسحب الخريطة لتحديد نقطة الانطلاق", "Drag map to set pickup")
             )
             .font(YabaTypography.labelSmallExtraBold)
             .foregroundColor(YabaColors.pureWhite)
@@ -878,7 +892,7 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func mapPickConfirmationCard(target: PlacePickTarget, isArabic: Bool) -> some View {
+    private func mapPickConfirmationCard(target: PlacePickTarget) -> some View {
         let liveCoord = mapCameraTracker.currentCenter ?? cameraTarget
         let matchingPending = pendingMapPickPoint.flatMap { pending in
             GeoMath.distanceMeters(
@@ -891,7 +905,7 @@ struct PassengerHomeView: View {
         let point = matchingPending ?? LatLngPoint(
             lat: liveCoord.latitude,
             lng: liveCoord.longitude,
-            addressAr: isArabic ? "موقع محدد على الخريطة" : "Pinned location",
+            addressAr: "موقع محدد على الخريطة",
             addressEn: "Pinned location"
         )
 
@@ -902,11 +916,11 @@ struct PassengerHomeView: View {
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(target.title(isArabic: isArabic))
+                    Text(target.title(for: language))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(palette.onSurface)
                     Spacer()
-                    Button(isArabic ? "إلغاء" : "Cancel") {
+                    Button(language.tr("إلغاء", "Cancel")) {
                         mapPickTarget = nil
                         pendingMapPickPoint = nil
                     }
@@ -940,13 +954,13 @@ struct PassengerHomeView: View {
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
 
-                YabaPrimaryButton(isArabic ? "تأكيد النقطة" : "Confirm Location") {
+                YabaPrimaryButton(language.tr("تأكيد النقطة", "Confirm Location")) {
                     let chosenCoord = mapCameraTracker.currentCenter ?? liveCoord
                     let needsLabelResolve = (matchingPending == nil)
                     let resolved = matchingPending ?? LatLngPoint(
                         lat: chosenCoord.latitude,
                         lng: chosenCoord.longitude,
-                        addressAr: isArabic ? "موقع محدد على الخريطة" : "Pinned location",
+                        addressAr: "موقع محدد على الخريطة",
                         addressEn: "Pinned location"
                     )
                     mapPickTarget = nil
@@ -969,7 +983,7 @@ struct PassengerHomeView: View {
     // MARK: - Floating Map Controls (Bottom-End)
 
     @ViewBuilder
-    private func floatingMapControls(isArabic: Bool) -> some View {
+    private func floatingMapControls() -> some View {
         VStack(spacing: 8) {
             // Traffic Toggle
             Button {
@@ -984,24 +998,24 @@ struct PassengerHomeView: View {
 
             // Map Style / Layer Settings Menu
             Menu {
-                Toggle(isArabic ? "خريطة داكنة" : "Dark map", isOn: Binding(
+                Toggle(language.tr("خريطة داكنة", "Dark map"), isOn: Binding(
                     get: { isDarkMapOverride ?? (colorScheme == .dark) },
                     set: { isDarkMapOverride = $0 }
                 ))
-                Toggle(isArabic ? "مباني ثلاثية الأبعاد" : "3D buildings", isOn: $show3dBuildings)
-                Toggle(isArabic ? "عرض الكباتن القريبين" : "Nearby cars", isOn: $showNearbyCars)
+                Toggle(language.tr("مباني ثلاثية الأبعاد", "3D buildings"), isOn: $show3dBuildings)
+                Toggle(language.tr("عرض الكباتن القريبين", "Nearby cars"), isOn: $showNearbyCars)
                 Divider()
                 Button {
                     cameraZoom = min(18.5, cameraZoom + 1.0)
                     cameraCommandId += 1
                 } label: {
-                    Label(isArabic ? "تكبير (+)" : "Zoom in", systemImage: "plus.magnifyingglass")
+                    Label(language.tr("تكبير (+)", "Zoom in"), systemImage: "plus.magnifyingglass")
                 }
                 Button {
                     cameraZoom = max(10.0, cameraZoom - 1.0)
                     cameraCommandId += 1
                 } label: {
-                    Label(isArabic ? "تصغير (-)" : "Zoom out", systemImage: "minus.magnifyingglass")
+                    Label(language.tr("تصغير (-)", "Zoom out"), systemImage: "minus.magnifyingglass")
                 }
             } label: {
                 mapControlIcon(systemName: "map.fill", tint: palette.onSurface)
@@ -1033,7 +1047,7 @@ struct PassengerHomeView: View {
     // MARK: - 3-State Draggable Booking Sheet
 
     @ViewBuilder
-    private func bookingBottomSheet(isArabic: Bool) -> some View {
+    private func bookingBottomSheet(isRTL: Bool) -> some View {
         let baseHeight = sheetDetent.height(for: bookingStep)
         let effectiveHeight = max(
             YabaMetrics.Height.sheetCollapsed,
@@ -1050,13 +1064,13 @@ struct PassengerHomeView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         switch bookingStep {
                         case .plan:
-                            planStepContent(isArabic: isArabic)
+                            planStepContent()
                         case .confirmRoute:
-                            confirmRouteStepContent(isArabic: isArabic)
+                            confirmRouteStepContent(isRTL: isRTL)
                         case .selectTier:
-                            selectTierStepContent(isArabic: isArabic)
+                            selectTierStepContent(isRTL: isRTL)
                         case .paymentAndPromo:
-                            paymentAndPromoStepContent(isArabic: isArabic)
+                            paymentAndPromoStepContent(isRTL: isRTL)
                         }
                     }
                     .padding(.bottom, 22)
@@ -1074,7 +1088,7 @@ struct PassengerHomeView: View {
                 .onEnded { value in
                     let dx = value.translation.width
                     let dy = value.translation.height
-                    if bookingStep != .plan && abs(dy) < 40 && ((isArabic && dx < -70) || (!isArabic && dx > 70)) {
+                    if bookingStep != .plan && abs(dy) < 40 && ((isRTL && dx < -70) || (!isRTL && dx > 70)) {
                         stepBackFromBooking()
                         return
                     }
@@ -1092,10 +1106,10 @@ struct PassengerHomeView: View {
     // MARK: - Step 1: Plan / Where To (`PlanRouteStepCard` vc23)
 
     @ViewBuilder
-    private func planStepContent(isArabic: Bool) -> some View {
+    private func planStepContent() -> some View {
         // Minimal calm header row + SandBeige "الآن / جدولة" Pill
         HStack {
-            Text(isArabic ? "جاهز لمشوارك؟" : "Ready to ride?")
+            Text(language.tr("جاهز لمشوارك؟", "Ready to ride?"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
             Spacer()
@@ -1107,7 +1121,7 @@ struct PassengerHomeView: View {
                         Image(systemName: "clock.fill")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(YabaColors.baghdadGreen)
-                        Text(isArabic ? "الآن / جدولة" : "Now / Schedule")
+                        Text(language.tr("الآن / جدولة", "Now / Schedule"))
                             .font(YabaTypography.labelSmallExtraBold)
                             .foregroundColor(YabaColors.baghdadGreenDeep)
                     }
@@ -1127,7 +1141,7 @@ struct PassengerHomeView: View {
                 .frame(width: 10, height: 10)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(isArabic ? "نقطة الانطلاق المثبتة" : "Pinned pickup")
+                Text(language.tr("نقطة الانطلاق المثبتة", "Pinned pickup"))
                     .font(YabaTypography.labelSmall)
                     .foregroundColor(palette.onSurfaceVariant)
                     .lineLimit(1)
@@ -1153,7 +1167,7 @@ struct PassengerHomeView: View {
             Button {
                 beginMapPickMode(for: .pickup)
             } label: {
-                Text(isArabic ? "تعديل" : "Edit")
+                Text(language.tr("تعديل", "Edit"))
                     .font(YabaTypography.labelSmallExtraBold)
                     .foregroundColor(YabaColors.baghdadGreen)
                     .padding(.horizontal, 10)
@@ -1184,7 +1198,7 @@ struct PassengerHomeView: View {
                     .foregroundColor(YabaColors.sandBeigeLight)
                 Text(
                     dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                        ?? (isArabic ? "إلى أين؟" : "Where to?")
+                        ?? language.tr("إلى أين؟", "Where to?")
                 )
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
@@ -1209,7 +1223,7 @@ struct PassengerHomeView: View {
                     Image(systemName: "link")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(YabaColors.baghdadGreen)
-                    Text(isArabic ? "رابط خريطة" : "Maps link")
+                    Text(language.tr("رابط خريطة", "Maps link"))
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)
@@ -1231,7 +1245,7 @@ struct PassengerHomeView: View {
                     Image(systemName: showInlineFamilyCard ? "checkmark" : "figure.2.and.child.holdinghands")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : YabaColors.baghdadGreen)
-                    Text(isArabic ? "أطلب لأهلي" : "For family")
+                    Text(language.tr("أطلب لأهلي", "For family"))
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : palette.onSurface)
                         .lineLimit(1)
@@ -1250,7 +1264,7 @@ struct PassengerHomeView: View {
                     Image(systemName: "mappin.and.ellipse")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(YabaColors.historicGold)
-                    Text(isArabic ? "الخريطة" : "Map")
+                    Text(language.tr("الخريطة", "Map"))
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)
@@ -1265,12 +1279,12 @@ struct PassengerHomeView: View {
 
         if showInlineFamilyCard {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(isArabic ? "حجز لشخص آخر (لأهلي / ضيف)" : "Riding for someone else", isOn: $bookingForOther)
+                Toggle(language.tr("حجز لشخص آخر (لأهلي / ضيف)", "Riding for someone else"), isOn: $bookingForOther)
                     .font(YabaTypography.bodySmallBold)
                     .tint(YabaColors.baghdadGreen)
                 if bookingForOther {
-                    YabaTextField(title: "", placeholder: isArabic ? "اسم الراكب" : "Rider name", text: $riderDisplayName)
-                    YabaTextField(title: "", placeholder: isArabic ? "رقم هاتف الراكب (اختياري)" : "Rider phone (optional)", text: $riderContactPhone, keyboardType: .phonePad)
+                    YabaTextField(title: "", placeholder: language.tr("اسم الراكب", "Rider name"), text: $riderDisplayName)
+                    YabaTextField(title: "", placeholder: language.tr("رقم هاتف الراكب (اختياري)", "Rider phone (optional)"), text: $riderContactPhone, keyboardType: .phonePad)
                 }
             }
             .padding(12)
@@ -1279,15 +1293,15 @@ struct PassengerHomeView: View {
 
         // Trip Mode Selector (oneWay / twoStops / roundTrip)
         HStack(spacing: 8) {
-            tripModeChip(.oneWay, title: isArabic ? "ذهاب فقط" : "One-way")
-            tripModeChip(.twoStops, title: isArabic ? "وجهتين" : "Two stops")
-            tripModeChip(.roundTrip, title: isArabic ? "ذهاب وإياب" : "Round trip")
+            tripModeChip(.oneWay, title: language.tr("ذهاب فقط", "One-way"))
+            tripModeChip(.twoStops, title: language.tr("وجهتين", "Two stops"))
+            tripModeChip(.roundTrip, title: language.tr("ذهاب وإياب", "Round trip"))
         }
 
         // Saved Commutes & Saved Places / Recent Destinations (100% real data from backend)
         if !savedCommutes.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(isArabic ? "مشاويرك المعتادة" : "Saved Commutes")
+                Text(language.tr("مشاويرك المعتادة", "Saved Commutes"))
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurfaceVariant)
 
@@ -1322,11 +1336,11 @@ struct PassengerHomeView: View {
         if !savedPlaces.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(isArabic ? "الأماكن المحفوظة" : "Saved Places")
+                    Text(language.tr("الأماكن المحفوظة", "Saved Places"))
                         .font(YabaTypography.labelLargeBold)
                         .foregroundColor(palette.onSurfaceVariant)
                     Spacer()
-                    Button(isArabic ? "إدارة" : "Manage") {
+                    Button(language.tr("إدارة", "Manage")) {
                         tripSheetInitialFilter = .places
                         openSheetRoute(.savedPlaces)
                     }
@@ -1373,7 +1387,7 @@ struct PassengerHomeView: View {
 
         if savedPlaces.isEmpty, !recentDestinations.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(isArabic ? "وجهاتك الأخيرة" : "Recent Destinations")
+                Text(language.tr("وجهاتك الأخيرة", "Recent Destinations"))
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurfaceVariant)
                 ForEach(recentDestinations.prefix(3)) { rec in
@@ -1404,21 +1418,21 @@ struct PassengerHomeView: View {
     // MARK: - Step 2: Confirm Route
 
     @ViewBuilder
-    private func confirmRouteStepContent(isArabic: Bool) -> some View {
+    private func confirmRouteStepContent(isRTL: Bool) -> some View {
         HStack {
             Button {
                 stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isArabic ? "رجوع" : "Back")
+            .accessibilityLabel(language.tr("رجوع", "Back"))
 
-            Text(isArabic ? "مراجعة المسار" : "Review Route")
+            Text(language.tr("مراجعة المسار", "Review Route"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
@@ -1444,7 +1458,7 @@ struct PassengerHomeView: View {
             routeStopRow(
                 dotColor: YabaColors.baghdadGreen,
                 badgeNumber: nil,
-                label: isArabic ? "نقطة الانطلاق" : "Pickup",
+                label: language.tr("نقطة الانطلاق", "Pickup"),
                 value: pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr,
                 onTap: { activeSearchSheet = ActiveSearchTarget(target: .pickup) },
                 onMapTap: { beginMapPickMode(for: .pickup) }
@@ -1454,9 +1468,9 @@ struct PassengerHomeView: View {
                 routeStopRow(
                     dotColor: YabaColors.historicGold,
                     badgeNumber: 1,
-                    label: isArabic ? "التوقف الأول" : "First stop",
+                    label: language.tr("التوقف الأول", "First stop"),
                     value: secondStopPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                        ?? (isArabic ? "اضغط لاختيار التوقف الأول" : "Tap to choose first stop"),
+                        ?? language.tr("اضغط لاختيار التوقف الأول", "Tap to choose first stop"),
                     onTap: { activeSearchSheet = ActiveSearchTarget(target: .secondStop) },
                     onMapTap: { beginMapPickMode(for: .secondStop) }
                 )
@@ -1465,9 +1479,9 @@ struct PassengerHomeView: View {
             routeStopRow(
                 dotColor: tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.historicGold,
                 badgeNumber: tripMode == .twoStops ? 2 : nil,
-                label: tripMode == .twoStops ? (isArabic ? "الوجهة النهائية" : "Final dropoff") : (isArabic ? "الوجهة" : "Dropoff"),
+                label: tripMode == .twoStops ? language.tr("الوجهة النهائية", "Final dropoff") : language.tr("الوجهة", "Dropoff"),
                 value: dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                    ?? (isArabic ? "اختر الوجهة" : "Choose destination"),
+                    ?? language.tr("اختر الوجهة", "Choose destination"),
                 onTap: { activeSearchSheet = ActiveSearchTarget(target: .dropoff) },
                 onMapTap: { beginMapPickMode(for: .dropoff) }
             )
@@ -1480,11 +1494,17 @@ struct PassengerHomeView: View {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .foregroundColor(YabaColors.turquoiseDeep)
-                Text(isArabic ? "عكس ترتيب الوجهتين يوفر حوالي \(savedKm) كم" : "Swapping stops saves ~\(savedKm) km")
+                Text(
+                    language.tr(
+                        "عكس ترتيب الوجهتين يوفر حوالي \(savedKm) كم",
+                        "Swapping stops saves ~\(savedKm) km",
+                        "پێچەوانەکردنەوەی ڕیزبەندی دوو شوێنەکە نزیکەی \(savedKm) کم دەگەڕێنێتەوە"
+                    )
+                )
                     .font(YabaTypography.labelMediumBold)
                     .foregroundColor(palette.onSurface)
                 Spacer()
-                Button(isArabic ? "عكس" : "Swap") {
+                Button(language.tr("عكس", "Swap")) {
                     secondStopPoint = drop
                     dropoffPoint = stop
                     routePayload = nil
@@ -1501,7 +1521,7 @@ struct PassengerHomeView: View {
         if isLoadingRoute {
             HStack(spacing: 8) {
                 ProgressView().tint(YabaColors.turquoise)
-                Text(isArabic ? "جاري حساب المسار وحالة السير..." : "Calculating route & live traffic...")
+                Text(language.tr("جاري حساب المسار وحالة السير...", "Calculating route & live traffic..."))
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -1511,7 +1531,7 @@ struct PassengerHomeView: View {
                     .font(YabaTypography.bodySmallBold)
                     .foregroundColor(YabaColors.dangerRed)
                 Spacer()
-                Button(isArabic ? "إعادة المحاولة" : "Retry") {
+                Button(language.tr("إعادة المحاولة", "Retry")) {
                     Task { await fetchPreviewRoute() }
                 }
                 .font(YabaTypography.labelLargeBold)
@@ -1523,11 +1543,23 @@ struct PassengerHomeView: View {
             let mins = max(1, Int(ceil(route.durationSeconds / 60.0)))
             let km = String(format: "%.1f", route.distanceMeters / 1000.0)
             HStack {
-                Text(isArabic ? "المسافة التقريبية: \(km) كم" : "Est. distance: \(km) km")
+                Text(
+                    language.tr(
+                        "المسافة التقريبية: \(km) كم",
+                        "Est. distance: \(km) km",
+                        "دووری نزیکەیی: \(km) کم"
+                    )
+                )
                     .font(YabaTypography.bodyMediumBold)
                     .foregroundColor(palette.onSurface)
                 Spacer()
-                Text(isArabic ? "الزمن المتوقع: \(mins) دقيقة" : "Est. time: \(mins) min")
+                Text(
+                    language.tr(
+                        "الزمن المتوقع: \(mins) دقيقة",
+                        "Est. time: \(mins) min",
+                        "کاتی چاوەڕوانکراو: \(mins) خولەک"
+                    )
+                )
                     .font(YabaTypography.bodyMediumBold)
                     .yabaTabularNumerals()
                     .foregroundColor(YabaColors.turquoiseDeep)
@@ -1537,7 +1569,7 @@ struct PassengerHomeView: View {
         }
 
         YabaPrimaryButton(
-            isArabic ? "عرض الأسعار واختيار الفئة" : "View Fares & Choose Vehicle",
+            language.tr("عرض الأسعار واختيار الفئة", "View Fares & Choose Vehicle"),
             isLoading: isLoadingQuote,
             isEnabled: dropoffPoint != nil && (tripMode != .twoStops || secondStopPoint != nil)
         ) {
@@ -1548,21 +1580,21 @@ struct PassengerHomeView: View {
     // MARK: - Step 3: Select Tier & Ride Options
 
     @ViewBuilder
-    private func selectTierStepContent(isArabic: Bool) -> some View {
+    private func selectTierStepContent(isRTL: Bool) -> some View {
         HStack {
             Button {
                 stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isArabic ? "رجوع" : "Back")
+            .accessibilityLabel(language.tr("رجوع", "Back"))
 
-            Text(isArabic ? "اختر فئة السيارة" : "Choose Your Ride")
+            Text(language.tr("اختر فئة السيارة", "Choose Your Ride"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
@@ -1583,7 +1615,7 @@ struct PassengerHomeView: View {
                 Text(quoteError)
                     .font(YabaTypography.bodySmallBold)
                     .foregroundColor(YabaColors.dangerRed)
-                Button(isArabic ? "إعادة تسعير الرحلة" : "Re-quote Fare") {
+                Button(language.tr("إعادة تسعير الرحلة", "Re-quote Fare")) {
                     Task { await loadQuoteAndAdvanceToTiers() }
                 }
                 .font(YabaTypography.labelLargeBold)
@@ -1595,11 +1627,11 @@ struct PassengerHomeView: View {
 
         let tiers = resolvedTierOptions()
         if isLoadingQuote {
-            ProgressView(isArabic ? "جاري تسعير الرحلة..." : "Fetching official fare quote...")
+            ProgressView(language.tr("جاري تسعير الرحلة...", "Fetching official fare quote..."))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
         } else if tiers.isEmpty {
-            Text(isArabic ? "لا توجد فئات متاحة حالياً لهذا المسار." : "No vehicle classes available for this route.")
+            Text(language.tr("لا توجد فئات متاحة حالياً لهذا المسار.", "No vehicle classes available for this route."))
                 .font(YabaTypography.bodyMedium)
                 .foregroundColor(palette.onSurfaceVariant)
         } else {
@@ -1621,22 +1653,22 @@ struct PassengerHomeView: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(isArabic ? tier.nameAr : tier.nameEn)
+                                    Text(language.tr(tier.nameAr, tier.nameEn))
                                         .font(YabaTypography.titleSmallExtraBold)
                                         .foregroundColor(palette.onSurface)
                                     if tier.code.lowercased() == "taxi" {
-                                        Text(isArabic ? "الأكثر طلباً" : "Popular")
+                                        Text(language.tr("الأكثر طلباً", "Popular"))
                                             .font(YabaTypography.labelSmallBold)
                                             .foregroundColor(YabaColors.pureWhite)
                                             .padding(.horizontal, 7)
                                             .padding(.vertical, 2)
                                             .background(Capsule().fill(YabaColors.historicGold))
                                     }
-                                    Text("• \(tier.capacity) \(isArabic ? "مقاعد" : "seats")")
+                                    Text("• \(tier.capacity) \(language.tr("مقاعد", "seats", "کورسی"))")
                                         .font(YabaTypography.labelSmall)
                                         .foregroundColor(palette.onSurfaceVariant)
                                 }
-                                Text(tier.descriptionAr)
+                                Text(language.tr(tier.descriptionAr, tier.descriptionAr))
                                     .font(YabaTypography.labelSmall)
                                     .foregroundColor(palette.onSurfaceVariant)
                                     .lineLimit(1)
@@ -1649,7 +1681,7 @@ struct PassengerHomeView: View {
                                     .font(YabaTypography.titleMediumExtraBold)
                                     .yabaTabularNumerals()
                                     .foregroundColor(isSelected ? YabaColors.turquoiseDeep : palette.onSurface)
-                                Text(isArabic ? "د.ع" : "IQD")
+                                Text(language.tr("د.ع", "IQD"))
                                     .font(YabaTypography.labelSmallBold)
                                     .foregroundColor(palette.onSurfaceVariant)
                             }
@@ -1678,17 +1710,29 @@ struct PassengerHomeView: View {
                 HStack {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .foregroundColor(YabaColors.baghdadGreen)
-                    Text(isArabic ? "رحلة ذهاب وإياب (خصم 30% على العودة + \(freeMins) د انتظار مجاني)" : "Round-trip (30% off return + \(freeMins)m free wait)")
+                    Text(
+                        language.tr(
+                            "رحلة ذهاب وإياب (خصم 30% على العودة + \(freeMins) د انتظار مجاني)",
+                            "Round-trip (30% off return + \(freeMins)m free wait)",
+                            "گەشتی چوون و گەڕانەوە (٣٠٪ داشکاندن لە گەڕانەوە + \(freeMins) خ چاوەڕوانی خۆڕایی)"
+                        )
+                    )
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(YabaColors.baghdadGreen)
                 }
                 HStack {
-                    Text(isArabic ? "الذهاب: \(outbound) د.ع • العودة: \(returnFare) د.ع" : "Out: \(outbound) • Return: \(returnFare)")
+                    Text(
+                        language.tr(
+                            "الذهاب: \(outbound) د.ع • العودة: \(returnFare) د.ع",
+                            "Out: \(outbound) IQD • Return: \(returnFare) IQD",
+                            "چوون: \(outbound) د.ع • گەڕانەوە: \(returnFare) د.ع"
+                        )
+                    )
                         .font(YabaTypography.labelSmall)
                         .yabaTabularNumerals()
                         .foregroundColor(palette.onSurfaceVariant)
                     Spacer()
-                    Text("250 د.ع / 3 د بعد المجاني")
+                    Text(language.tr("250 د.ع / 3 د بعد المجاني", "250 IQD / 3m after free"))
                         .font(YabaTypography.labelSmall)
                         .foregroundColor(palette.onSurfaceVariant)
                 }
@@ -1703,15 +1747,15 @@ struct PassengerHomeView: View {
                 // Ride Preferences (`quiet_ride`, `ac_on`, `luggage`, `non_smoking`)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ridePrefChip("quiet_ride", label: isArabic ? "هدوء" : "Quiet")
-                        ridePrefChip("ac_on", label: isArabic ? "تبريد" : "A/C")
-                        ridePrefChip("luggage", label: isArabic ? "أمتعة" : "Luggage")
-                        ridePrefChip("non_smoking", label: isArabic ? "بدون تدخين" : "No smoking")
+                        ridePrefChip("quiet_ride", label: language.tr("هدوء", "Quiet"))
+                        ridePrefChip("ac_on", label: language.tr("تبريد", "A/C"))
+                        ridePrefChip("luggage", label: language.tr("أمتعة", "Luggage"))
+                        ridePrefChip("non_smoking", label: language.tr("بدون تدخين", "No smoking"))
                     }
                 }
 
                 HStack {
-                    Text(isArabic ? "عدد الركاب" : "Passengers")
+                    Text(language.tr("عدد الركاب", "Passengers"))
                         .font(YabaTypography.titleSmallBold)
                     Spacer()
                     Stepper("\(passengerCount)", value: $passengerCount, in: 1...max(1, selectedTierCapacity(tiers: tiers)))
@@ -1721,27 +1765,27 @@ struct PassengerHomeView: View {
                         .yabaTabularNumerals()
                 }
 
-                Toggle(isArabic ? "حجز عائلي" : "Family ride", isOn: $familyRide)
+                Toggle(language.tr("حجز عائلي", "Family ride"), isOn: $familyRide)
                     .font(YabaTypography.bodyMedium)
                     .tint(YabaColors.turquoise)
 
-                Toggle(isArabic ? "حجز لشخص آخر" : "Booking for someone else", isOn: $bookingForOther)
+                Toggle(language.tr("حجز لشخص آخر", "Booking for someone else"), isOn: $bookingForOther)
                     .font(YabaTypography.bodyMedium)
                     .tint(YabaColors.turquoise)
 
                 if bookingForOther {
-                    YabaTextField(title: "", placeholder: isArabic ? "اسم الراكب" : "Rider name", text: $riderDisplayName)
-                    YabaTextField(title: "", placeholder: isArabic ? "رقم هاتف الراكب (اختياري)" : "Rider phone (optional)", text: $riderContactPhone, keyboardType: .phonePad)
+                    YabaTextField(title: "", placeholder: language.tr("اسم الراكب", "Rider name"), text: $riderDisplayName)
+                    YabaTextField(title: "", placeholder: language.tr("رقم هاتف الراكب (اختياري)", "Rider phone (optional)"), text: $riderContactPhone, keyboardType: .phonePad)
                 }
 
-                YabaTextField(title: "", placeholder: isArabic ? "ملاحظة للكابتن أو علامة دالة..." : "Note or landmark for captain...", text: $passengerNote)
+                YabaTextField(title: "", placeholder: language.tr("ملاحظة للكابتن أو علامة دالة...", "Note or landmark for captain..."), text: $passengerNote)
 
-                Toggle(isArabic ? "حفظ كمشوار معتاد" : "Save as frequent commute", isOn: $saveAsCommute)
+                Toggle(language.tr("حفظ كمشوار معتاد", "Save as frequent commute"), isOn: $saveAsCommute)
                     .font(YabaTypography.bodyMedium)
                     .tint(YabaColors.turquoise)
 
                 if saveAsCommute {
-                    YabaTextField(title: "", placeholder: isArabic ? "اسم المشوار (مثلاً: الدوام، الجامعة)" : "Commute label", text: $commuteLabel)
+                    YabaTextField(title: "", placeholder: language.tr("اسم المشوار (مثلاً: الدوام، الجامعة)", "Commute label"), text: $commuteLabel)
                 }
             }
             .padding(.top, 8)
@@ -1749,7 +1793,7 @@ struct PassengerHomeView: View {
             HStack {
                 Image(systemName: "slider.horizontal.3")
                     .foregroundColor(YabaColors.turquoise)
-                Text(isArabic ? "خيارات إضافية (ركاب / عائلي / ملاحظة)" : "Extra options (passengers / family / note)")
+                Text(language.tr("خيارات إضافية (ركاب / عائلي / ملاحظة)", "Extra options (passengers / family / note)"))
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurface)
             }
@@ -1758,7 +1802,7 @@ struct PassengerHomeView: View {
         .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
 
         YabaPrimaryButton(
-            isArabic ? "التالي: الدفع وتأكيد الطلب" : "Next: Payment & Confirm",
+            language.tr("التالي: الدفع وتأكيد الطلب", "Next: Payment & Confirm"),
             isEnabled: fareQuote != nil && !tiers.isEmpty
         ) {
             withAnimation {
@@ -1771,7 +1815,7 @@ struct PassengerHomeView: View {
     // MARK: - Step 4: Payment, Promo & Confirm Booking
 
     @ViewBuilder
-    private func paymentAndPromoStepContent(isArabic: Bool) -> some View {
+    private func paymentAndPromoStepContent(isRTL: Bool) -> some View {
         let tiers = resolvedTierOptions()
         let selectedTier = tiers.first(where: { $0.code == selectedVehicleClassCode }) ?? tiers.first
         let baseFare = selectedTier?.fareIqd ?? fareQuote?.estimatedFareIqd ?? 0
@@ -1781,16 +1825,16 @@ struct PassengerHomeView: View {
             Button {
                 stepBackFromBooking()
             } label: {
-                Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(palette.onSurface)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(palette.surfaceVariant))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isArabic ? "رجوع" : "Back")
+            .accessibilityLabel(language.tr("رجوع", "Back"))
 
-            Text(isArabic ? "الدفع وتأكيد الرحلة" : "Payment & Confirmation")
+            Text(language.tr("الدفع وتأكيد الرحلة", "Payment & Confirmation"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
@@ -1800,7 +1844,7 @@ struct PassengerHomeView: View {
         // Selected Vehicle & Fare Summary
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(isArabic ? (selectedTier?.nameAr ?? "تكسي") : (selectedTier?.nameEn ?? "Taxi"))
+                Text(language.tr(selectedTier?.nameAr ?? "تكسي", selectedTier?.nameEn ?? "Taxi"))
                     .font(YabaTypography.titleSmallExtraBold)
                     .foregroundColor(palette.onSurface)
                 Text("\(pickupPoint.addressAr) ← \(dropoffPoint?.addressAr ?? "")")
@@ -1810,12 +1854,12 @@ struct PassengerHomeView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(finalFare) د.ع")
+                Text(language.currency(finalFare))
                     .font(YabaTypography.titleLargeExtraBold)
                     .yabaTabularNumerals()
                     .foregroundColor(YabaColors.turquoiseDeep)
                 if promoDiscountIqd > 0 {
-                    Text("\(baseFare) د.ع")
+                    Text(language.currency(baseFare))
                         .font(YabaTypography.labelSmall)
                         .strikethrough()
                         .foregroundColor(palette.onSurfaceVariant)
@@ -1831,10 +1875,10 @@ struct PassengerHomeView: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundColor(YabaColors.baghdadGreen)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isArabic ? "الدفع نقداً عند الوصول" : "Cash on arrival")
+                Text(language.tr("الدفع نقداً عند الوصول", "Cash on arrival"))
                     .font(YabaTypography.titleSmallExtraBold)
                     .foregroundColor(palette.onSurface)
-                Text(isArabic ? "يُدفع المبلغ للكابتن بعد انتهاء المشوار مباشرة" : "Pay your captain directly after arriving")
+                Text(language.tr("يُدفع المبلغ للكابتن بعد انتهاء المشوار مباشرة", "Pay your captain directly after arriving"))
                     .font(YabaTypography.labelSmall)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -1856,13 +1900,17 @@ struct PassengerHomeView: View {
                     .foregroundColor(YabaColors.turquoise)
                 Text(
                     activePromoCode.isEmpty
-                        ? (isArabic ? "إضافة كود خصم" : "Add promo code")
-                        : (isArabic ? "كود الخصم: \(activePromoCode) (- \(promoDiscountIqd) د.ع)" : "Promo: \(activePromoCode)")
+                        ? language.tr("إضافة كود خصم", "Add promo code")
+                        : language.tr(
+                            "كود الخصم: \(activePromoCode) (- \(promoDiscountIqd) د.ع)",
+                            "Promo: \(activePromoCode) (-\(promoDiscountIqd) IQD)",
+                            "کۆدی داشکاندن: \(activePromoCode) (- \(promoDiscountIqd) د.ع)"
+                        )
                 )
                 .font(YabaTypography.labelLargeBold)
                 .foregroundColor(palette.onSurface)
                 Spacer()
-                Image(systemName: isArabic ? "chevron.left" : "chevron.right")
+                Image(systemName: isRTL ? "chevron.left" : "chevron.right")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -1879,7 +1927,7 @@ struct PassengerHomeView: View {
         }
 
         YabaPrimaryButton(
-            isArabic ? "اطلب الكابتن الآن" : "Request Ride Now",
+            language.tr("اطلب الكابتن الآن", "Request Ride Now"),
             isLoading: isSubmittingTrip,
             isEnabled: fareQuote != nil && !enforcement.restricted
         ) {
@@ -2069,45 +2117,50 @@ struct PassengerHomeView: View {
     }
 
     @ViewBuilder
-    private func fareRevisionConsentSheet(revision: FareRevision, isArabic: Bool) -> some View {
+    private func fareRevisionConsentSheet(revision: FareRevision) -> some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text(isArabic ? "طلب تعديل الأجرة والوجهة" : "Fare & Destination Revision")
+                Text(language.tr("طلب تعديل الأجرة والوجهة", "Fare & Destination Revision"))
                     .font(YabaTypography.titleLargeExtraBold)
                     .foregroundColor(palette.onSurface)
 
-                Text(isArabic
-                     ? "تم تعديل مسار الرحلة إلى: \(revision.newDropoffAddress)"
-                     : "Destination updated to: \(revision.newDropoffAddress)")
+                Text(
+                    language.tr(
+                        "تم تعديل مسار الرحلة إلى: \(revision.newDropoffAddress)",
+                        "Destination updated to: \(revision.newDropoffAddress)",
+                        "ڕێڕەوی گەشت گۆڕدرا بۆ: \(revision.newDropoffAddress)"
+                    )
+                )
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
 
                 VStack(spacing: 8) {
                     HStack {
-                        Text(isArabic ? "الأجرة السابقة" : "Previous fare")
+                        Text(language.tr("الأجرة السابقة", "Previous fare"))
                             .font(YabaTypography.bodySmall)
                             .foregroundColor(palette.onSurfaceVariant)
                         Spacer()
-                        Text("\(revision.oldFareIqd) د.ع")
+                        Text(language.currency(revision.oldFareIqd))
                             .font(YabaTypography.titleSmallBold)
                             .yabaTabularNumerals()
                     }
                     HStack {
-                        Text(isArabic ? "الفرق" : "Difference")
+                        Text(language.tr("الفرق", "Difference"))
                             .font(YabaTypography.bodySmall)
                             .foregroundColor(palette.onSurfaceVariant)
                         Spacer()
-                        Text("\(revision.differenceIqd >= 0 ? "+" : "")\(revision.differenceIqd) د.ع")
+                        let diffSign = revision.differenceIqd >= 0 ? "+" : ""
+                        Text("\(diffSign)\(language.currency(revision.differenceIqd))")
                             .font(YabaTypography.titleSmallBold)
                             .yabaTabularNumerals()
                             .foregroundColor(revision.differenceIqd > 0 ? YabaColors.warningAmber : YabaColors.successGreen)
                     }
                     Divider()
                     HStack {
-                        Text(isArabic ? "الأجرة الجديدة الإجمالية" : "New total fare")
+                        Text(language.tr("الأجرة الجديدة الإجمالية", "New total fare"))
                             .font(YabaTypography.titleSmallExtraBold)
                         Spacer()
-                        Text("\(revision.newFareIqd) د.ع")
+                        Text(language.currency(revision.newFareIqd))
                             .font(YabaTypography.titleMediumExtraBold)
                             .yabaTabularNumerals()
                             .foregroundColor(YabaColors.turquoiseDeep)
@@ -2120,7 +2173,7 @@ struct PassengerHomeView: View {
                     Button {
                         Task { await respondToFareRevision(revision, accept: false) }
                     } label: {
-                        Text(isArabic ? "رفض" : "Decline")
+                        Text(language.tr("رفض", "Decline"))
                             .font(YabaTypography.titleSmallBold)
                             .foregroundColor(YabaColors.dangerRed)
                             .frame(maxWidth: .infinity)
@@ -2130,7 +2183,7 @@ struct PassengerHomeView: View {
                     .buttonStyle(.plain)
                     .disabled(isRespondingRevision)
 
-                    YabaPrimaryButton(isArabic ? "موافقة" : "Accept", isLoading: isRespondingRevision) {
+                    YabaPrimaryButton(language.tr("موافقة", "Accept"), isLoading: isRespondingRevision) {
                         Task { await respondToFareRevision(revision, accept: true) }
                     }
                 }
@@ -2141,7 +2194,7 @@ struct PassengerHomeView: View {
             .background(palette.background.ignoresSafeArea())
         }
         .presentationDetents([.medium])
-        .environment(\.layoutDirection, language.isRTL ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     // MARK: - Actions & Networking Logic
@@ -2327,7 +2380,7 @@ struct PassengerHomeView: View {
             pickupPoint = LatLngPoint(
                 lat: coord.latitude,
                 lng: coord.longitude,
-                addressAr: language.isRTL ? "موقعي الحالي" : "Current location",
+                addressAr: "موقعي الحالي",
                 addressEn: "Current location"
             )
             Task {
@@ -2357,7 +2410,7 @@ struct PassengerHomeView: View {
                 pickupPoint = LatLngPoint(
                     lat: coord.latitude,
                     lng: coord.longitude,
-                    addressAr: language.isRTL ? "موقعي الحالي" : "Current location",
+                    addressAr: "موقعي الحالي",
                     addressEn: "Current location"
                 )
                 Task {
@@ -2392,7 +2445,7 @@ struct PassengerHomeView: View {
         let immediatePoint = LatLngPoint(
             lat: center.latitude,
             lng: center.longitude,
-            addressAr: language.isRTL ? "موقع محدد على الخريطة" : "Pinned location",
+            addressAr: "موقع محدد على الخريطة",
             addressEn: "Pinned location"
         )
         if shouldReverseMapPick {
@@ -2619,7 +2672,7 @@ struct PassengerHomeView: View {
                 )
             )
             guard let quote else {
-                quoteError = "تعذر الحصول على تسعيرة من الخادم."
+                quoteError = language.tr("تعذر الحصول على تسعيرة من الخادم.", "Could not fetch fare quote from server.")
                 return
             }
             fareQuote = quote
@@ -2651,15 +2704,17 @@ struct PassengerHomeView: View {
                 bookingStep = .selectTier
                 sheetDetent = .half
             }
+        } catch let apiError as ApiError {
+            quoteError = apiError.localizedMessage(for: language)
         } catch {
-            quoteError = error.localizedDescription
+            quoteError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
     private func submitTripRequest() async {
         guard !isSubmittingTrip, let quote = fareQuote, let dropoff = dropoffPoint else { return }
         if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso), expDate <= Date() {
-            bookingError = "انتهت صلاحية التسعيرة. جاري تحديث السعر..."
+            bookingError = language.tr("انتهت صلاحية التسعيرة. جاري تحديث السعر...", "Quote expired. Refreshing fare...")
             await loadQuoteAndAdvanceToTiers()
             return
         }
@@ -2722,8 +2777,10 @@ struct PassengerHomeView: View {
                 await refreshActiveTripNow()
                 resetBookingFormAfterCreation()
             }
+        } catch let apiError as ApiError {
+            bookingError = apiError.localizedMessage(for: language)
         } catch {
-            bookingError = error.localizedDescription
+            bookingError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -2797,7 +2854,7 @@ struct PassengerHomeView: View {
             pickupPoint = LatLngPoint(
                 lat: coord.latitude,
                 lng: coord.longitude,
-                addressAr: language.isRTL ? "موقعي الحالي" : "Current location",
+                addressAr: "موقعي الحالي",
                 addressEn: "Current location"
             )
             Task {
@@ -3141,19 +3198,20 @@ private struct EnforcementAppealSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text(isArabic
-                     ? "توضيح سبب الإلغاء لمراجعة رفع التقييد المؤقت عن حسابك."
-                     : "Explain why cancellation occurred so support can review your restriction.")
+                Text(
+                    language.tr(
+                        "توضيح سبب الإلغاء لمراجعة رفع التقييد المؤقت عن حسابك.",
+                        "Explain why cancellation occurred so support can review your restriction."
+                    )
+                )
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
 
                 YabaTextField(
-                    title: isArabic ? "سبب الاعتراض" : "Appeal reason",
-                    placeholder: isArabic ? "اكتب تفاصيل الموقف بوضوح..." : "Write details clearly...",
+                    title: language.tr("سبب الاعتراض", "Appeal reason"),
+                    placeholder: language.tr("اكتب تفاصيل الموقف بوضوح...", "Write details clearly..."),
                     text: $reasonText
                 )
 
@@ -3164,7 +3222,7 @@ private struct EnforcementAppealSheet: View {
                 }
 
                 YabaPrimaryButton(
-                    isArabic ? "إرسال الاعتراض" : "Submit Appeal",
+                    language.tr("إرسال الاعتراض", "Submit Appeal"),
                     isLoading: isSubmitting,
                     isEnabled: reasonText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6
                 ) {
@@ -3175,15 +3233,15 @@ private struct EnforcementAppealSheet: View {
             }
             .padding(YabaMetrics.Spacing.lg)
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "اعتراض على التقييد" : "Restriction Appeal")
+            .navigationTitle(language.tr("اعتراض على التقييد", "Restriction Appeal"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isArabic ? "إلغاء" : "Cancel") { dismiss() }
+                    Button(language.tr("إلغاء", "Cancel")) { dismiss() }
                 }
             }
         }
-        .environment(\.layoutDirection, language.isRTL ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     private func submit() async {
@@ -3200,8 +3258,10 @@ private struct EnforcementAppealSheet: View {
             )
             onSubmitted()
             dismiss()
+        } catch let apiError as ApiError {
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

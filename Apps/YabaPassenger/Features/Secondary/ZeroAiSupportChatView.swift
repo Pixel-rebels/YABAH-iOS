@@ -30,8 +30,6 @@ struct ZeroAiSupportChatView: View {
     }
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             VStack(spacing: 0) {
                 if let ticket = activeTicket {
@@ -39,12 +37,18 @@ struct ZeroAiSupportChatView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ticket.subject)
                                 .font(YabaTypography.titleSmallExtraBold)
-                            Text("الحالة: \(ticket.status)")
+                            Text(
+                                language.tr(
+                                    "الحالة: \(ticket.status)",
+                                    "Status: \(ticket.status)",
+                                    "دۆخ: \(ticket.status)"
+                                )
+                            )
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(palette.accentText)
                         }
                         Spacer()
-                        Button(isArabic ? "الردود السريعة" : "Quick FAQs") {
+                        Button(language.tr("الردود السريعة", "Quick FAQs")) {
                             activeTicket = nil
                         }
                         .font(YabaTypography.labelMediumBold)
@@ -57,22 +61,31 @@ struct ZeroAiSupportChatView: View {
                     LazyVStack(spacing: 10) {
                         if let ticket = activeTicket {
                             if ticketMessages.isEmpty {
-                                Text("تم فتح التذكرة، اكتب رسالتك لفريق الدعم بالأسفل.")
+                                Text(language.tr("تم فتح التذكرة، اكتب رسالتك لفريق الدعم بالأسفل.", "Ticket opened. Write your message to support below."))
                                     .font(YabaTypography.bodyMedium)
                                     .foregroundColor(palette.onSurfaceVariant)
                                     .padding(24)
                             } else {
                                 ForEach(ticketMessages) { msg in
                                     let mine = !currentUserId.isEmpty && msg.senderId == currentUserId
-                                    bubble(sender: mine ? "أنت" : "رد فريق الدعم", text: msg.body, isMine: mine)
+                                    bubble(
+                                        sender: mine
+                                            ? language.tr("أنت", "You")
+                                            : language.tr("رد فريق الدعم", "Support team reply"),
+                                        text: msg.body,
+                                        isMine: mine
+                                    )
                                 }
                             }
                             let _ = ticket
                         } else {
                             if localEntries.isEmpty {
                                 bubble(
-                                    sender: "رد تلقائي من يابه",
-                                    text: "أهلاً بك في دعم تكسي يابه والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
+                                    sender: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
+                                    text: language.tr(
+                                        "أهلاً بك في دعم تكسي يابه والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
+                                        "Welcome to YABA Support & Lost Items. Pick a question below or describe your issue."
+                                    ),
                                     isMine: false
                                 )
                             } else {
@@ -87,7 +100,7 @@ struct ZeroAiSupportChatView: View {
 
                 if activeTicket == nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("أسئلة سريعة (رد فوري):")
+                        Text(language.tr("أسئلة سريعة (رد فوري):", "Quick questions (instant answer):"))
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(palette.onSurfaceVariant)
                             .padding(.horizontal, 14)
@@ -96,8 +109,18 @@ struct ZeroAiSupportChatView: View {
                             HStack(spacing: 8) {
                                 ForEach(quickReplies) { qr in
                                     Button {
-                                        localEntries.append(LocalSupportEntry(senderLabel: "أنت", body: qr.questionAr, isFromUser: true, suggestsEscalation: false))
-                                        localEntries.append(LocalSupportEntry(senderLabel: "رد تلقائي من يابه", body: qr.answerAr, isFromUser: false, suggestsEscalation: qr.suggestsTicket))
+                                        localEntries.append(LocalSupportEntry(
+                                            senderLabel: language.tr("أنت", "You"),
+                                            body: qr.questionAr,
+                                            isFromUser: true,
+                                            suggestsEscalation: false
+                                        ))
+                                        localEntries.append(LocalSupportEntry(
+                                            senderLabel: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
+                                            body: qr.answerAr,
+                                            isFromUser: false,
+                                            suggestsEscalation: qr.suggestsTicket
+                                        ))
                                     } label: {
                                         Text(qr.questionAr)
                                             .font(YabaTypography.labelMediumBold)
@@ -110,9 +133,14 @@ struct ZeroAiSupportChatView: View {
                                 }
 
                                 Button {
-                                    Task { await escalateToAdmin(subject: "تواصل مع إدارة يابه", initialMessage: "أريد التحدث مع فريق الإدارة والدعم.") }
+                                    Task {
+                                        await escalateToAdmin(
+                                            subject: language.tr("تواصل مع إدارة يابه", "Contact YABA Support"),
+                                            initialMessage: language.tr("أريد التحدث مع فريق الإدارة والدعم.", "I want to speak with the support team.")
+                                        )
+                                    }
                                 } label: {
-                                    Text("أريد أحچي ويا الإدارة")
+                                    Text(language.tr("أريد أحچي ويا الإدارة", "Talk to support team"))
                                         .font(YabaTypography.labelMediumExtraBold)
                                         .foregroundColor(YabaColors.pureWhite)
                                         .padding(.horizontal, 12)
@@ -140,8 +168,8 @@ struct ZeroAiSupportChatView: View {
                 HStack(spacing: 8) {
                     TextField(
                         activeTicket == nil
-                            ? "اكتب مشكلتك أو «أريد أحچي ويا الإدارة»..."
-                            : "اكتب ردك لفريق الدعم...",
+                            ? language.tr("اكتب مشكلتك أو «أريد أحچي ويا الإدارة»...", "Describe your issue or tap Talk to support team...")
+                            : language.tr("اكتب ردك لفريق الدعم...", "Write your reply to support..."),
                         text: $draftText
                     )
                     .font(YabaTypography.bodyLarge)
@@ -155,7 +183,7 @@ struct ZeroAiSupportChatView: View {
                         draftText = ""
                         Task { await sendInput(text) }
                     } label: {
-                        Text("إرسال")
+                        Text(language.tr("إرسال", "Send"))
                             .font(YabaTypography.labelLargeExtraBold)
                             .foregroundColor(YabaColors.pureWhite)
                             .padding(.horizontal, 16)
@@ -168,7 +196,7 @@ struct ZeroAiSupportChatView: View {
                 .background(palette.surface)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("دعم يابه والمفقودات")
+            .navigationTitle(language.tr("دعم يابه والمفقودات", "YABA Support & Lost Items"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -227,20 +255,23 @@ struct ZeroAiSupportChatView: View {
                     ticketMessages.append(msg)
                 }
             } catch let apiError as ApiError {
-                errorMessage = apiError.localizedMessage(isArabic: true)
+                errorMessage = apiError.localizedMessage(for: language)
             } catch {
-                errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+                errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
             }
             return
         }
 
         if text.contains("الإدارة") || text.contains("الادارة") || text.contains("مفقود") || text.contains("ضاع") {
-            await escalateToAdmin(subject: "بلاغ دعم / مفقودات", initialMessage: text)
+            await escalateToAdmin(subject: language.tr("بلاغ دعم / مفقودات", "Support / Lost Item Report"), initialMessage: text)
         } else {
-            localEntries.append(LocalSupportEntry(senderLabel: "أنت", body: text, isFromUser: true, suggestsEscalation: false))
+            localEntries.append(LocalSupportEntry(senderLabel: language.tr("أنت", "You"), body: text, isFromUser: true, suggestsEscalation: false))
             localEntries.append(LocalSupportEntry(
-                senderLabel: "دعم يابه",
-                body: "تم تسجيل استفسارك. إذا أردت فتح تذكرة مباشرة مع الإدارة اضغط على «أريد أحچي ويا الإدارة».",
+                senderLabel: language.tr("دعم يابه", "YABA Support"),
+                body: language.tr(
+                    "تم تسجيل استفسارك. إذا أردت فتح تذكرة مباشرة مع الإدارة اضغط على «أريد أحچي ويا الإدارة».",
+                    "Your inquiry was recorded. To open a direct ticket with support, tap Talk to support team."
+                ),
                 isFromUser: false,
                 suggestsEscalation: true
             ))
@@ -263,9 +294,9 @@ struct ZeroAiSupportChatView: View {
                 ticketMessages = (try? await sessionStore.apiClient.fetchSupportMessages(ticketId: created.id)) ?? []
             }
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: true)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

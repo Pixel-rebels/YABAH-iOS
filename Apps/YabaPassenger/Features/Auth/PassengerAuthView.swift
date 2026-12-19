@@ -40,7 +40,7 @@ struct PassengerAuthView: View {
     }
 
     var body: some View {
-        let isArabic = language.isRTL
+        let isRTL = language.isRTL
 
         ZStack {
             LinearGradient(
@@ -51,13 +51,13 @@ struct PassengerAuthView: View {
             .ignoresSafeArea()
 
             if !awaitingOtp {
-                welcomeLoginView(isArabic: isArabic)
+                welcomeLoginView(isRTL: isRTL)
             } else {
-                otpVerificationView(isArabic: isArabic)
+                otpVerificationView(isRTL: isRTL)
             }
 
             if showPhoneConfirmAlert {
-                phoneConfirmDialogOverlay(isArabic: isArabic)
+                phoneConfirmDialogOverlay()
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
@@ -98,7 +98,7 @@ struct PassengerAuthView: View {
     }
 
     @ViewBuilder
-    private func welcomeLoginView(isArabic: Bool) -> some View {
+    private func welcomeLoginView(isRTL: Bool) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
                 // Official #03 Baghdad Green Vector Wordmark (`160x74dp`)
@@ -112,15 +112,16 @@ struct PassengerAuthView: View {
                 // Stylized Baghdad Route Car Illustration Card (`142dp` height, `24dp` radius)
                 YabaCarIllustrationCard()
 
-                Text(isArabic ? "وين وجهتك اليوم؟" : "Where to today?")
+                Text(language.tr("وين وجهتك اليوم؟", "Where to today?"))
                     .font(YabaTypography.headlineMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
                 Text(
-                    isArabic
-                        ? "مشاوير سريعة وآمنة في كل العراق بتسعيرة واضحة"
-                        : "Fast, safe rides across all of Iraq with clear pricing"
+                    language.tr(
+                        "مشاوير سريعة وآمنة في كل العراق بتسعيرة واضحة",
+                        "Fast, safe rides across all of Iraq with clear pricing"
+                    )
                 )
                 .font(YabaTypography.bodyMedium)
                 .foregroundColor(palette.onSurfaceVariant)
@@ -128,12 +129,12 @@ struct PassengerAuthView: View {
 
                 // Elevated #FFFFFF 24.dp Login Card matching `AuthFlowScreens.kt`
                 VStack(alignment: .leading, spacing: 12) {
-                    iraqiPhoneOutlinedField(isArabic: isArabic)
+                    iraqiPhoneOutlinedField(isRTL: isRTL)
 
                     if isSignUpMode {
                         YabaTextField(
-                            title: isArabic ? "الاسم الكامل" : "Full name",
-                            placeholder: isArabic ? "مثال: علي حسين" : "e.g. Ali Hussein",
+                            title: language.tr("الاسم الكامل", "Full name"),
+                            placeholder: language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
                             text: $fullNameInput,
                             textContentType: .name,
                             systemImage: "person.fill",
@@ -153,14 +154,14 @@ struct PassengerAuthView: View {
                         .buttonStyle(.plain)
 
                         HStack(spacing: 0) {
-                            Text(isArabic ? "بالمتابعة أنت توافق على " : "By continuing you agree to ")
+                            Text(language.tr("بالمتابعة أنت توافق على ", "By continuing you agree to "))
                                 .font(YabaTypography.labelSmall)
                                 .foregroundColor(palette.onSurfaceVariant)
 
                             Button {
                                 showTermsSheet = true
                             } label: {
-                                Text(isArabic ? "الشروط والخصوصية" : "Terms & Privacy")
+                                Text(language.tr("الشروط والخصوصية", "Terms & Privacy"))
                                     .font(YabaTypography.labelSmallBold)
                                     .underline()
                                     .foregroundColor(YabaColors.baghdadGreen)
@@ -190,11 +191,11 @@ struct PassengerAuthView: View {
                     }
 
                     YabaPrimaryButton(
-                        isArabic ? "استمرار" : "Continue",
+                        language.tr("استمرار", "Continue"),
                         isLoading: isLoading,
                         height: YabaMetrics.Height.primaryButton
                     ) {
-                        Task { await handleContinue(isArabic: isArabic) }
+                        Task { await handleContinue() }
                     }
 
                     Button {
@@ -203,8 +204,8 @@ struct PassengerAuthView: View {
                     } label: {
                         Text(
                             isSignUpMode
-                                ? (isArabic ? "لدي حساب بالفعل" : "Already have an account")
-                                : (isArabic ? "إنشاء حساب" : "Create account")
+                                ? language.tr("لدي حساب بالفعل", "Already have an account")
+                                : language.tr("إنشاء حساب", "Create account")
                         )
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(YabaColors.pureWhite)
@@ -238,9 +239,10 @@ struct PassengerAuthView: View {
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(YabaColors.baghdadGreen)
                             Text(
-                                isArabic
-                                    ? "فقدت غرضك؟ بلّغ من جهاز آخر"
-                                    : "Lost an item? Report from another device"
+                                language.tr(
+                                    "فقدت غرضك؟ بلّغ من جهاز آخر",
+                                    "Lost an item? Report from another device"
+                                )
                             )
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(YabaColors.baghdadGreen)
@@ -258,7 +260,7 @@ struct PassengerAuthView: View {
     }
 
     @ViewBuilder
-    private func iraqiPhoneOutlinedField(isArabic: Bool) -> some View {
+    private func iraqiPhoneOutlinedField(isRTL: Bool) -> some View {
         let digitsCount = sanitizedPhoneDigits.count
         let showInvalid = !phoneInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isPhoneValid
         let borderColor: Color = showInvalid
@@ -288,16 +290,16 @@ struct PassengerAuthView: View {
                         .environment(\.layoutDirection, .leftToRight)
                 }
 
-                ZStack(alignment: isArabic ? .trailing : .leading) {
+                ZStack(alignment: isRTL ? .trailing : .leading) {
                     if phoneInput.isEmpty {
                         Text(
                             isPhoneFieldFocused
                                 ? "7701234567"
-                                : (isArabic ? "رقم الموبايل (10 أرقام)" : "Mobile number (10 digits)")
+                                : language.tr("رقم الموبايل (10 أرقام)", "Mobile number (10 digits)")
                         )
                         .font(YabaTypography.bodyLargeMedium)
                         .foregroundColor(palette.onSurfaceVariant.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: isPhoneFieldFocused ? .leading : (isArabic ? .trailing : .leading))
+                        .frame(maxWidth: .infinity, alignment: isPhoneFieldFocused ? .leading : (isRTL ? .trailing : .leading))
                         .allowsHitTesting(false)
                     }
 
@@ -345,8 +347,8 @@ struct PassengerAuthView: View {
             HStack {
                 Text(
                     showInvalid
-                        ? (isArabic ? "أدخل 10 أرقام تبدأ بـ 7 (يُحذف الصفر تلقائياً)" : "10 digits starting with 7")
-                        : (isArabic ? "مثال: 7701234567 (الصفر يُحذف تلقائياً)" : "e.g. 7701234567 (leading 0 optional)")
+                        ? language.tr("أدخل 10 أرقام تبدأ بـ 7 (يُحذف الصفر تلقائياً)", "10 digits starting with 7")
+                        : language.tr("مثال: 7701234567 (الصفر يُحذف تلقائياً)", "e.g. 7701234567 (leading 0 optional)")
                 )
                 .font(YabaTypography.labelSmall)
                 .foregroundColor(showInvalid ? YabaColors.dangerRed : palette.onSurfaceVariant)
@@ -363,7 +365,7 @@ struct PassengerAuthView: View {
     }
 
     @ViewBuilder
-    private func phoneConfirmDialogOverlay(isArabic: Bool) -> some View {
+    private func phoneConfirmDialogOverlay() -> some View {
         ZStack {
             Color.black.opacity(0.45)
                 .ignoresSafeArea()
@@ -382,15 +384,16 @@ struct PassengerAuthView: View {
                             .foregroundColor(YabaColors.baghdadGreen)
                     )
 
-                Text(isArabic ? "هل هذا رقمك؟" : "Is this your number?")
+                Text(language.tr("هل هذا رقمك؟", "Is this your number?"))
                     .font(YabaTypography.headlineMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
                 Text(
-                    isArabic
-                        ? "يرجى التأكد من صحة رقم موبايلك قبل إرسال رمز التحقق:"
-                        : "Please verify your mobile number before we send the verification code:"
+                    language.tr(
+                        "يرجى التأكد من صحة رقم موبايلك قبل إرسال رمز التحقق:",
+                        "Please verify your mobile number before we send the verification code:"
+                    )
                 )
                 .font(YabaTypography.bodyMedium)
                 .foregroundColor(palette.onSurfaceVariant)
@@ -424,7 +427,7 @@ struct PassengerAuthView: View {
                         showPhoneConfirmAlert = false
                         isPhoneFieldFocused = true
                     } label: {
-                        Text(isArabic ? "لا، تعديل" : "No, edit")
+                        Text(language.tr("لا، تعديل", "No, edit"))
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(palette.onSurface)
                             .frame(maxWidth: .infinity)
@@ -442,9 +445,9 @@ struct PassengerAuthView: View {
 
                     Button {
                         showPhoneConfirmAlert = false
-                        Task { await proceedAfterPhoneConfirmed(isArabic: isArabic) }
+                        Task { await proceedAfterPhoneConfirmed() }
                     } label: {
-                        Text(isArabic ? "نعم، موافق" : "Yes, confirm")
+                        Text(language.tr("نعم، موافق", "Yes, confirm"))
                             .font(YabaTypography.labelLargeBold)
                             .foregroundColor(YabaColors.pureWhite)
                             .frame(maxWidth: .infinity)
@@ -475,7 +478,7 @@ struct PassengerAuthView: View {
     // MARK: - OtpVerificationView (`AuthFlowScreens.kt`)
 
     @ViewBuilder
-    private func otpVerificationView(isArabic: Bool) -> some View {
+    private func otpVerificationView(isRTL: Bool) -> some View {
         let displayPhone = GeoMath.normalizeIraqiPhone(phoneInput) ?? "+964 \(phoneInput)"
 
         ScrollView {
@@ -487,7 +490,7 @@ struct PassengerAuthView: View {
                         otpCode = ""
                         isOtpFieldFocused = false
                     } label: {
-                        Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                        Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundColor(palette.onSurface)
                             .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
@@ -495,9 +498,9 @@ struct PassengerAuthView: View {
                             .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     }
                     .disabled(isLoading)
-                    .accessibilityLabel(isArabic ? "رجوع" : "Back")
+                    .accessibilityLabel(language.tr("رجوع", "Back"))
 
-                    Text(isArabic ? "رمز التحقق" : "Verification Code")
+                    Text(language.tr("رمز التحقق", "Verification Code"))
                         .font(YabaTypography.titleLargeExtraBold)
                         .foregroundColor(palette.onSurface)
                 }
@@ -513,18 +516,21 @@ struct PassengerAuthView: View {
                         )
 
                     Text(
-                        isArabic
-                            ? "أدخل الرمز المرسل إلى \(displayPhone)"
-                            : "Enter the code sent to \(displayPhone)"
+                        language.tr(
+                            "أدخل الرمز المرسل إلى \(displayPhone)",
+                            "Enter the code sent to \(displayPhone)",
+                            "ئەو کۆدە بنووسە کە نێردراوە بۆ \(displayPhone)"
+                        )
                     )
                     .font(YabaTypography.titleSmall)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
                     Text(
-                        isArabic
-                            ? "قد يصلك رمز التحقق عبر واتساب أو برسالة نصية (SMS)"
-                            : "You may receive the code via WhatsApp or SMS"
+                        language.tr(
+                            "قد يصلك رمز التحقق عبر واتساب أو برسالة نصية (SMS)",
+                            "You may receive the code via WhatsApp or SMS"
+                        )
                     )
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
@@ -603,8 +609,8 @@ struct PassengerAuthView: View {
                     } label: {
                         Text(
                             otpLength == 4
-                                ? (isArabic ? "لدي رمز من 6 أرقام" : "Use 6-digit code")
-                                : (isArabic ? "لدي رمز من 4 أرقام" : "Use 4-digit code")
+                                ? language.tr("لدي رمز من 6 أرقام", "Use 6-digit code")
+                                : language.tr("لدي رمز من 4 أرقام", "Use 4-digit code")
                         )
                         .font(YabaTypography.labelSmallBold)
                         .foregroundColor(palette.onSurfaceVariant)
@@ -617,21 +623,25 @@ struct PassengerAuthView: View {
                     }
 
                     YabaPrimaryButton(
-                        isArabic ? "تأكيد الدخول" : "Verify & sign in",
+                        language.tr("تأكيد الدخول", "Verify & sign in"),
                         isLoading: isLoading,
                         isEnabled: !isLoading && cleanOtpCode.count == otpLength
                     ) {
-                        Task { await handleVerifyOtp(isArabic: isArabic) }
+                        Task { await handleVerifyOtp() }
                     }
 
                     let remaining = resendSecondsRemaining
                     Button {
-                        Task { await handleResendOtp(isArabic: isArabic) }
+                        Task { await handleResendOtp() }
                     } label: {
                         Text(
                             remaining > 0
-                                ? (isArabic ? "إعادة الإرسال بعد \(remaining) ثانية" : "Resend in \(remaining)s")
-                                : (isArabic ? "إعادة إرسال الرمز" : "Resend code")
+                                ? language.tr(
+                                    "إعادة الإرسال بعد \(remaining) ثانية",
+                                    "Resend in \(remaining)s",
+                                    "دووبارە ناردنەوە دوای \(remaining) چرکە"
+                                )
+                                : language.tr("إعادة إرسال الرمز", "Resend code")
                         )
                         .font(YabaTypography.labelLarge)
                         .foregroundColor(remaining == 0 ? palette.accentText : palette.onSurfaceVariant)
@@ -668,7 +678,7 @@ struct PassengerAuthView: View {
                 .onEnded { value in
                     let dx = value.translation.width
                     let dy = value.translation.height
-                    let isSwipeBack = isArabic ? (dx < -70) : (dx > 70)
+                    let isSwipeBack = isRTL ? (dx < -70) : (dx > 70)
                     if isSwipeBack && abs(dy) < 45 && !isLoading {
                         errorMessage = nil
                         awaitingOtp = false
@@ -706,33 +716,36 @@ struct PassengerAuthView: View {
         return result
     }
 
-    private func handleContinue(isArabic: Bool) async {
+    private func handleContinue() async {
         guard !isLoading else { return }
         errorMessage = nil
         guard isPhoneValid else {
-            errorMessage = isArabic
-                ? "أدخل رقم موبايل عراقي صحيح (10 أرقام تبدأ بـ 7، مثال: 7701234567)"
-                : "Enter a valid Iraqi mobile number"
+            errorMessage = language.tr(
+                "أدخل رقم موبايل عراقي صحيح (10 أرقام تبدأ بـ 7، مثال: 7701234567)",
+                "Enter a valid Iraqi mobile number"
+            )
             return
         }
         let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if isSignUpMode && trimmedName.count < 2 {
-            errorMessage = isArabic
-                ? "أدخل اسماً صحيحاً بحروف عربية أو إنكليزية أو كردية فقط (حرفان على الأقل)"
-                : "Enter your full name to create an account"
+            errorMessage = language.tr(
+                "أدخل اسماً صحيحاً بحروف عربية أو إنكليزية أو كردية فقط (حرفان على الأقل)",
+                "Enter your full name to create an account"
+            )
             return
         }
         guard acceptedTerms else {
-            errorMessage = isArabic
-                ? "يرجى الموافقة على الشروط وسياسة الخصوصية للمتابعة"
-                : "Please accept the Terms & Privacy Policy to continue"
+            errorMessage = language.tr(
+                "يرجى الموافقة على الشروط وسياسة الخصوصية للمتابعة",
+                "Please accept the Terms & Privacy Policy to continue"
+            )
             return
         }
 
         showPhoneConfirmAlert = true
     }
 
-    private func proceedAfterPhoneConfirmed(isArabic: Bool) async {
+    private func proceedAfterPhoneConfirmed() async {
         guard !isLoading else { return }
         let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         isLoading = true
@@ -741,7 +754,8 @@ struct PassengerAuthView: View {
         do {
             let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: phoneInput)
             if ban?.isBanned == true {
-                errorMessage = ban?.reasonAr ?? (isArabic ? "تم حظر رقمك من الدخول إلى يابه." : "Your number is suspended.")
+                errorMessage = ban?.reasonAr.map { language.tr($0, $0) }
+                    ?? language.tr("تم حظر رقمك من الدخول إلى يابه.", "Your number is suspended.")
                 return
             }
 
@@ -755,7 +769,7 @@ struct PassengerAuthView: View {
             }
 
             if !caps.phoneOtpEnabled && caps.quickPhoneSignupEnabled {
-                let effectiveName = trimmedName.count >= 2 ? trimmedName : "مسافر تكسي يابا"
+                let effectiveName = trimmedName.count >= 2 ? trimmedName : language.tr("مسافر تكسي يابا", "YABA Passenger")
                 let session = try await sessionStore.apiClient.signInWithDevAuth(
                     rawPhone: phoneInput,
                     fullName: effectiveName
@@ -774,20 +788,22 @@ struct PassengerAuthView: View {
             awaitingOtp = true
             isOtpFieldFocused = true
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: isArabic)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: isArabic)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
-    private func handleVerifyOtp(isArabic: Bool) async {
+    private func handleVerifyOtp() async {
         guard !isLoading else { return }
         errorMessage = nil
         let codeToVerify = cleanOtpCode
         guard codeToVerify.count == otpLength else {
-            errorMessage = isArabic
-                ? "أدخل رمز التحقق المكوّن من \(otpLength) أرقام"
-                : "Enter the \(otpLength)-digit verification code"
+            errorMessage = language.tr(
+                "أدخل رمز التحقق المكوّن من \(otpLength) أرقام",
+                "Enter the \(otpLength)-digit verification code",
+                "کۆدی پشتڕاستکردنەوەی \(otpLength) ژمارەیی بنووسە"
+            )
             return
         }
 
@@ -811,13 +827,13 @@ struct PassengerAuthView: View {
             isOtpFieldFocused = false
             await sessionStore.finalizeAuthenticatedSession(session)
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: isArabic)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: isArabic)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
-    private func handleResendOtp(isArabic: Bool) async {
+    private func handleResendOtp() async {
         guard !isLoading else { return }
         errorMessage = nil
         isLoading = true
@@ -831,9 +847,9 @@ struct PassengerAuthView: View {
             resendAvailableAt = now.addingTimeInterval(60)
             isOtpFieldFocused = true
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: isArabic)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: isArabic)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -856,6 +872,7 @@ struct PassengerAuthView: View {
 
 private struct YabaCarIllustrationCard: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
 
     var body: some View {
         ZStack {
@@ -933,7 +950,7 @@ private struct YabaCarIllustrationCard: View {
                     )
                     .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
 
-                Text("بغداد والعراق • مشاوير سريعة وآمنة")
+                Text(language.tr("بغداد والعراق • مشاوير سريعة وآمنة", "Baghdad & Iraq • Fast & safe rides"))
                     .font(YabaTypography.labelSmallExtraBold)
                     .foregroundColor(YabaColors.baghdadGreenDeep)
                     .padding(.horizontal, 12)
@@ -962,6 +979,7 @@ private struct YabaCarIllustrationCard: View {
 
 private struct AlternateDeviceLostItemSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -981,7 +999,7 @@ private struct AlternateDeviceLostItemSheet: View {
                 VStack(alignment: .leading, spacing: YabaMetrics.Spacing.md) {
                     if let response = submittedResponse {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("تم استلام بلاغك بنجاح ✓")
+                            Text(language.tr("تم استلام بلاغك بنجاح ✓", "Report received successfully ✓"))
                                 .font(YabaTypography.titleMediumExtraBold)
                                 .foregroundColor(YabaColors.successGreen)
 
@@ -990,13 +1008,19 @@ private struct AlternateDeviceLostItemSheet: View {
                                 .foregroundColor(palette.onSurface)
 
                             if !response.reportId.isEmpty {
-                                Text("رقم المرجع: \(response.reportId)")
+                                Text(
+                                    language.tr(
+                                        "رقم المرجع: \(response.reportId)",
+                                        "Reference ID: \(response.reportId)",
+                                        "ژمارەی سەرچاوە: \(response.reportId)"
+                                    )
+                                )
                                     .font(YabaTypography.labelLargeBold)
                                     .foregroundColor(palette.accentText)
                                     .yabaTabularNumerals()
                             }
 
-                            YabaPrimaryButton("تم") {
+                            YabaPrimaryButton(language.tr("تم", "Done")) {
                                 dismiss()
                             }
                         }
@@ -1006,12 +1030,17 @@ private struct AlternateDeviceLostItemSheet: View {
                                 .fill(YabaColors.successSurface)
                         )
                     } else {
-                        Text("حتى لو شريحة تلفونك داخل الهاتف الضائع، أرسل هذا البلاغ وسيتواصل معك دعم يابه على الرقم البديل بعد التحقق.")
+                        Text(
+                            language.tr(
+                                "حتى لو شريحة تلفونك داخل الهاتف الضائع، أرسل هذا البلاغ وسيتواصل معك دعم يابه على الرقم البديل بعد التحقق.",
+                                "Even if your SIM card is inside the lost phone, send this report and YABA Support will contact you on the alternate number after verification."
+                            )
+                        )
                             .font(YabaTypography.bodyMedium)
                             .foregroundColor(palette.onSurfaceVariant)
 
                         YabaTextField(
-                            title: "رقم حسابك في يابه (الرقم الضائع)",
+                            title: language.tr("رقم حسابك في يابه (الرقم الضائع)", "Your YABA account number (lost phone)"),
                             placeholder: "077X XXX XXXX",
                             text: $accountPhone,
                             keyboardType: .phonePad,
@@ -1019,7 +1048,7 @@ private struct AlternateDeviceLostItemSheet: View {
                         )
 
                         YabaTextField(
-                            title: "رقم بديل للتواصل معك عليه",
+                            title: language.tr("رقم بديل للتواصل معك عليه", "Alternate contact number"),
                             placeholder: "078X XXX XXXX",
                             text: $contactPhone,
                             keyboardType: .phonePad,
@@ -1027,26 +1056,26 @@ private struct AlternateDeviceLostItemSheet: View {
                         )
 
                         YabaTextField(
-                            title: "وصف الهاتف أو الغرض المفقود",
-                            placeholder: "مثلاً: آيفون ١٥ أسود بكفر أزرق",
+                            title: language.tr("وصف الهاتف أو الغرض المفقود", "Phone or lost item description"),
+                            placeholder: language.tr("مثلاً: آيفون ١٥ أسود بكفر أزرق", "e.g. Black iPhone 15 with blue case"),
                             text: $itemDescription
                         )
 
                         YabaTextField(
-                            title: "الاسم المسجل بالحساب (للتحقق)",
-                            placeholder: "الاسم الكامل",
+                            title: language.tr("الاسم المسجل بالحساب (للتحقق)", "Registered account name (for verification)"),
+                            placeholder: language.tr("الاسم الكامل", "Full name"),
                             text: $accountNameHint
                         )
 
                         YabaTextField(
-                            title: "منطقة الانطلاق أو النزول التقريبية",
-                            placeholder: "مثلاً: المنصور - الكرادة",
+                            title: language.tr("منطقة الانطلاق أو النزول التقريبية", "Approximate pickup or dropoff area"),
+                            placeholder: language.tr("مثلاً: المنصور - الكرادة", "e.g. Mansour - Karrada"),
                             text: $approxPickupOrDropoff
                         )
 
                         YabaTextField(
-                            title: "وقت / تاريخ الرحلة التقريبي",
-                            placeholder: "مثلاً: اليوم الساعة ٤ عصراً",
+                            title: language.tr("وقت / تاريخ الرحلة التقريبي", "Approximate trip date & time"),
+                            placeholder: language.tr("مثلاً: اليوم الساعة ٤ عصراً", "e.g. Today around 4 PM"),
                             text: $approxTripDate
                         )
 
@@ -1056,7 +1085,7 @@ private struct AlternateDeviceLostItemSheet: View {
                                 .foregroundColor(YabaColors.dangerRed)
                         }
 
-                        YabaPrimaryButton("إرسال البلاغ", isLoading: isSubmitting) {
+                        YabaPrimaryButton(language.tr("إرسال البلاغ", "Submit report"), isLoading: isSubmitting) {
                             Task { await submit() }
                         }
                     }
@@ -1064,7 +1093,7 @@ private struct AlternateDeviceLostItemSheet: View {
                 .padding(YabaMetrics.Spacing.xl)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("بلاغ غرض أو هاتف مفقود من جهاز ثاني")
+            .navigationTitle(language.tr("بلاغ غرض أو هاتف مفقود من جهاز ثاني", "Lost phone / item report"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1072,29 +1101,41 @@ private struct AlternateDeviceLostItemSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     private func submit() async {
         errorMessage = nil
         guard let normAccount = GeoMath.normalizeIraqiPhone(accountPhone) else {
-            errorMessage = "يرجى إدخال رقم الهاتف المرتبط بحسابك بشكل صحيح (رقم عراقي)."
+            errorMessage = language.tr(
+                "يرجى إدخال رقم الهاتف المرتبط بحسابك بشكل صحيح (رقم عراقي).",
+                "Please enter a valid Iraqi mobile number for your account."
+            )
             return
         }
         guard let normAlt = GeoMath.normalizeIraqiPhone(contactPhone) else {
-            errorMessage = "يرجى إدخال رقم هاتف بديل صحيح للتواصل معك عليه."
+            errorMessage = language.tr(
+                "يرجى إدخال رقم هاتف بديل صحيح للتواصل معك عليه.",
+                "Please enter a valid alternate contact number."
+            )
             return
         }
         let desc = itemDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         guard desc.count >= 3 else {
-            errorMessage = "يرجى وصف الغرض المفقود (مثلاً: هاتف آيفون أسود أو محفظة)."
+            errorMessage = language.tr(
+                "يرجى وصف الغرض المفقود (مثلاً: هاتف آيفون أسود أو محفظة).",
+                "Please describe the lost item (e.g. black iPhone or wallet)."
+            )
             return
         }
         let name = accountNameHint.trimmingCharacters(in: .whitespacesAndNewlines)
         let loc = approxPickupOrDropoff.trimmingCharacters(in: .whitespacesAndNewlines)
         let dt = approxTripDate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty || !loc.isEmpty || !dt.isEmpty else {
-            errorMessage = "يرجى إدخال معلومة تحقق واحدة على الأقل (اسم الحساب أو موقع/تاريخ الرحلة التقريبي)."
+            errorMessage = language.tr(
+                "يرجى إدخال معلومة تحقق واحدة على الأقل (اسم الحساب أو موقع/تاريخ الرحلة التقريبي).",
+                "Please enter at least one verification detail (account name or approximate trip location/time)."
+            )
             return
         }
 
@@ -1114,9 +1155,9 @@ private struct AlternateDeviceLostItemSheet: View {
         do {
             submittedResponse = try await sessionStore.apiClient.submitLostItemRecovery(req)
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: true)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

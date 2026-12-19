@@ -7,11 +7,11 @@ enum PlacePickTarget {
     case dropoff
     case secondStop
 
-    func title(isArabic: Bool) -> String {
+    func title(for language: YabaAppLanguage) -> String {
         switch self {
-        case .pickup: return isArabic ? "اختر نقطة الانطلاق" : "Select pickup point"
-        case .dropoff: return isArabic ? "إلى أين تذهب؟" : "Where to?"
-        case .secondStop: return isArabic ? "اختر الوجهة الثانية" : "Select second stop"
+        case .pickup: return language.tr("اختر نقطة الانطلاق", "Select pickup point")
+        case .dropoff: return language.tr("إلى أين تذهب؟", "Where to?")
+        case .secondStop: return language.tr("اختر الوجهة الثانية", "Select second stop")
         }
     }
 }
@@ -41,24 +41,23 @@ struct PlaceSearchPanelView: View {
     @State private var showMissingPlaceDialog = false
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             VStack(spacing: 0) {
                 VStack(spacing: 10) {
                     if target != .pickup {
                         HStack(spacing: 8) {
-                            modeChip(mode: .oneWay, title: isArabic ? "ذهاب فقط" : "One-way")
-                            modeChip(mode: .twoStops, title: isArabic ? "وجهتين" : "Two stops")
-                            modeChip(mode: .roundTrip, title: isArabic ? "ذهاب وإياب" : "Round trip")
+                            modeChip(mode: .oneWay, title: language.tr("ذهاب فقط", "One-way"))
+                            modeChip(mode: .twoStops, title: language.tr("وجهتين", "Two stops"))
+                            modeChip(mode: .roundTrip, title: language.tr("ذهاب وإياب", "Round trip"))
                         }
                     }
 
                     YabaTextField(
                         title: "",
-                        placeholder: isArabic
-                            ? "اكتب اسم المنطقة، الشارع، أو معلم في بغداد..."
-                            : "Search area, street, or Baghdad landmark...",
+                        placeholder: language.tr(
+                            "اكتب اسم المنطقة، الشارع، أو معلم في بغداد...",
+                            "Search area, street, or Baghdad landmark..."
+                        ),
                         text: $query,
                         systemImage: "magnifyingglass",
                         cornerRadius: YabaMetrics.Radius.input
@@ -70,14 +69,14 @@ struct PlaceSearchPanelView: View {
                                 let point = LatLngPoint(
                                     lat: userCoord.latitude,
                                     lng: userCoord.longitude,
-                                    addressAr: isArabic ? "موقعي الحالي" : "Current location",
+                                    addressAr: "موقعي الحالي",
                                     addressEn: "Current location"
                                 )
                                 onSelectPoint(point)
                                 dismiss()
                             } label: {
                                 Label(
-                                    isArabic ? "استخدم موقعي الحالي" : "Use my location",
+                                    language.tr("استخدم موقعي الحالي", "Use my location"),
                                     systemImage: "location.fill"
                                 )
                                 .font(YabaTypography.labelMediumBold)
@@ -97,7 +96,7 @@ struct PlaceSearchPanelView: View {
                             onPickOnMap()
                         } label: {
                             Label(
-                                isArabic ? "اختر من الخريطة" : "Choose on map",
+                                language.tr("اختر من الخريطة", "Choose on map"),
                                 systemImage: "mappin.and.ellipse"
                             )
                             .font(YabaTypography.labelMediumBold)
@@ -142,16 +141,16 @@ struct PlaceSearchPanelView: View {
                     LazyVStack(spacing: 0) {
                         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
                         if trimmed.count >= 2 {
-                            searchResultsSection(trimmed: trimmed, isArabic: isArabic)
+                            searchResultsSection(trimmed: trimmed)
                         } else {
-                            savedAndRecentSection(isArabic: isArabic)
+                            savedAndRecentSection()
                         }
                     }
                     .padding(.vertical, 8)
                 }
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(target.title(isArabic: isArabic))
+            .navigationTitle(target.title(for: language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -196,12 +195,12 @@ struct PlaceSearchPanelView: View {
     }
 
     @ViewBuilder
-    private func searchResultsSection(trimmed: String, isArabic: Bool) -> some View {
+    private func searchResultsSection(trimmed: String) -> some View {
         let merged = mergedResults()
         if isSearchingRemote && merged.isEmpty {
             HStack(spacing: 10) {
                 ProgressView()
-                Text(isArabic ? "جارٍ البحث..." : "Searching...")
+                Text(language.tr("جارٍ البحث...", "Searching..."))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -212,7 +211,13 @@ struct PlaceSearchPanelView: View {
                     .font(.system(size: 32))
                     .foregroundColor(palette.onSurfaceVariant)
 
-                Text(isArabic ? "لم نجد نتائج مطابقة لـ \"\(trimmed)\"" : "No places matched \"\(trimmed)\"")
+                Text(
+                    language.tr(
+                        "لم نجد نتائج مطابقة لـ \"\(trimmed)\"",
+                        "No places matched \"\(trimmed)\"",
+                        "هیچ ئەنجامێک بۆ \"\(trimmed)\" نەدۆزرایەوە"
+                    )
+                )
                     .font(YabaTypography.titleSmall)
                     .foregroundColor(palette.onSurface)
 
@@ -220,7 +225,7 @@ struct PlaceSearchPanelView: View {
                     showMissingPlaceDialog = true
                 } label: {
                     Label(
-                        isArabic ? "اقترح إضافة هذا المكان" : "Suggest missing place",
+                        language.tr("اقترح إضافة هذا المكان", "Suggest missing place"),
                         systemImage: "plus.circle.fill"
                     )
                     .font(YabaTypography.labelLargeBold)
@@ -236,9 +241,11 @@ struct PlaceSearchPanelView: View {
             ForEach(merged) { item in
                 Button {
                     guard item.serviceAvailable else {
-                        coverageWarning = isArabic
-                            ? "عذراً، خدمة تكسي يابا غير متوفرة حالياً في \(item.governorateNameAr)."
-                            : "Sorry, Taxi Yaba service is not yet available in \(item.governorateNameAr)."
+                        coverageWarning = language.tr(
+                            "عذراً، خدمة تكسي يابا غير متوفرة حالياً في \(item.governorateNameAr).",
+                            "Sorry, Taxi Yaba service is not yet available in \(item.governorateNameAr).",
+                            "ببورە، خزمەتگوزاری تەکسی یابە لە ئێستادا لە \(item.governorateNameAr) بەردەست نییە."
+                        )
                         return
                     }
                     onSelectPoint(item.toLatLngPoint())
@@ -270,7 +277,7 @@ struct PlaceSearchPanelView: View {
                         Spacer()
 
                         if !item.serviceAvailable {
-                            Text(isArabic ? "خارج التغطية" : "Outside area")
+                            Text(language.tr("خارج التغطية", "Outside area"))
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(YabaColors.lightWarnFg)
                                 .padding(.horizontal, 8)
@@ -291,9 +298,9 @@ struct PlaceSearchPanelView: View {
     }
 
     @ViewBuilder
-    private func savedAndRecentSection(isArabic: Bool) -> some View {
+    private func savedAndRecentSection() -> some View {
         if !savedPlaces.isEmpty {
-            sectionHeader(isArabic ? "الأماكن المحفوظة" : "Saved places")
+            sectionHeader(language.tr("الأماكن المحفوظة", "Saved places"))
             ForEach(savedPlaces) { place in
                 Button {
                     onSelectPoint(
@@ -336,7 +343,7 @@ struct PlaceSearchPanelView: View {
         }
 
         if !recentDestinations.isEmpty {
-            sectionHeader(isArabic ? "وجهاتك الأخيرة" : "Recent destinations")
+            sectionHeader(language.tr("وجهاتك الأخيرة", "Recent destinations"))
             ForEach(recentDestinations) { recent in
                 Button {
                     onSelectPoint(
@@ -380,7 +387,7 @@ struct PlaceSearchPanelView: View {
                     .font(.system(size: 36))
                     .foregroundColor(YabaColors.turquoise.opacity(0.6))
 
-                Text(isArabic ? "ابدأ بكتابة اسم المنطقة أو المعلم" : "Type an area or landmark to search")
+                Text(language.tr("ابدأ بكتابة اسم المنطقة أو المعلم", "Type an area or landmark to search"))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -479,6 +486,7 @@ struct PlaceSearchPanelView: View {
 
 private struct SubmitMissingPlaceSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -495,13 +503,30 @@ private struct SubmitMissingPlaceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("ساعدنا نضيف المعالم والمناطق الناقصة في خرائط يابه:")
+                    Text(
+                        language.tr(
+                            "ساعدنا نضيف المعالم والمناطق الناقصة في خرائط يابه:",
+                            "Help us add missing landmarks and areas to YABA maps:"
+                        )
+                    )
                         .font(YabaTypography.bodyMedium)
                         .foregroundColor(palette.onSurfaceVariant)
 
-                    YabaTextField(title: "اسم المكان", placeholder: "مثال: مجمع الواحة السكني", text: $nameAr)
-                    YabaTextField(title: "المنطقة / الحي", placeholder: "مثال: زيونة", text: $areaAr)
-                    YabaTextField(title: "ملاحظات إضافية (اختياري)", placeholder: "قرب تقاطع...", text: $notes)
+                    YabaTextField(
+                        title: language.tr("اسم المكان", "Place name"),
+                        placeholder: language.tr("مثال: مجمع الواحة السكني", "e.g. Al Waha Complex"),
+                        text: $nameAr
+                    )
+                    YabaTextField(
+                        title: language.tr("المنطقة / الحي", "Area / District"),
+                        placeholder: language.tr("مثال: زيونة", "e.g. Zayouna"),
+                        text: $areaAr
+                    )
+                    YabaTextField(
+                        title: language.tr("ملاحظات إضافية (اختياري)", "Additional notes (optional)"),
+                        placeholder: language.tr("قرب تقاطع...", "Near intersection..."),
+                        text: $notes
+                    )
 
                     if let statusMessage {
                         Text(statusMessage)
@@ -510,7 +535,7 @@ private struct SubmitMissingPlaceSheet: View {
                     }
 
                     YabaPrimaryButton(
-                        "إرسال الاقتراح",
+                        language.tr("إرسال الاقتراح", "Submit suggestion"),
                         isLoading: isSubmitting,
                         isEnabled: nameAr.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
                     ) {
@@ -520,7 +545,7 @@ private struct SubmitMissingPlaceSheet: View {
                 .padding(YabaMetrics.Spacing.xl)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle("إضافة مكان مفقود")
+            .navigationTitle(language.tr("إضافة مكان مفقود", "Suggest missing place"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -531,7 +556,7 @@ private struct SubmitMissingPlaceSheet: View {
                 nameAr = initialName
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     private func submit() async {
@@ -547,13 +572,16 @@ private struct SubmitMissingPlaceSheet: View {
         )
         do {
             try await sessionStore.apiClient.submitMissingPlace(req)
-            statusMessage = "تم استلام اقتراحك بنجاح، شكراً لمساهمتك!"
+            statusMessage = language.tr(
+                "تم استلام اقتراحك بنجاح، شكراً لمساهمتك!",
+                "Thank you! Your place suggestion has been received."
+            )
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             dismiss()
         } catch let apiError as ApiError {
-            statusMessage = apiError.localizedMessage(isArabic: true)
+            statusMessage = apiError.localizedMessage(for: language)
         } catch {
-            statusMessage = ApiError.networkUnavailable.localizedMessage(isArabic: true)
+            statusMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 }

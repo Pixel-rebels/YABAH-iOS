@@ -256,6 +256,10 @@ public struct CancellationReasonOption: Codable, Sendable, Equatable, Identifiab
         self.requiresNote = c.decodeFlexibleBoolIfPresent(forKey: .requiresNote) ?? (codeVal == "other")
     }
 
+    public func localizedLabel(for language: YabaAppLanguage) -> String {
+        language.tr(labelAr, labelEn)
+    }
+
     /// Exact fallback presets matching Android `PassengerEnforcementCatalog.defaultCancelReasons`.
     public static let passengerDefaults: [CancellationReasonOption] = [
         CancellationReasonOption(code: "changed_mind", labelAr: "غيّرت رأيي / لم أعد بحاجة للرحلة", labelEn: "Changed my mind"),

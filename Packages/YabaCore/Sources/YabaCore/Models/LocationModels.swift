@@ -209,18 +209,30 @@ public enum TripPaymentMethod: String, CaseIterable, Codable, Sendable, Identifi
     public var id: String { rawValue }
 
     public func title(isArabic: Bool) -> String {
+        title(for: isArabic ? .arabic : .english)
+    }
+
+    public func title(for language: YabaAppLanguage) -> String {
         switch self {
-        case .cash: return isArabic ? "نقداً (Cash)" : "Cash"
-        case .wallet: return isArabic ? "محفظة يابا" : "Yaba Wallet"
+        case .cash: return language.tr("نقداً (Cash)", "Cash")
+        case .wallet: return language.tr("محفظة يابا", "Yaba Wallet")
         }
     }
 
     public func subtitle(walletBalanceIqd: Int, isArabic: Bool) -> String {
+        subtitle(walletBalanceIqd: walletBalanceIqd, for: isArabic ? .arabic : .english)
+    }
+
+    public func subtitle(walletBalanceIqd: Int, for language: YabaAppLanguage) -> String {
         switch self {
         case .cash:
-            return isArabic ? "الدفع مباشرة للكابتن" : "Pay directly to captain"
+            return language.tr("الدفع مباشرة للكابتن", "Pay directly to captain")
         case .wallet:
-            return isArabic ? "الرصيد: \(walletBalanceIqd) د.ع" : "Balance: \(walletBalanceIqd) IQD"
+            return language.tr(
+                "الرصيد: \(walletBalanceIqd) د.ع",
+                "Balance: \(walletBalanceIqd) IQD",
+                "باڵانس: \(walletBalanceIqd) د.ع"
+            )
         }
     }
 }

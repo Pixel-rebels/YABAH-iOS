@@ -27,13 +27,11 @@ struct DestinationChangeSheetView: View {
     @State private var searchTarget: PlacePickTarget?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if isLoadingInit {
-                        ProgressView(isArabic ? "جارٍ تثبيت موقعك الحالي..." : "Locking current location...")
+                        ProgressView(language.tr("جارٍ تثبيت موقعك الحالي...", "Locking current location..."))
                             .frame(maxWidth: .infinity)
                             .padding(24)
                     } else {
@@ -42,10 +40,10 @@ struct DestinationChangeSheetView: View {
                             Image(systemName: "mappin.and.ellipse")
                                 .foregroundColor(YabaColors.baghdadGreenDeep)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(isArabic ? "ننطلق من هنا" : "Start from here")
+                                Text(language.tr("ننطلق من هنا", "Start from here"))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .foregroundColor(YabaColors.baghdadGreenDeep)
-                                Text(initData?.anchor?.address ?? (isArabic ? "نقطة الانطلاق المثبتة على المسار" : "Locked anchor point"))
+                                Text(initData?.anchor?.address ?? language.tr("نقطة الانطلاق المثبتة على المسار", "Locked anchor point"))
                                     .font(YabaTypography.bodySmall)
                                     .foregroundColor(palette.onSurface)
                                     .lineLimit(1)
@@ -73,11 +71,11 @@ struct DestinationChangeSheetView: View {
                                 HStack {
                                     Image(systemName: "arrow.uturn.backward.circle.fill")
                                         .foregroundColor(YabaColors.softGoldDark)
-                                    Text(isArabic ? "رجّعني لمكان الركوب" : "Return me to original pickup")
+                                    Text(language.tr("رجّعني لمكان الركوب", "Return me to original pickup"))
                                         .font(YabaTypography.titleSmallExtraBold)
                                         .foregroundColor(palette.onSurface)
                                     Spacer()
-                                    Image(systemName: "chevron.left")
+                                    Image(systemName: language.isRTL ? "chevron.left" : "chevron.right")
                                         .foregroundColor(palette.onSurfaceVariant)
                                 }
                                 .padding(12)
@@ -95,16 +93,16 @@ struct DestinationChangeSheetView: View {
 
                         // 3 Mode Tabs (`ONE_WAY`, `TWO_STOPS`, `ROUND_TRIP`)
                         HStack(spacing: 8) {
-                            modeTab(.oneWay, title: isArabic ? "وجهة وحدة" : "One destination")
-                            modeTab(.twoStops, title: isArabic ? "وجهتين بالترتيب" : "Two ordered stops")
-                            modeTab(.roundTrip, title: isArabic ? "ذهاب ورجوع" : "Round trip")
+                            modeTab(.oneWay, title: language.tr("وجهة وحدة", "One destination"))
+                            modeTab(.twoStops, title: language.tr("وجهتين بالترتيب", "Two ordered stops"))
+                            modeTab(.roundTrip, title: language.tr("ذهاب ورجوع", "Round trip"))
                         }
 
                         // Stop Pickers
                         if selectedMode == .twoStops {
                             stopPickerButton(
-                                label: isArabic ? "المحطة الثانية (أولاً)" : "Stop 2 (first)",
-                                address: secondStop?.addressAr ?? (isArabic ? "اختر المحطة الأولى بعد التغيير" : "Choose first stop"),
+                                label: language.tr("المحطة الثانية (أولاً)", "Stop 2 (first)"),
+                                address: secondStop?.addressAr ?? language.tr("اختر المحطة الأولى بعد التغيير", "Choose first stop"),
                                 dotIsPickup: true
                             ) {
                                 searchTarget = .secondStop
@@ -112,8 +110,8 @@ struct DestinationChangeSheetView: View {
                         }
 
                         stopPickerButton(
-                            label: isArabic ? "الوجهة الجديدة" : "New destination",
-                            address: newDropoff?.addressAr ?? (isArabic ? "ابحث عن الوجهة الجديدة في بغداد" : "Search new destination"),
+                            label: language.tr("الوجهة الجديدة", "New destination"),
+                            address: newDropoff?.addressAr ?? language.tr("ابحث عن الوجهة الجديدة في بغداد", "Search new destination"),
                             dotIsPickup: false
                         ) {
                             searchTarget = .dropoff
@@ -122,14 +120,14 @@ struct DestinationChangeSheetView: View {
                         if selectedMode == .roundTrip {
                             HStack(spacing: 8) {
                                 returnEndpointChip(
-                                    title: isArabic ? "العودة لمكان الركوب الأصلي" : "Return to original pickup",
+                                    title: language.tr("العودة لمكان الركوب الأصلي", "Return to original pickup"),
                                     selected: returnToOriginalPickup
                                 ) {
                                     returnToOriginalPickup = true
                                     Task { await runPreview(isShortcut: false) }
                                 }
                                 returnEndpointChip(
-                                    title: isArabic ? "العودة لموقعي الحالي" : "Return to current stop",
+                                    title: language.tr("العودة لموقعي الحالي", "Return to current stop"),
                                     selected: !returnToOriginalPickup
                                 ) {
                                     returnToOriginalPickup = false
@@ -139,11 +137,11 @@ struct DestinationChangeSheetView: View {
                         }
 
                         if isPreviewing {
-                            ProgressView(isArabic ? "جارٍ حساب الأجرة الجديدة..." : "Calculating updated fare...")
+                            ProgressView(language.tr("جارٍ حساب الأجرة الجديدة...", "Calculating updated fare..."))
                                 .frame(maxWidth: .infinity)
                                 .padding(12)
                         } else if let preview {
-                            threeAmountPreviewCard(preview: preview, isArabic: isArabic)
+                            threeAmountPreviewCard(preview: preview)
                         }
 
                         if let errorMessage {
@@ -153,7 +151,7 @@ struct DestinationChangeSheetView: View {
                         }
 
                         YabaPrimaryButton(
-                            isArabic ? "إرسال طلب التغيير للكابتن" : "Send change request to captain",
+                            language.tr("إرسال طلب التغيير للكابتن", "Send change request to captain"),
                             isLoading: isSubmitting,
                             isEnabled: preview != nil && newDropoff != nil && (selectedMode != .twoStops || secondStop != nil)
                         ) {
@@ -164,7 +162,7 @@ struct DestinationChangeSheetView: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "غيّر وجهتي" : "Change destination")
+            .navigationTitle(language.tr("غيّر وجهتي", "Change destination"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -282,32 +280,38 @@ struct DestinationChangeSheetView: View {
     }
 
     @ViewBuilder
-    private func threeAmountPreviewCard(preview: DestinationChangePreview, isArabic: Bool) -> some View {
+    private func threeAmountPreviewCard(preview: DestinationChangePreview) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(isArabic ? "تفاصيل التسعيرة المحدّثة" : "Updated fare preview")
+            Text(language.tr("تفاصيل التسعيرة المحدّثة", "Updated fare preview"))
                 .font(YabaTypography.titleSmallExtraBold)
                 .foregroundColor(palette.onSurface)
 
-            fareRow(label: isArabic ? "أجرة الطريق المقطوع" : "Traveled segment", value: "\(preview.traveledFareIqd) د.ع")
-            fareRow(label: isArabic ? "أجرة المسار الجديد" : "New route segment", value: "\(preview.newRouteFareIqd) د.ع")
+            fareRow(label: language.tr("أجرة الطريق المقطوع", "Traveled segment"), value: language.currency(preview.traveledFareIqd))
+            fareRow(label: language.tr("أجرة المسار الجديد", "New route segment"), value: language.currency(preview.newRouteFareIqd))
             if preview.minFareAdjustmentIqd > 0 {
-                fareRow(label: isArabic ? "تعديل الحد الأدنى" : "Min fare adjustment", value: "\(preview.minFareAdjustmentIqd) د.ع")
+                fareRow(label: language.tr("تعديل الحد الأدنى", "Min fare adjustment"), value: language.currency(preview.minFareAdjustmentIqd))
             }
 
             Divider()
 
             HStack {
-                Text(isArabic ? "الإجمالي الجديد" : "New total")
+                Text(language.tr("الإجمالي الجديد", "New total"))
                     .font(YabaTypography.titleMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                 Spacer()
-                Text("\(preview.newTotalFareIqd) د.ع")
+                Text(language.currency(preview.newTotalFareIqd))
                     .font(YabaTypography.titleMediumExtraBold)
                     .foregroundColor(palette.accentText)
                     .yabaTabularNumerals()
             }
 
-            Text(isArabic ? "الأجرة السابقة: \(preview.oldFareIqd) د.ع • تُدفع مرة واحدة بنهاية الرحلة" : "Previous: \(preview.oldFareIqd) IQD • Paid once at trip end")
+            Text(
+                language.tr(
+                    "الأجرة السابقة: \(preview.oldFareIqd) د.ع • تُدفع مرة واحدة بنهاية الرحلة",
+                    "Previous: \(preview.oldFareIqd) IQD • Paid once at trip end",
+                    "کرێی پێشوو: \(preview.oldFareIqd) د.ع • تەنها یەک جار لە کۆتایی گەشتدا دەدرێت"
+                )
+            )
                 .font(YabaTypography.bodySmall)
                 .foregroundColor(palette.onSurfaceVariant)
                 .yabaTabularNumerals()
@@ -343,9 +347,9 @@ struct DestinationChangeSheetView: View {
         do {
             initData = try await sessionStore.apiClient.initDestinationChange(tripId: trip.tripId)
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -366,9 +370,9 @@ struct DestinationChangeSheetView: View {
                 anchor: initData?.anchor
             )
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 
@@ -390,9 +394,9 @@ struct DestinationChangeSheetView: View {
             await onChangeRequested()
             dismiss()
         } catch let apiError as ApiError {
-            errorMessage = apiError.localizedMessage(isArabic: language.isRTL)
+            errorMessage = apiError.localizedMessage(for: language)
         } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(isArabic: language.isRTL)
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
 

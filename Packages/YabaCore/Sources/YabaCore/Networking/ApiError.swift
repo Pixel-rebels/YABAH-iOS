@@ -32,52 +32,68 @@ public enum ApiError: Error, LocalizedError, Sendable, Equatable {
     }
 
     public var errorDescription: String? {
-        localizedMessage(isArabic: true)
+        localizedMessage(for: .arabic)
     }
 
     public func localizedMessage(isArabic: Bool) -> String {
+        localizedMessage(for: isArabic ? .arabic : .english)
+    }
+
+    public func localizedMessage(for language: YabaAppLanguage) -> String {
         switch self {
         case .invalidConfiguration:
-            return isArabic
-                ? "الخدمة غير مهيأة حالياً. يرجى المحاولة لاحقاً."
-                : "Service configuration is missing. Please try again later."
+            return language.tr(
+                "الخدمة غير مهيأة حالياً. يرجى المحاولة لاحقاً.",
+                "Service configuration is missing. Please try again later."
+            )
         case .invalidURL:
-            return isArabic
-                ? "تعذر تنفيذ الطلب حالياً."
-                : "The request could not be constructed."
+            return language.tr(
+                "تعذر تنفيذ الطلب حالياً.",
+                "The request could not be constructed."
+            )
         case .invalidPhoneNumber:
-            return isArabic
-                ? "يرجى إدخال رقم هاتف عراقي صحيح (مثال: 07701234567)."
-                : "Please enter a valid Iraqi mobile number (e.g. 07701234567)."
+            return language.tr(
+                "يرجى إدخال رقم هاتف عراقي صحيح (مثال: 07701234567).",
+                "Please enter a valid Iraqi mobile number (e.g. 07701234567)."
+            )
         case .invalidSession, .unauthorized:
-            return isArabic
-                ? "انتهت صلاحية الجلسة. يرجى تسجيل الدخول مجدداً."
-                : "Your session has expired. Please sign in again."
+            return language.tr(
+                "انتهت صلاحية الجلسة. يرجى تسجيل الدخول مجدداً.",
+                "Your session has expired. Please sign in again."
+            )
         case .phoneBanned(let reasonAr):
             return reasonAr.isEmpty
-                ? (isArabic ? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة." : "Your number has been suspended.")
-                : reasonAr
+                ? language.tr(
+                    "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.",
+                    "Your number has been suspended."
+                )
+                : (language == .kurdish ? YabaLocalization.kurdish(forArabic: reasonAr, fallbackEnglish: reasonAr) : reasonAr)
         case .rateLimited(let seconds):
             if let seconds {
-                return isArabic
-                    ? "تم إرسال عدة طلبات متتالية. يرجى الانتظار \(seconds) ثانية."
-                    : "Too many requests. Please wait \(seconds) seconds."
+                return language.tr(
+                    "تم إرسال عدة طلبات متتالية. يرجى الانتظار \(seconds) ثانية.",
+                    "Too many requests. Please wait \(seconds) seconds.",
+                    "داواکاریی زۆر لەسەریەک نێردرا. تکایە \(seconds) چرکە چاوەڕێ بکە."
+                )
             }
-            return isArabic
-                ? "يرجى الانتظار قليلاً قبل إعادة المحاولة."
-                : "Please wait a moment before trying again."
+            return language.tr(
+                "يرجى الانتظار قليلاً قبل إعادة المحاولة.",
+                "Please wait a moment before trying again."
+            )
         case .serverError(_, let messageAr, let messageEn):
-            return isArabic ? messageAr : messageEn
+            return language.tr(messageAr, messageEn)
         case .backendCode(_, _, let messageAr, let messageEn):
-            return isArabic ? messageAr : messageEn
+            return language.tr(messageAr, messageEn)
         case .decodingFailed:
-            return isArabic
-                ? "تعذر قراءة استجابة الخادم. يرجى تحديث التطبيق أو المحاولة مجدداً."
-                : "Could not read server response. Please try again."
+            return language.tr(
+                "تعذر قراءة استجابة الخادم. يرجى تحديث التطبيق أو المحاولة مجدداً.",
+                "Could not read server response. Please try again."
+            )
         case .networkUnavailable:
-            return isArabic
-                ? "تعذر الاتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مجدداً."
-                : "Network connection unavailable. Please check your internet and retry."
+            return language.tr(
+                "تعذر الاتصال بالإنترنت. يرجى التحقق من الشبكة والمحاولة مجدداً.",
+                "Network connection unavailable. Please check your internet and retry."
+            )
         }
     }
 }

@@ -24,20 +24,21 @@ struct FamilyTripShareOwnerDialog: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(isArabic
-                         ? "شارك موقع رحلتك المباشر مع أحد أفراد عائلتك أو معارفك عبر رمز دعوة مؤقت."
-                         : "Share your live ride location with family using a temporary invite code.")
+                    Text(
+                        language.tr(
+                            "شارك موقع رحلتك المباشر مع أحد أفراد عائلتك أو معارفك عبر رمز دعوة مؤقت.",
+                            "Share your live ride location with family using a temporary invite code."
+                        )
+                    )
                         .font(YabaTypography.bodyMedium)
                         .foregroundColor(palette.onSurfaceVariant)
 
                     if let code = latestInviteCode, !code.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(isArabic ? "رمز المتابعة (مرة واحدة)" : "One-time invite code")
+                            Text(language.tr("رمز المتابعة (مرة واحدة)", "One-time invite code"))
                                 .font(YabaTypography.labelLargeBold)
                                 .foregroundColor(YabaColors.baghdadGreenDeep)
 
@@ -51,7 +52,10 @@ struct FamilyTripShareOwnerDialog: View {
                                     UIPasteboard.general.string = code
                                     copiedBanner = true
                                 } label: {
-                                    Label(copiedBanner ? (isArabic ? "تم النسخ" : "Copied") : (isArabic ? "نسخ الرمز" : "Copy"), systemImage: "doc.on.doc")
+                                    Label(
+                                        copiedBanner ? language.tr("تم النسخ", "Copied") : language.tr("نسخ الرمز", "Copy"),
+                                        systemImage: "doc.on.doc"
+                                    )
                                         .font(YabaTypography.labelLargeBold)
                                         .foregroundColor(YabaColors.pureWhite)
                                         .padding(.horizontal, 12)
@@ -68,11 +72,11 @@ struct FamilyTripShareOwnerDialog: View {
 
                     // Invite Recipient Card
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(isArabic ? "إضافة مستلم للمتابعة" : "Add family follower")
+                        Text(language.tr("إضافة مستلم للمتابعة", "Add family follower"))
                             .font(YabaTypography.titleSmallExtraBold)
 
                         YabaTextField(
-                            title: isArabic ? "رقم الموبايل" : "Phone number",
+                            title: language.tr("رقم الموبايل", "Phone number"),
                             placeholder: "07701234567",
                             text: $phoneInput,
                             keyboardType: .phonePad,
@@ -80,13 +84,13 @@ struct FamilyTripShareOwnerDialog: View {
                         )
 
                         YabaTextField(
-                            title: isArabic ? "الصلة أو الاسم (اختياري)" : "Name / Relation (optional)",
-                            placeholder: isArabic ? "مثلاً: الوالد، أخي..." : "e.g. Mom, Brother",
+                            title: language.tr("الصلة أو الاسم (اختياري)", "Name / Relation (optional)"),
+                            placeholder: language.tr("مثلاً: الوالد، أخي...", "e.g. Mom, Brother"),
                             text: $labelInput
                         )
 
                         YabaPrimaryButton(
-                            isArabic ? "إرسال وإنشاء رمز المتابعة" : "Create Invite Code",
+                            language.tr("إرسال وإنشاء رمز المتابعة", "Create Invite Code"),
                             isLoading: isMutating,
                             isEnabled: GeoMath.normalizeIraqiPhone(phoneInput) != nil
                         ) {
@@ -109,7 +113,7 @@ struct FamilyTripShareOwnerDialog: View {
                     } else if let status, !status.recipients.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(isArabic ? "المتابعون الحاليون" : "Shared followers")
+                                Text(language.tr("المتابعون الحاليون", "Shared followers"))
                                     .font(YabaTypography.titleSmallExtraBold)
                                 Spacer()
                                 Text("\(status.activeFollowersCount)")
@@ -121,7 +125,7 @@ struct FamilyTripShareOwnerDialog: View {
                             ForEach(status.recipients) { rec in
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(rec.recipientLabel ?? rec.recipientPhoneDisplay ?? "متابع")
+                                        Text(rec.recipientLabel ?? rec.recipientPhoneDisplay ?? language.tr("متابع", "Follower"))
                                             .font(YabaTypography.titleSmallBold)
                                         if let p = rec.recipientPhoneDisplay {
                                             Text(p)
@@ -129,7 +133,13 @@ struct FamilyTripShareOwnerDialog: View {
                                                 .foregroundColor(palette.onSurfaceVariant)
                                                 .environment(\.layoutDirection, .leftToRight)
                                         }
-                                        Text(rec.status == "joined" ? (isArabic ? "يتابع الآن ✓" : "Joined ✓") : (rec.status == "revoked" ? (isArabic ? "تم الإيقاف" : "Revoked") : (isArabic ? "بانتظار الدخول" : "Pending")))
+                                        Text(
+                                            rec.status == "joined"
+                                                ? language.tr("يتابع الآن ✓", "Joined ✓")
+                                                : (rec.status == "revoked"
+                                                    ? language.tr("تم الإيقاف", "Revoked")
+                                                    : language.tr("بانتظار الدخول", "Pending"))
+                                        )
                                             .font(YabaTypography.labelSmallBold)
                                             .foregroundColor(rec.status == "joined" ? YabaColors.successGreen : (rec.status == "revoked" ? YabaColors.dangerRed : YabaColors.historicGold))
                                     }
@@ -164,7 +174,7 @@ struct FamilyTripShareOwnerDialog: View {
                             Button {
                                 Task { await stopAll() }
                             } label: {
-                                Text(isArabic ? "إيقاف المشاركة للجميع" : "Stop all sharing")
+                                Text(language.tr("إيقاف المشاركة للجميع", "Stop all sharing"))
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .foregroundColor(YabaColors.dangerRed)
                                     .frame(maxWidth: .infinity)
@@ -184,7 +194,7 @@ struct FamilyTripShareOwnerDialog: View {
                     } label: {
                         HStack {
                             Image(systemName: "exclamationmark.shield.fill")
-                            Text(isArabic ? "اتصال سريع بالطوارئ (104)" : "Emergency Police Call (104)")
+                            Text(language.tr("اتصال سريع بالطوارئ (104)", "Emergency Police Call (104)"))
                         }
                         .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(YabaColors.dangerRed)
@@ -197,7 +207,7 @@ struct FamilyTripShareOwnerDialog: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "مشاركة الرحلة مع العائلة" : "Family Trip Share")
+            .navigationTitle(language.tr("مشاركة الرحلة مع العائلة", "Family Trip Share"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -281,17 +291,15 @@ struct FamilyTrackingJoinDialog: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(isArabic ? "انضمام لمتابعة رحلة برمز الدعوة" : "Join a family ride with invite code")
+                        Text(language.tr("انضمام لمتابعة رحلة برمز الدعوة", "Join a family ride with invite code"))
                             .font(YabaTypography.titleSmallExtraBold)
 
                         YabaTextField(
-                            title: isArabic ? "رقم هاتف الراكب" : "Rider phone number",
+                            title: language.tr("رقم هاتف الراكب", "Rider phone number"),
                             placeholder: "07701234567",
                             text: $ownerPhone,
                             keyboardType: .phonePad,
@@ -299,7 +307,7 @@ struct FamilyTrackingJoinDialog: View {
                         )
 
                         YabaTextField(
-                            title: isArabic ? "رمز الدعوة" : "Invite code",
+                            title: language.tr("رمز الدعوة", "Invite code"),
                             placeholder: "123456",
                             text: Binding(
                                 get: { inviteCode },
@@ -314,7 +322,7 @@ struct FamilyTrackingJoinDialog: View {
                         }
 
                         YabaPrimaryButton(
-                            isArabic ? "متابعة الرحلة الآن" : "Track Ride Now",
+                            language.tr("متابعة الرحلة الآن", "Track Ride Now"),
                             isLoading: isJoining,
                             isEnabled: GeoMath.normalizeIraqiPhone(ownerPhone) != nil && inviteCode.trimmingCharacters(in: .whitespaces).count >= 4
                         ) {
@@ -325,13 +333,13 @@ struct FamilyTrackingJoinDialog: View {
                     .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).fill(palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).stroke(palette.outline, lineWidth: 1))
 
-                    Text(isArabic ? "الرحلات التي تتابعها حالياً" : "Followed Trips")
+                    Text(language.tr("الرحلات التي تتابعها حالياً", "Followed Trips"))
                         .font(YabaTypography.titleSmallExtraBold)
 
                     if isLoading {
                         ProgressView().frame(maxWidth: .infinity).padding()
                     } else if followedTrips.isEmpty {
-                        Text(isArabic ? "لا توجد رحلات متابعة حالياً." : "No followed family trips right now.")
+                        Text(language.tr("لا توجد رحلات متابعة حالياً.", "No followed family trips right now."))
                             .font(YabaTypography.bodyMedium)
                             .foregroundColor(palette.onSurfaceVariant)
                     } else {
@@ -357,7 +365,13 @@ struct FamilyTrackingJoinDialog: View {
                                         .font(YabaTypography.bodySmall)
                                         .foregroundColor(palette.onSurfaceVariant)
                                     if let cap = item.captainName {
-                                        Text(isArabic ? "الكابتن: \(cap) \(item.plateNumber ?? "")" : "Captain: \(cap)")
+                                        Text(
+                                            language.tr(
+                                                "الكابتن: \(cap) \(item.plateNumber ?? "")",
+                                                "Captain: \(cap) \(item.plateNumber ?? "")",
+                                                "کاپتن: \(cap) \(item.plateNumber ?? "")"
+                                            )
+                                        )
                                             .font(YabaTypography.labelSmall)
                                             .foregroundColor(palette.onSurfaceVariant)
                                     }
@@ -373,7 +387,7 @@ struct FamilyTrackingJoinDialog: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "متابعة رحلة عائلية" : "Follow Family Trip")
+            .navigationTitle(language.tr("متابعة رحلة عائلية", "Follow Family Trip"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -430,7 +444,7 @@ struct FamilyTrackingScreenView: View {
     @State private var realtimeClient: FamilyTrackingRealtimeClient?
 
     var body: some View {
-        let isArabic = language.isRTL
+        let isRTL = language.isRTL
         let currentStage = liveStage ?? snapshot?.stage ?? .requested
 
         ZStack(alignment: .bottom) {
@@ -451,7 +465,7 @@ struct FamilyTrackingScreenView: View {
             VStack {
                 HStack {
                     Button { dismiss() } label: {
-                        Image(systemName: isArabic ? "arrow.right" : "arrow.left")
+                        Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(palette.onSurface)
                             .frame(width: 44, height: 44)
@@ -460,7 +474,7 @@ struct FamilyTrackingScreenView: View {
                             .shadow(radius: 6)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isArabic ? "رجوع" : "Back")
+                    .accessibilityLabel(language.tr("رجوع", "Back"))
 
                     Spacer()
 
@@ -468,7 +482,7 @@ struct FamilyTrackingScreenView: View {
                         Circle()
                             .fill(isConnected ? YabaColors.successGreen : YabaColors.warningAmber)
                             .frame(width: 8, height: 8)
-                        Text(isConnected ? (isArabic ? "بث مباشر" : "Live") : (isArabic ? "متصل" : "Connecting"))
+                        Text(isConnected ? language.tr("بث مباشر", "Live") : language.tr("متصل", "Connecting"))
                             .font(YabaTypography.labelSmallBold)
                     }
                     .padding(.horizontal, 12)
@@ -487,10 +501,10 @@ struct FamilyTrackingScreenView: View {
                         Image(systemName: "checkmark.shield.fill")
                             .font(.system(size: 36))
                             .foregroundColor(YabaColors.baghdadGreen)
-                        Text(language == .kurdish ? endedInfo.messageKu : (isArabic ? endedInfo.messageAr : endedInfo.messageEn))
+                        Text(language.tr(endedInfo.messageAr, endedInfo.messageEn, endedInfo.messageKu))
                             .font(YabaTypography.titleMediumExtraBold)
                             .multilineTextAlignment(.center)
-                        YabaPrimaryButton(isArabic ? "إغلاق" : "Close") { dismiss() }
+                        YabaPrimaryButton(language.tr("إغلاق", "Close")) { dismiss() }
                     }
                     .padding(.vertical, 16)
                 }
@@ -503,7 +517,7 @@ struct FamilyTrackingScreenView: View {
                                 .foregroundColor(YabaColors.baghdadGreen)
                             Spacer()
                             if let eta = liveEtaMinutes ?? snapshot.etaMinutes {
-                                Text("\(eta) د")
+                                Text(language.minutesShort(eta))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .yabaTabularNumerals()
                                     .padding(.horizontal, 10)
@@ -530,7 +544,7 @@ struct FamilyTrackingScreenView: View {
                             }
                         }
 
-                        Toggle(isArabic ? "تتبع الكاميرا تلقائياً" : "Follow captain camera", isOn: $followCaptain)
+                        Toggle(language.tr("تتبع الكاميرا تلقائياً", "Follow captain camera"), isOn: $followCaptain)
                             .font(YabaTypography.bodyMedium)
                             .tint(YabaColors.baghdadGreen)
                     }

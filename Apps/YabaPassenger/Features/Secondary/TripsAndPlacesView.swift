@@ -8,6 +8,16 @@ enum TripsAndPlacesSectionFilter: String, CaseIterable {
     case scheduled = "المجدولة"
     case places = "الأماكن المحفوظة"
     case supportAndNotifications = "الدعم والإشعارات"
+
+    func title(for language: YabaAppLanguage) -> String {
+        switch self {
+        case .all: return language.tr("الكل", "All")
+        case .trips: return language.tr("الرحلات", "Trips")
+        case .scheduled: return language.tr("المجدولة", "Scheduled")
+        case .places: return language.tr("الأماكن المحفوظة", "Saved places")
+        case .supportAndNotifications: return language.tr("الدعم والإشعارات", "Support & Notifications")
+        }
+    }
 }
 
 enum TripHistorySubFilter: String, CaseIterable {
@@ -15,6 +25,15 @@ enum TripHistorySubFilter: String, CaseIterable {
     case active = "القادمة"
     case completed = "السابقة"
     case cancelled = "الملغاة"
+
+    func title(for language: YabaAppLanguage) -> String {
+        switch self {
+        case .all: return language.tr("الكل", "All")
+        case .active: return language.tr("القادمة", "Upcoming")
+        case .completed: return language.tr("السابقة", "Completed")
+        case .cancelled: return language.tr("الملغاة", "Cancelled")
+        }
+    }
 }
 
 /// 1:1 SwiftUI parity with `TripsAndPlacesScreen.kt`.
@@ -46,18 +65,16 @@ struct TripsAndPlacesView: View {
     @State private var isLoading = true
 
     var body: some View {
-        let isArabic = language.isRTL
-
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Header Subtitle + Refresh
                     HStack {
-                        Text(isArabic ? "سجل رحلاتك والأماكن المفضلة والإشعارات" : "Your ride history, saved places, and notifications")
+                        Text(language.tr("سجل رحلاتك والأماكن المفضلة والإشعارات", "Your ride history, saved places, and notifications"))
                             .font(YabaTypography.bodySmall)
                             .foregroundColor(palette.onSurfaceVariant)
                         Spacer()
-                        Button(isArabic ? "تحديث السجل" : "Refresh") {
+                        Button(language.tr("تحديث السجل", "Refresh")) {
                             Task { await loadAll() }
                         }
                         .font(YabaTypography.labelLargeBold)
@@ -72,7 +89,7 @@ struct TripsAndPlacesView: View {
                                 Button {
                                     sectionFilter = f
                                 } label: {
-                                    Text(f.rawValue)
+                                    Text(f.title(for: language))
                                         .font(YabaTypography.labelLargeBold)
                                         .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
                                         .padding(.horizontal, 14)
@@ -95,26 +112,26 @@ struct TripsAndPlacesView: View {
                         }
 
                         if sectionFilter == .all || sectionFilter == .places {
-                            savedPlacesSection(isArabic: isArabic)
+                            savedPlacesSection()
                         }
 
                         if sectionFilter == .all || sectionFilter == .scheduled {
-                            scheduledRidesSection(isArabic: isArabic)
+                            scheduledRidesSection()
                         }
 
                         if sectionFilter == .all || sectionFilter == .trips {
-                            tripHistorySection(isArabic: isArabic)
+                            tripHistorySection()
                         }
 
                         if sectionFilter == .all || sectionFilter == .supportAndNotifications {
-                            notificationsAndTicketsSection(isArabic: isArabic)
+                            notificationsAndTicketsSection()
                         }
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(isArabic ? "مشاويري والأماكن المحفوظة" : "Trips & Saved Places")
+            .navigationTitle(language.tr("مشاويري والأماكن المحفوظة", "Trips & Saved Places"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -143,7 +160,7 @@ struct TripsAndPlacesView: View {
                         .padding(YabaMetrics.Spacing.lg)
                     }
                     .background(palette.background.ignoresSafeArea())
-                    .navigationTitle("تقييم الرحلة")
+                    .navigationTitle(language.tr("تقييم الرحلة", "Rate trip"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
@@ -192,7 +209,7 @@ struct TripsAndPlacesView: View {
 
     private var savedCommutesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("مشاويري المعتادة")
+            Text(language.tr("مشاويري المعتادة", "Regular commutes"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
@@ -207,7 +224,7 @@ struct TripsAndPlacesView: View {
                             .lineLimit(2)
                     }
                     Spacer()
-                    Button("احسب السعر") {
+                    Button(language.tr("احسب السعر", "Get fare")) {
                         onUseDestination(
                             LatLngPoint(
                                 lat: commute.dropoffLatitude,
@@ -241,24 +258,24 @@ struct TripsAndPlacesView: View {
     // MARK: - Saved Places
 
     @ViewBuilder
-    private func savedPlacesSection(isArabic: Bool) -> some View {
+    private func savedPlacesSection() -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(isArabic ? "الأماكن المحفوظة" : "Saved places")
+                Text(language.tr("الأماكن المحفوظة", "Saved places"))
                     .font(YabaTypography.titleMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                 Spacer()
                 Button {
                     showAddPlaceSheet = true
                 } label: {
-                    Label(isArabic ? "إضافة مكان" : "Add place", systemImage: "plus.circle.fill")
+                    Label(language.tr("إضافة مكان", "Add place"), systemImage: "plus.circle.fill")
                         .font(YabaTypography.labelLargeBold)
                         .foregroundColor(palette.accentText)
                 }
             }
 
             if savedPlaces.isEmpty {
-                Text(isArabic ? "لا توجد أماكن محفوظة بعد." : "No saved places yet.")
+                Text(language.tr("لا توجد أماكن محفوظة بعد.", "No saved places yet."))
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
                     .padding(12)
@@ -281,7 +298,7 @@ struct TripsAndPlacesView: View {
                                 .foregroundColor(palette.onSurfaceVariant)
                                 .lineLimit(1)
                             if let gate = place.gateLabel, !gate.isEmpty {
-                                Text("البوابة: \(gate)")
+                                Text(language.tr("البوابة: \(gate)", "Gate: \(gate)", "دەروازە: \(gate)"))
                                     .font(YabaTypography.labelSmall)
                                     .foregroundColor(palette.accentText)
                             }
@@ -289,7 +306,7 @@ struct TripsAndPlacesView: View {
 
                         Spacer()
 
-                        Button(isArabic ? "اختر كوجهة" : "Select") {
+                        Button(language.tr("اختر كوجهة", "Select")) {
                             onUseDestination(
                                 LatLngPoint(
                                     lat: place.latitude,
@@ -324,7 +341,7 @@ struct TripsAndPlacesView: View {
     // MARK: - Trip History
 
     @ViewBuilder
-    private func tripHistorySection(isArabic: Bool) -> some View {
+    private func tripHistorySection() -> some View {
         let filteredTrips = trips.filter { t in
             switch tripFilter {
             case .all: return true
@@ -335,7 +352,7 @@ struct TripsAndPlacesView: View {
         }
 
         VStack(alignment: .leading, spacing: 10) {
-            Text(isArabic ? "رحلاتي" : "My trips")
+            Text(language.tr("رحلاتي", "My trips"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
@@ -345,7 +362,7 @@ struct TripsAndPlacesView: View {
                     Button {
                         tripFilter = sub
                     } label: {
-                        Text(sub.rawValue)
+                        Text(sub.title(for: language))
                             .font(YabaTypography.labelMediumBold)
                             .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
                             .padding(.horizontal, 12)
@@ -358,7 +375,7 @@ struct TripsAndPlacesView: View {
             }
 
             if filteredTrips.isEmpty {
-                Text(isArabic ? "لا توجد رحلات في هذا التصنيف حالياً." : "No trips in this category.")
+                Text(language.tr("لا توجد رحلات في هذا التصنيف حالياً.", "No trips in this category."))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                     .padding(14)
@@ -367,7 +384,7 @@ struct TripsAndPlacesView: View {
                     let isExpanded = expandedTripIds.contains(trip.tripId)
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(trip.stage.localizedTitle(isArabic: isArabic))
+                            Text(trip.stage.localizedTitle(for: language))
                                 .font(YabaTypography.labelSmallExtraBold)
                                 .foregroundColor(trip.stage == .completed ? YabaColors.successGreen : (trip.stage == .cancelled || trip.stage == .noDriver ? YabaColors.dangerRed : palette.accentText))
                                 .padding(.horizontal, 8)
@@ -376,20 +393,20 @@ struct TripsAndPlacesView: View {
 
                             Spacer()
 
-                            Text("\(trip.fareIqd) د.ع")
+                            Text(language.currency(trip.fareIqd))
                                 .font(YabaTypography.titleSmallExtraBold)
                                 .yabaTabularNumerals()
                         }
 
                         HStack(spacing: 8) {
                             YabaPlaceDot(isPickup: true)
-                            Text("من: \(trip.pickup.addressAr)")
+                            Text("\(language.tr("من:", "From:", "لە:")) \(trip.pickup.addressAr)")
                                 .font(YabaTypography.bodySmall)
                                 .lineLimit(1)
                         }
                         HStack(spacing: 8) {
                             YabaPlaceDot(isPickup: false)
-                            Text("إلى: \(trip.dropoff.addressAr)")
+                            Text("\(language.tr("إلى:", "To:", "بۆ:")) \(trip.dropoff.addressAr)")
                                 .font(YabaTypography.bodySmall)
                                 .lineLimit(1)
                         }
@@ -399,7 +416,11 @@ struct TripsAndPlacesView: View {
                                 .font(YabaTypography.labelSmall)
                                 .foregroundColor(palette.onSurfaceVariant)
                             Spacer()
-                            Button(isExpanded ? "إخفاء الإيصال ▲" : "تفاصيل الإيصال ▾") {
+                            Button(
+                                isExpanded
+                                    ? language.tr("إخفاء الإيصال ▲", "Hide receipt ▲")
+                                    : language.tr("تفاصيل الإيصال ▾", "Receipt details ▾")
+                            ) {
                                 if isExpanded {
                                     expandedTripIds.remove(trip.tripId)
                                 } else {
@@ -413,10 +434,13 @@ struct TripsAndPlacesView: View {
                         if isExpanded {
                             Divider()
                             if let cap = trip.captain {
-                                Text("الكابتن: \(cap.fullName) · \(cap.vehicleMakeModel)")
+                                Text("\(language.tr("الكابتن:", "Captain:", "کاپتن:")) \(cap.fullName) · \(cap.vehicleMakeModel)")
                                     .font(YabaTypography.bodySmall)
                             }
-                            Text("طريقة الدفع: \(trip.paymentMethod == "wallet" ? "محفظة يابا" : "نقداً")")
+                            let pmTitle = trip.paymentMethod == "wallet"
+                                ? language.tr("محفظة يابا", "Yaba Wallet")
+                                : language.tr("نقداً", "Cash")
+                            Text("\(language.tr("طريقة الدفع:", "Payment method:", "شێوازی پارەدان:")) \(pmTitle)")
                                 .font(YabaTypography.bodySmall)
                                 .foregroundColor(palette.onSurfaceVariant)
 
@@ -425,7 +449,7 @@ struct TripsAndPlacesView: View {
                             }
 
                             if trip.stage == .completed && !trip.ratingSubmitted {
-                                Button("قيّم الرحلة") {
+                                Button(language.tr("قيّم الرحلة", "Rate trip")) {
                                     ratingTargetTrip = trip
                                 }
                                 .font(YabaTypography.labelLargeExtraBold)
@@ -444,15 +468,15 @@ struct TripsAndPlacesView: View {
     // MARK: - Notifications & Support Tickets
 
     @ViewBuilder
-    private func notificationsAndTicketsSection(isArabic: Bool) -> some View {
+    private func notificationsAndTicketsSection() -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(isArabic ? "الإشعارات والدعم الفني" : "Notifications & Support")
+                Text(language.tr("الإشعارات والدعم الفني", "Notifications & Support"))
                     .font(YabaTypography.titleMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                 Spacer()
                 if notifications.contains(where: { !$0.isRead }) {
-                    Button(isArabic ? "قراءة الكل" : "Mark all read") {
+                    Button(language.tr("قراءة الكل", "Mark all read")) {
                         Task {
                             try? await sessionStore.apiClient.markAllNotificationsRead()
                             await loadAll()
@@ -464,7 +488,7 @@ struct TripsAndPlacesView: View {
             }
 
             if notifications.isEmpty {
-                Text(isArabic ? "لا توجد إشعارات حالياً." : "No notifications yet.")
+                Text(language.tr("لا توجد إشعارات حالياً.", "No notifications yet."))
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
             } else {
@@ -504,10 +528,10 @@ struct TripsAndPlacesView: View {
             Divider().padding(.vertical, 4)
 
             HStack {
-                Text("الدعم والتذاكر")
+                Text(language.tr("الدعم والتذاكر", "Support & Tickets"))
                     .font(YabaTypography.titleSmallExtraBold)
                 Spacer()
-                Button("دعم يابه وتذكرة") {
+                Button(language.tr("دعم يابه وتذكرة", "YABA Support & Ticket")) {
                     onOpenZeroAiSupport()
                 }
                 .font(YabaTypography.labelLargeBold)
@@ -515,7 +539,7 @@ struct TripsAndPlacesView: View {
             }
 
             if tickets.isEmpty {
-                Text("لا توجد تذاكر دعم مفتوحة حالياً.")
+                Text(language.tr("لا توجد تذاكر دعم مفتوحة حالياً.", "No open support tickets right now."))
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
             } else {
@@ -529,7 +553,7 @@ struct TripsAndPlacesView: View {
                                 .foregroundColor(palette.onSurfaceVariant)
                         }
                         Spacer()
-                        Button("عرض") {
+                        Button(language.tr("عرض", "View")) {
                             selectedTicket = ticket
                         }
                         .font(YabaTypography.labelLargeBold)
@@ -546,13 +570,13 @@ struct TripsAndPlacesView: View {
     // MARK: - Loader
 
     @ViewBuilder
-    private func scheduledRidesSection(isArabic: Bool) -> some View {
+    private func scheduledRidesSection() -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(isArabic ? "الرحلات المجدولة" : "Scheduled Rides")
+                Text(language.tr("الرحلات المجدولة", "Scheduled Rides"))
                     .font(YabaTypography.titleSmallExtraBold)
                 Spacer()
-                Button(isArabic ? "+ جدولة جديدة" : "+ New Schedule") {
+                Button(language.tr("+ جدولة جديدة", "+ New Schedule")) {
                     showScheduleRideSheet = true
                 }
                 .font(YabaTypography.labelLargeBold)
@@ -560,7 +584,7 @@ struct TripsAndPlacesView: View {
             }
 
             if scheduledRides.isEmpty {
-                Text(isArabic ? "لا توجد رحلات مجدولة حالياً." : "No scheduled rides.")
+                Text(language.tr("لا توجد رحلات مجدولة حالياً.", "No scheduled rides."))
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
             } else {
@@ -582,11 +606,17 @@ struct TripsAndPlacesView: View {
                             .foregroundColor(palette.onSurfaceVariant)
                         if let pending = ride.pendingFareIqd {
                             HStack {
-                                Text(isArabic ? "سعر محدّث بانتظار موافقتك: \(pending) د.ع" : "Updated fare: \(pending) IQD")
+                                Text(
+                                    language.tr(
+                                        "سعر محدّث بانتظار موافقتك: \(pending) د.ع",
+                                        "Updated fare awaiting approval: \(pending) IQD",
+                                        "نرخی نوێ چاوەڕێی ڕەزامەندیتە: \(pending) د.ع"
+                                    )
+                                )
                                     .font(YabaTypography.labelMediumBold)
                                     .foregroundColor(YabaColors.warningAmber)
                                 Spacer()
-                                Button(isArabic ? "موافقة" : "Approve") {
+                                Button(language.tr("موافقة", "Approve")) {
                                     Task {
                                         try? await sessionStore.apiClient.approveScheduledRideFare(id: ride.id, approve: true)
                                         await loadAll()
@@ -597,7 +627,7 @@ struct TripsAndPlacesView: View {
                             }
                         }
                         HStack(spacing: 12) {
-                            Button(isArabic ? "تأجيل +30 د" : "Delay +30m") {
+                            Button(language.tr("تأجيل +30 د", "Delay +30m")) {
                                 Task {
                                     try? await sessionStore.apiClient.rescheduleScheduledRide(id: ride.id, deltaMinutes: 30)
                                     await loadAll()
@@ -608,7 +638,7 @@ struct TripsAndPlacesView: View {
 
                             Spacer()
 
-                            Button(isArabic ? "إلغاء" : "Cancel") {
+                            Button(language.tr("إلغاء", "Cancel")) {
                                 Task {
                                     try? await sessionStore.apiClient.cancelScheduledRide(id: ride.id)
                                     await loadAll()
@@ -649,6 +679,7 @@ struct TripsAndPlacesView: View {
 
 private struct SaveOrEditPlaceSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -667,19 +698,39 @@ private struct SaveOrEditPlaceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    YabaTextField(title: "اسم المكان", placeholder: "مثال: باب الدوام", text: $label)
+                    YabaTextField(
+                        title: language.tr("اسم المكان", "Place name"),
+                        placeholder: language.tr("مثال: باب الدوام", "e.g. Work Gate"),
+                        text: $label
+                    )
 
                     HStack(spacing: 8) {
-                        kindChip("home", title: "البيت")
-                        kindChip("work", title: "الدوام")
-                        kindChip("other", title: "آخر")
+                        kindChip("home", title: language.tr("البيت", "Home"))
+                        kindChip("work", title: language.tr("الدوام", "Work"))
+                        kindChip("other", title: language.tr("آخر", "Other"))
                     }
 
-                    YabaTextField(title: "العنوان في بغداد", placeholder: "المنطقة / الشارع", text: $address)
-                    YabaTextField(title: "البوابة (اختياري)", placeholder: "مثال: البوابة رقم 2", text: $gateLabel)
-                    YabaTextField(title: "نقطة دالة (اختياري)", placeholder: "مثال: قرب الصيدلية", text: $landmarkNote)
+                    YabaTextField(
+                        title: language.tr("العنوان في بغداد", "Address in Baghdad"),
+                        placeholder: language.tr("المنطقة / الشارع", "Area / Street"),
+                        text: $address
+                    )
+                    YabaTextField(
+                        title: language.tr("البوابة (اختياري)", "Gate (optional)"),
+                        placeholder: language.tr("مثال: البوابة رقم 2", "e.g. Gate 2"),
+                        text: $gateLabel
+                    )
+                    YabaTextField(
+                        title: language.tr("نقطة دالة (اختياري)", "Landmark (optional)"),
+                        placeholder: language.tr("مثال: قرب الصيدلية", "e.g. Near pharmacy"),
+                        text: $landmarkNote
+                    )
 
-                    YabaPrimaryButton("حفظ", isLoading: isSaving, isEnabled: !label.trimmingCharacters(in: .whitespaces).isEmpty) {
+                    YabaPrimaryButton(
+                        language.tr("حفظ", "Save"),
+                        isLoading: isSaving,
+                        isEnabled: !label.trimmingCharacters(in: .whitespaces).isEmpty
+                    ) {
                         Task {
                             isSaving = true
                             defer { isSaving = false }
@@ -699,7 +750,7 @@ private struct SaveOrEditPlaceSheet: View {
                     }
 
                     if let existingPlace {
-                        Button("حذف هذا المكان") {
+                        Button(language.tr("حذف هذا المكان", "Delete this place")) {
                             Task {
                                 try? await sessionStore.apiClient.deleteSavedPlace(id: existingPlace.id)
                                 onSaved()
@@ -715,7 +766,11 @@ private struct SaveOrEditPlaceSheet: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(existingPlace == nil ? "حفظ نقطة الالتقاط" : "تعديل المكان المحفوظ")
+            .navigationTitle(
+                existingPlace == nil
+                    ? language.tr("حفظ نقطة الالتقاط", "Save pickup spot")
+                    : language.tr("تعديل المكان المحفوظ", "Edit saved place")
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -732,7 +787,7 @@ private struct SaveOrEditPlaceSheet: View {
                 }
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 
     @ViewBuilder
@@ -756,6 +811,7 @@ private struct SaveOrEditPlaceSheet: View {
 
 private struct SupportTicketThreadSheet: View {
     @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
@@ -776,7 +832,11 @@ private struct SupportTicketThreadSheet: View {
                             HStack {
                                 if mine { Spacer(minLength: 40) }
                                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                                    Text(mine ? "أنت" : "رد فريق الدعم")
+                                    Text(
+                                        mine
+                                            ? language.tr("أنت", "You")
+                                            : language.tr("رد فريق الدعم", "Support team reply")
+                                    )
                                         .font(YabaTypography.labelSmallBold)
                                         .foregroundColor(palette.onSurfaceVariant)
                                     Text(msg.body)
@@ -794,11 +854,11 @@ private struct SupportTicketThreadSheet: View {
 
                 Divider()
                 HStack(spacing: 8) {
-                    TextField("اكتب ردك هنا", text: $replyText)
+                    TextField(language.tr("اكتب ردك هنا", "Write your reply here"), text: $replyText)
                         .padding(.horizontal, 12)
                         .frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
-                    Button("إرسال الرد") {
+                    Button(language.tr("إرسال الرد", "Send reply")) {
                         let t = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !t.isEmpty else { return }
                         replyText = ""
@@ -828,6 +888,6 @@ private struct SupportTicketThreadSheet: View {
                 messages = (try? await sessionStore.apiClient.fetchSupportMessages(ticketId: ticket.id)) ?? []
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }

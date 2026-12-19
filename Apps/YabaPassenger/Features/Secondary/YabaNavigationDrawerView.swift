@@ -32,16 +32,16 @@ struct YabaNavigationDrawerView: View {
     let onSignOut: () -> Void
 
     var body: some View {
-        let isArabic = language.isRTL
+        let isRTL = language.isRTL
         let rawName = session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let displayName = rawName.isEmpty
-            ? (isArabic ? "مستخدم يابه" : "YABA Passenger")
+            ? language.tr("مستخدم يابه", "YABA Passenger")
             : rawName
         let rawPhone = session?.phoneE164 ?? ""
         let displayPhone = rawPhone.isEmpty
-            ? (isArabic ? "حساب يابه الرسمي" : "Official YABA Account")
+            ? language.tr("حساب يابه الرسمي", "Official YABA Account")
             : rawPhone
-        let initials = Self.makeInitials(displayName, isArabic: isArabic)
+        let initials = Self.makeInitials(displayName, isRTL: isRTL)
 
         VStack(spacing: 0) {
             // Official #0F4D3F -> #072B23 Baghdad Green Brand Header
@@ -60,7 +60,7 @@ struct YabaNavigationDrawerView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 12, weight: .bold))
-                            Text(isArabic ? "موثّق" : "Verified")
+                            Text(language.tr("موثّق", "Verified"))
                                 .font(YabaTypography.labelSmallBold)
                         }
                         .foregroundColor(YabaColors.sandBeigeLight)
@@ -107,7 +107,7 @@ struct YabaNavigationDrawerView: View {
                             .font(YabaTypography.titleMediumExtraBold)
                             .yabaTabularNumerals()
                             .foregroundColor(YabaColors.pureWhite)
-                        Text(isArabic ? "الرحلات المكتملة" : "Completed trips")
+                        Text(language.tr("الرحلات المكتملة", "Completed trips"))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
                             .lineLimit(1)
@@ -123,7 +123,7 @@ struct YabaNavigationDrawerView: View {
                             .font(YabaTypography.titleMediumExtraBold)
                             .yabaTabularNumerals()
                             .foregroundColor(YabaColors.pureWhite)
-                        Text(isArabic ? "الأماكن المحفوظة" : "Saved places")
+                        Text(language.tr("الأماكن المحفوظة", "Saved places"))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
                             .lineLimit(1)
@@ -157,7 +157,7 @@ struct YabaNavigationDrawerView: View {
                 VStack(spacing: 4) {
                     drawerItem(
                         icon: "map.fill",
-                        label: isArabic ? "الخريطة الرئيسية" : "Main Map",
+                        label: language.tr("الخريطة الرئيسية", "Main Map"),
                         isSelected: true
                     ) {
                         onSelectRoute(.homeMap)
@@ -165,9 +165,7 @@ struct YabaNavigationDrawerView: View {
 
                     drawerItem(
                         icon: "figure.2.and.child.holdinghands",
-                        label: language == .kurdish
-                            ? "بەدواداچوونی گەشتی خێزانی"
-                            : (isArabic ? "متابعة رحلة عائلية" : "Follow Family Trip"),
+                        label: language.tr("متابعة رحلة عائلية", "Follow Family Trip"),
                         badgeCount: followedTripsCount
                     ) {
                         onSelectRoute(.familyTracking)
@@ -175,14 +173,14 @@ struct YabaNavigationDrawerView: View {
 
                     drawerItem(
                         icon: "clock.arrow.circlepath",
-                        label: isArabic ? "رحلاتي والأماكن المحفوظة" : "My Trips & Saved Places"
+                        label: language.tr("رحلاتي والأماكن المحفوظة", "My Trips & Saved Places")
                     ) {
                         onSelectRoute(.tripsAndPlaces)
                     }
 
                     drawerItem(
                         icon: "bell.fill",
-                        label: isArabic ? "الإشعارات" : "Notifications",
+                        label: language.tr("الإشعارات", "Notifications"),
                         badgeCount: unreadNotificationsCount
                     ) {
                         onSelectRoute(.notifications)
@@ -190,14 +188,14 @@ struct YabaNavigationDrawerView: View {
 
                     drawerItem(
                         icon: "headphones",
-                        label: isArabic ? "الدعم والمساعدة" : "Support & Help"
+                        label: language.tr("الدعم والمساعدة", "Support & Help")
                     ) {
                         onSelectRoute(.support)
                     }
 
                     drawerItem(
                         icon: "person.fill",
-                        label: isArabic ? "الملف الشخصي والإعدادات" : "Profile & Settings"
+                        label: language.tr("الملف الشخصي والإعدادات", "Profile & Settings")
                     ) {
                         onSelectRoute(.profile)
                     }
@@ -209,11 +207,7 @@ struct YabaNavigationDrawerView: View {
             Spacer(minLength: 0)
 
             if let activeCityLabel, !activeCityLabel.isEmpty {
-                Text(
-                    language == .kurdish
-                        ? "شاری چالاک: \(activeCityLabel)"
-                        : (isArabic ? "المدينة النشطة: \(activeCityLabel)" : "Active city: \(activeCityLabel)")
-                )
+                Text("\(language.tr("المدينة النشطة:", "Active city:")) \(activeCityLabel)")
                 .font(YabaTypography.labelSmall)
                 .foregroundColor(palette.onSurfaceVariant)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -230,7 +224,7 @@ struct YabaNavigationDrawerView: View {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(YabaColors.dangerRed)
-                    Text(isArabic ? "تسجيل الخروج" : "Sign out")
+                    Text(language.tr("تسجيل الخروج", "Sign out"))
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(YabaColors.dangerRed)
                     Spacer()
@@ -247,7 +241,7 @@ struct YabaNavigationDrawerView: View {
         }
         .frame(maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
-        .clipShape(DrawerEndRoundedShape(radius: 28, isRTL: isArabic))
+        .clipShape(DrawerEndRoundedShape(radius: 28, isRTL: isRTL))
     }
 
     @ViewBuilder
@@ -295,10 +289,10 @@ struct YabaNavigationDrawerView: View {
         .buttonStyle(.plain)
     }
 
-    private static func makeInitials(_ name: String, isArabic: Bool) -> String {
+    private static func makeInitials(_ name: String, isRTL: Bool) -> String {
         let words = name.split(whereSeparator: { $0.isWhitespace }).prefix(2)
         let chars = words.compactMap { $0.first }.map(String.init).joined()
-        return chars.isEmpty ? (isArabic ? "ي" : "Y") : chars
+        return chars.isEmpty ? (isRTL ? "ي" : "Y") : chars
     }
 }
 
