@@ -14,6 +14,7 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
     @Published public private(set) var userCoordinate: CLLocationCoordinate2D?
     @Published public private(set) var authorizationStatus: CLAuthorizationStatus
     @Published public private(set) var isApproximateAccuracy: Bool = false
+    @Published public private(set) var locationRevision: Int = 0
 
     private let manager = CLLocationManager()
 
@@ -33,17 +34,26 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
             manager.requestWhenInUseAuthorization()
         } else if status == .authorizedWhenInUse || status == .authorizedAlways {
             manager.startUpdatingLocation()
+            if userCoordinate == nil, let cached = manager.location?.coordinate {
+                userCoordinate = cached
+                locationRevision &+= 1
+            }
         }
     }
 
     public nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         let reduced = manager.accuracyAuthorization == .reducedAccuracy
+        let cached = manager.location?.coordinate
         Task { @MainActor in
             self.authorizationStatus = status
             self.isApproximateAccuracy = reduced
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 manager.startUpdatingLocation()
+                if self.userCoordinate == nil, let cached {
+                    self.userCoordinate = cached
+                    self.locationRevision &+= 1
+                }
             }
         }
     }
@@ -53,7 +63,21 @@ public final class PassengerLocationManager: NSObject, ObservableObject, CLLocat
         let coord = latest.coordinate
         Task { @MainActor in
             self.userCoordinate = coord
+            self.locationRevision &+= 1
         }
+    }
+}
+
+/// Shared synchronous bridge to read the live `MapView.mapboxMap.cameraState.center`
+/// without triggering 60fps SwiftUI view re-renders while panning.
+@MainActor
+public final class YabaMapCameraTracker: ObservableObject {
+    fileprivate var liveCenterProvider: (() -> CLLocationCoordinate2D?)?
+
+    public init() {}
+
+    public var currentCenter: CLLocationCoordinate2D? {
+        liveCenterProvider?()
     }
 }
 
@@ -82,8 +106,10 @@ public struct MapboxMapView: UIViewRepresentable {
     public let show3dBuildings: Bool
     public let isDarkMapOverride: Bool?
     public let showRoutePins: Bool
+    public let cameraTracker: YabaMapCameraTracker?
     public let onDragStateChanged: (Bool) -> Void
     public let onCameraIdle: (CLLocationCoordinate2D) -> Void
+    public let onCameraSettled: (CLLocationCoordinate2D, Bool) -> Void
 
     public init(
         cameraTarget: CLLocationCoordinate2D = GeoMath.baghdadCenter.coordinate,
@@ -106,8 +132,10 @@ public struct MapboxMapView: UIViewRepresentable {
         show3dBuildings: Bool = false,
         isDarkMapOverride: Bool? = false,
         showRoutePins: Bool = true,
+        cameraTracker: YabaMapCameraTracker? = nil,
         onDragStateChanged: @escaping (Bool) -> Void = { _ in },
-        onCameraIdle: @escaping (CLLocationCoordinate2D) -> Void = { _ in }
+        onCameraIdle: @escaping (CLLocationCoordinate2D) -> Void = { _ in },
+        onCameraSettled: @escaping (CLLocationCoordinate2D, Bool) -> Void = { _, _ in }
     ) {
         self.cameraTarget = cameraTarget
         self.cameraZoom = cameraZoom
@@ -129,8 +157,10 @@ public struct MapboxMapView: UIViewRepresentable {
         self.show3dBuildings = show3dBuildings
         self.isDarkMapOverride = isDarkMapOverride
         self.showRoutePins = showRoutePins
+        self.cameraTracker = cameraTracker
         self.onDragStateChanged = onDragStateChanged
         self.onCameraIdle = onCameraIdle
+        self.onCameraSettled = onCameraSettled
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -219,6 +249,9 @@ public struct MapboxMapView: UIViewRepresentable {
         )
         map.setRegion(region, animated: false)
         context.coordinator.mkMapView = map
+        cameraTracker?.liveCenterProvider = { [weak map] in
+            map?.centerCoordinate
+        }
         return map
     }
 
@@ -234,7 +267,8 @@ public struct MapboxMapView: UIViewRepresentable {
         var parent: MapboxMapView
         private var lastCommandId: Int = -1
         private var lastIsDark: Bool?
-        private var lastRouteCount: Int = -1
+        private var lastRouteSignature: String = ""
+        private var userInitiatedCameraMove: Bool = false
 
         #if canImport(MapboxMaps)
         private weak var mapView: MapView?
@@ -268,13 +302,19 @@ public struct MapboxMapView: UIViewRepresentable {
             self.captainManager = captainManager
             self.lastIsDark = isDark
             self.lastCommandId = parent.cameraCommandId
+            parent.cameraTracker?.liveCenterProvider = { [weak mapView] in
+                mapView?.mapboxMap.cameraState.center
+            }
 
             let token = mapView.mapboxMap.onMapIdle.observe { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, let mv = self.mapView else { return }
                     let center = mv.mapboxMap.cameraState.center
+                    let wasUser = self.userInitiatedCameraMove
+                    self.userInitiatedCameraMove = false
                     self.parent.onDragStateChanged(false)
                     self.parent.onCameraIdle(center)
+                    self.parent.onCameraSettled(center, wasUser)
                 }
             }
             cancelables.append(token)
@@ -329,13 +369,14 @@ public struct MapboxMapView: UIViewRepresentable {
                     routeLineManager?.annotations = [primary]
                 }
 
-                if lastRouteCount != parent.routeCoordinates.count, let mv = mapView {
-                    lastRouteCount = parent.routeCoordinates.count
+                let routeSignature = Self.routeSignature(for: parent.routeCoordinates)
+                if lastRouteSignature != routeSignature, let mv = mapView {
+                    lastRouteSignature = routeSignature
                     let fitted = Self.cameraFitting(coordinates: parent.routeCoordinates)
                     mv.camera.ease(to: fitted, duration: 0.5)
                 }
             } else {
-                lastRouteCount = 0
+                lastRouteSignature = ""
                 routeCasingManager?.annotations = []
                 routeLineManager?.annotations = []
             }
@@ -460,6 +501,18 @@ public struct MapboxMapView: UIViewRepresentable {
             }
         }
 
+        private static func routeSignature(for coordinates: [CLLocationCoordinate2D]) -> String {
+            guard let first = coordinates.first, let last = coordinates.last else { return "" }
+            return String(
+                format: "%d:%.5f,%.5f->%.5f,%.5f",
+                coordinates.count,
+                first.latitude,
+                first.longitude,
+                last.latitude,
+                last.longitude
+            )
+        }
+
         private static func cameraFitting(coordinates: [CLLocationCoordinate2D]) -> CameraOptions {
             let lats = coordinates.map(\.latitude)
             let lngs = coordinates.map(\.longitude)
@@ -561,20 +614,44 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
         if gestureType == .pan {
             Task { @MainActor [weak self] in
-                self?.parent.onDragStateChanged(true)
+                guard let self else { return }
+                self.userInitiatedCameraMove = true
+                self.parent.onDragStateChanged(true)
             }
         }
     }
 
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didEnd gestureType: GestureType, willAnimate: Bool) {
-        if gestureType == .pan && !willAnimate {
+        if !willAnimate {
             Task { @MainActor [weak self] in
-                self?.parent.onDragStateChanged(false)
+                guard let self else { return }
+                if gestureType == .pan {
+                    self.parent.onDragStateChanged(false)
+                }
+                if let mv = self.mapView {
+                    let center = mv.mapboxMap.cameraState.center
+                    let wasUser = self.userInitiatedCameraMove
+                    self.userInitiatedCameraMove = false
+                    self.parent.onCameraIdle(center)
+                    self.parent.onCameraSettled(center, wasUser)
+                }
             }
         }
     }
 
-    public nonisolated func gestureManager(_ gestureManager: GestureManager, didEndAnimatingFor gestureType: GestureType) {}
+    public nonisolated func gestureManager(_ gestureManager: GestureManager, didEndAnimatingFor gestureType: GestureType) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.parent.onDragStateChanged(false)
+            if let mv = self.mapView {
+                let center = mv.mapboxMap.cameraState.center
+                let wasUser = self.userInitiatedCameraMove
+                self.userInitiatedCameraMove = false
+                self.parent.onCameraIdle(center)
+                self.parent.onCameraSettled(center, wasUser)
+            }
+        }
+    }
 }
 #else
 extension MapboxMapView.Coordinator: MKMapViewDelegate {
