@@ -22,6 +22,21 @@ struct ActiveTripPanelView: View {
     let onOpenSupport: () -> Void
     let onDismissCompleted: () -> Void
 
+    @State private var showCancelReasonsSheet = false
+    @State private var showTripChat = false
+    @State private var showDestinationChange = false
+    @State private var showMoreActions = false
+    @State private var showSafetyDialog = false
+    @State private var showEmergencyConfirm = false
+    @State private var showCashDisputeSheet = false
+    @State private var showArrivedDetails = false
+    @State private var showEditPickupSheet = false
+    @State private var showFamilyShareSheet = false
+    @State private var showConvertOneWayConfirm = false
+    @State private var captainAvatarImage: UIImage?
+    @State private var actionError: String?
+    @State private var actionNotice: String?
+    @State private var isMutating = false
     @State private var searchPulse = false
     @State private var searchStartedAt = Date()
     @State private var searchStartedTripId: String = ""
