@@ -249,15 +249,39 @@ public struct CancellationReasonOption: Codable, Sendable, Equatable, Identifiab
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let codeVal = c.decodeNonBlankStringIfPresent(forKey: .code) ?? "other"
+        let preset = Self.defaultOption(forCode: codeVal)
+        let rawAr = c.decodeNonBlankStringIfPresent(forKey: .labelAr)
+        let rawEn = c.decodeNonBlankStringIfPresent(forKey: .labelEn)
+        let humanized = codeVal.replacingOccurrences(of: "_", with: " ").capitalized
+
         self.code = codeVal
-        self.labelAr = c.decodeNonBlankStringIfPresent(forKey: .labelAr) ?? codeVal
-        self.labelEn = c.decodeNonBlankStringIfPresent(forKey: .labelEn) ?? codeVal
-        self.exempt = c.decodeFlexibleBoolIfPresent(forKey: .exempt) ?? false
-        self.requiresNote = c.decodeFlexibleBoolIfPresent(forKey: .requiresNote) ?? (codeVal == "other")
+        self.labelAr = Self.isRawCodeLabel(rawAr, code: codeVal) ? (preset?.labelAr ?? humanized) : (rawAr ?? humanized)
+        self.labelEn = Self.isRawCodeLabel(rawEn, code: codeVal) ? (preset?.labelEn ?? humanized) : (rawEn ?? humanized)
+        self.exempt = c.decodeFlexibleBoolIfPresent(forKey: .exempt) ?? preset?.exempt ?? false
+        self.requiresNote = c.decodeFlexibleBoolIfPresent(forKey: .requiresNote) ?? preset?.requiresNote ?? (codeVal.lowercased() == "other")
     }
 
     public func localizedLabel(for language: YabaAppLanguage) -> String {
-        language.tr(labelAr, labelEn)
+        let preset = Self.defaultOption(forCode: code)
+        let humanized = code.replacingOccurrences(of: "_", with: " ").capitalized
+        let resolvedAr = Self.isRawCodeLabel(labelAr, code: code) ? (preset?.labelAr ?? humanized) : labelAr
+        let resolvedEn = Self.isRawCodeLabel(labelEn, code: code) ? (preset?.labelEn ?? humanized) : labelEn
+        return language.tr(resolvedAr, resolvedEn)
+    }
+
+    private static func defaultOption(forCode code: String) -> CancellationReasonOption? {
+        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return passengerDefaults.first { $0.code == normalized }
+    }
+
+    private static func isRawCodeLabel(_ value: String?, code: String) -> Bool {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return true
+        }
+        if trimmed.caseInsensitiveCompare(code.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame {
+            return true
+        }
+        return trimmed.contains("_") && !trimmed.contains(" ")
     }
 
     /// Exact fallback presets matching Android `PassengerEnforcementCatalog.defaultCancelReasons`.

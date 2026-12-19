@@ -47,7 +47,9 @@ struct ActiveTripPanelView: View {
         let isRTL = language.isRTL
 
         VStack(alignment: .leading, spacing: 12) {
-            headerRow()
+            if trip.stage != .requested {
+                headerRow()
+            }
 
             if let actionError {
                 Text(actionError)
@@ -519,33 +521,41 @@ struct ActiveTripPanelView: View {
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(palette.onSurface)
                         .lineLimit(1)
-
-                    Spacer(minLength: 4)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     Text(language.currency(trip.fareIqd))
                         .font(YabaTypography.labelMediumExtraBold)
                         .yabaTabularNumerals()
                         .foregroundColor(YabaColors.baghdadGreenDeep)
+                        .fixedSize()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(YabaColors.sandBeigeLight))
                         .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     Text(waitingHeadline)
                         .font(YabaTypography.bodySmall)
                         .foregroundColor(palette.onSurfaceVariant)
-
-                    Spacer(minLength: 4)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                     Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
                         .font(YabaTypography.labelSmallBold)
                         .yabaTabularNumerals()
                         .foregroundColor(YabaColors.baghdadGreen)
+                        .fixedSize()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if searchStartedTripId != trip.tripId {
                 searchStartedTripId = trip.tripId
@@ -810,7 +820,7 @@ struct ActiveTripPanelView: View {
             let ss = displaySeconds % 60
             let formatted = String(format: "%02d:%02d", mm, ss)
 
-            HStack {
+            HStack(spacing: 8) {
                 Image(systemName: "timer")
                     .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
                 Text(
@@ -820,20 +830,24 @@ struct ActiveTripPanelView: View {
                 )
                 .font(YabaTypography.labelMediumBold)
                 .foregroundColor(isOvertime ? YabaColors.dangerRed : palette.onSurface)
-
-                Spacer()
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Text(formatted)
                     .font(YabaTypography.titleSmallExtraBold)
                     .yabaTabularNumerals()
                     .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                    .fixedSize()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
                     .fill(isOvertime ? YabaColors.dangerSurface : YabaColors.softGoldSurface)
             )
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if arrivedFallbackTripId != trip.tripId {
                 arrivedFallbackTripId = trip.tripId
