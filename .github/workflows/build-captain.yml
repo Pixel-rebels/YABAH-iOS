@@ -3,27 +3,65 @@ name: Build YabaCaptain (iOS)
 on:
   push:
     branches: [ main, dev ]
-    paths:
-      - 'Packages/YabaCore/**'
-      - 'Apps/YabaCaptain/**'
-      - '.github/workflows/build-captain.yml'
+    tags: [ 'captain-v*' ]
   pull_request:
     paths:
       - 'Packages/YabaCore/**'
       - 'Apps/YabaCaptain/**'
+      - 'project.yml'
+      - '.github/workflows/build-captain.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  APP_STORE_CONNECT_APP_ID: "6849655021"
+  CAPTAIN_BUNDLE_ID: "Captain.Yaba.Taxi"
+  APPLE_TEAM_ID: "67C32WZ44R"
+  CAPTAIN_PROVISIONING_PROFILE_NAME: "YabaCaptain_App_Store"
+  CAPTAIN_PROVISIONING_PROFILE_UUID: "991f1f1b-8f32-46b4-92b8-c02944725b4f"
 
 jobs:
   build-captain:
-    name: Verify YabaCore & YabaCaptain
-    runs-on: macos-15
+    name: Verify YabaCore & YabaCaptain (Simulator)
+    runs-on: macos-26
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      - name: Select Xcode (26+)
+        run: |
+          if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Configure Mapbox Downloads Token
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: |
+          if [ -n "$MAPBOX_DOWNLOADS_TOKEN" ]; then
+            cat <<EOF > ~/.netrc
+          machine api.mapbox.com
+          login mapbox
+          password $MAPBOX_DOWNLOADS_TOKEN
+          EOF
+            chmod 600 ~/.netrc
+          fi
+
+      - name: Cache Swift Package Manager Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .spm-cache
+            Packages/YabaCore/.build
+          key: yabah-ios-spm-${{ hashFiles('project.yml', 'Packages/YabaCore/Package.swift') }}
+          restore-keys: |
+            yabah-ios-spm-
 
       - name: Build YabaCore (iOS Simulator)
         working-directory: Packages/YabaCore
@@ -33,14 +71,312 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Build YabaCaptain App (when Xcode project is present)
+      - name: Prepare GoogleService-Info.plist for Simulator Build
+        env:
+          CAPTAIN_FIREBASE_PLIST_BASE64: ${{ secrets.CAPTAIN_FIREBASE_PLIST_BASE64 }}
         run: |
-          if [ -d "YabaCaptain.xcodeproj" ] || [ -d "YABAH.xcworkspace" ]; then
-            xcodebuild build \
-              -scheme YabaCaptain \
-              -destination 'generic/platform=iOS Simulator' \
-              PRODUCT_BUNDLE_IDENTIFIER=taxi.yaba.captain \
-              CODE_SIGNING_ALLOWED=NO
-          else
-            echo "No .xcodeproj/.xcworkspace found yet. Generate it on macOS to archive IPA."
+          mkdir -p Apps/YabaCaptain/Resources
+          if [ -n "$CAPTAIN_FIREBASE_PLIST_BASE64" ]; then
+            python3 -c 'import os, base64; raw = "".join(os.environ["CAPTAIN_FIREBASE_PLIST_BASE64"].split()); open("Apps/YabaCaptain/Resources/GoogleService-Info.plist", "wb").write(base64.b64decode(raw))'
+          elif [ ! -f Apps/YabaCaptain/Resources/GoogleService-Info.plist ]; then
+            cat <<'EOF' > Apps/YabaCaptain/Resources/GoogleService-Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict/>
+          </plist>
+          EOF
           fi
+
+      - name: Install XcodeGen & Generate YABAH.xcodeproj
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Inject MAPBOX_ACCESS_TOKEN into Info.plist (when secret is set)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          if [ -n "$MAPBOX_ACCESS_TOKEN" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaCaptain/Info.plist
+          fi
+
+      - name: Build YabaCaptain (Captain.Yaba.Taxi)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          xcodebuild build \
+            -project YABAH.xcodeproj \
+            -scheme YabaCaptain \
+            -destination 'generic/platform=iOS Simulator' \
+            -clonedSourcePackagesDirPath "${{ github.workspace }}/.spm-cache" \
+            PRODUCT_BUNDLE_IDENTIFIER=Captain.Yaba.Taxi \
+            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
+            CODE_SIGNING_ALLOWED=NO
+
+  release-testflight:
+    name: Archive & Upload YabaCaptain to TestFlight
+    runs-on: macos-26
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/captain-v')
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode (26+)
+        run: |
+          if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Validate Required Release Secrets
+        env:
+          CAPTAIN_FIREBASE_PLIST_BASE64: ${{ secrets.CAPTAIN_FIREBASE_PLIST_BASE64 }}
+          CAPTAIN_BUILD_CERTIFICATE_BASE64: ${{ secrets.CAPTAIN_BUILD_CERTIFICATE_BASE64 }}
+          CAPTAIN_P12_PASSWORD: ${{ secrets.CAPTAIN_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          CAPTAIN_BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.CAPTAIN_BUILD_PROVISION_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for var in \
+            CAPTAIN_FIREBASE_PLIST_BASE64 \
+            CAPTAIN_BUILD_CERTIFICATE_BASE64 \
+            CAPTAIN_P12_PASSWORD \
+            KEYCHAIN_PASSWORD \
+            CAPTAIN_BUILD_PROVISION_PROFILE_BASE64 \
+            ASC_KEY_ID \
+            ASC_ISSUER_ID \
+            ASC_KEY_P8; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Configure Mapbox Downloads Token
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: |
+          if [ -n "$MAPBOX_DOWNLOADS_TOKEN" ]; then
+            cat <<EOF > ~/.netrc
+          machine api.mapbox.com
+          login mapbox
+          password $MAPBOX_DOWNLOADS_TOKEN
+          EOF
+            chmod 600 ~/.netrc
+          fi
+
+      - name: Restore GoogleService-Info.plist & Inject MAPBOX_ACCESS_TOKEN
+        env:
+          CAPTAIN_FIREBASE_PLIST_BASE64: ${{ secrets.CAPTAIN_FIREBASE_PLIST_BASE64 }}
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          PLIST_PATH="Apps/YabaCaptain/Resources/GoogleService-Info.plist"
+          mkdir -p "$(dirname "$PLIST_PATH")"
+          PLIST_OUT="$PLIST_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["CAPTAIN_FIREBASE_PLIST_BASE64"].split()); open(os.environ["PLIST_OUT"], "wb").write(base64.b64decode(raw))'
+
+          if [ ! -s "$PLIST_PATH" ]; then
+            echo "::error::GoogleService-Info.plist is missing or empty after Base64 decode."
+            exit 1
+          fi
+          plutil -lint "$PLIST_PATH"
+
+          FIREBASE_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$PLIST_PATH" 2>/dev/null || true)
+          FIREBASE_PROJECT_ID=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" "$PLIST_PATH" 2>/dev/null || true)
+          echo "GoogleService-Info.plist validated (BUNDLE_ID=$FIREBASE_BUNDLE_ID, PROJECT_ID=$FIREBASE_PROJECT_ID)"
+          if [ "$FIREBASE_BUNDLE_ID" != "Captain.Yaba.Taxi" ]; then
+            echo "::error::GoogleService-Info.plist BUNDLE_ID mismatch: expected 'Captain.Yaba.Taxi', got '$FIREBASE_BUNDLE_ID'"
+            exit 1
+          fi
+          if [ "$FIREBASE_PROJECT_ID" != "yaba-captain-taxi" ]; then
+            echo "::error::GoogleService-Info.plist PROJECT_ID mismatch: expected 'yaba-captain-taxi', got '$FIREBASE_PROJECT_ID'"
+            exit 1
+          fi
+
+          if [ -n "$MAPBOX_ACCESS_TOKEN" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaCaptain/Info.plist
+          fi
+
+      - name: Install Apple Signing Certificate & Provisioning Profile
+        env:
+          CAPTAIN_BUILD_CERTIFICATE_BASE64: ${{ secrets.CAPTAIN_BUILD_CERTIFICATE_BASE64 }}
+          CAPTAIN_P12_PASSWORD: ${{ secrets.CAPTAIN_P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          CAPTAIN_BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.CAPTAIN_BUILD_PROVISION_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/captain_build_certificate.p12"
+          PROFILE_PATH="$RUNNER_TEMP/captain_build_profile.mobileprovision"
+
+          CERT_OUT="$CERT_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["CAPTAIN_BUILD_CERTIFICATE_BASE64"].split()); open(os.environ["CERT_OUT"], "wb").write(base64.b64decode(raw))'
+          PROF_OUT="$PROFILE_PATH" python3 -c 'import os, base64; raw = "".join(os.environ["CAPTAIN_BUILD_PROVISION_PROFILE_BASE64"].split()); open(os.environ["PROF_OUT"], "wb").write(base64.b64decode(raw))'
+
+          echo "Decoded certificate bytes: $(wc -c < "$CERT_PATH")"
+          echo "Decoded profile bytes: $(wc -c < "$PROFILE_PATH")"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$CAPTAIN_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          PROFILE_PLIST="$RUNNER_TEMP/captain_profile.plist"
+          security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST" 2>/dev/null || echo "991f1f1b-8f32-46b4-92b8-c02944725b4f")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$PROFILE_PLIST" 2>/dev/null || echo "YabaCaptain_App_Store")
+          PROFILE_APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$PROFILE_PLIST" 2>/dev/null || true)
+          echo "Loaded provisioning profile '$PROFILE_NAME' (UUID=$PROFILE_UUID, app-id=$PROFILE_APP_ID)"
+
+          if [ "$PROFILE_NAME" != "YabaCaptain_App_Store" ]; then
+            echo "::warning::Provisioning profile Name is '$PROFILE_NAME' (expected 'YabaCaptain_App_Store')."
+          fi
+          if [ "$PROFILE_UUID" != "991f1f1b-8f32-46b4-92b8-c02944725b4f" ]; then
+            echo "::warning::Provisioning profile UUID is '$PROFILE_UUID' (expected '991f1f1b-8f32-46b4-92b8-c02944725b4f')."
+          fi
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+          echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+
+      - name: Cache Swift Package Manager Dependencies (Release)
+        uses: actions/cache@v4
+        with:
+          path: |
+            .spm-cache
+            Packages/YabaCore/.build
+          key: yabah-ios-spm-${{ hashFiles('project.yml', 'Packages/YabaCore/Package.swift') }}
+          restore-keys: |
+            yabah-ios-spm-
+
+      - name: Install XcodeGen & Generate YABAH.xcodeproj
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Archive YabaCaptain (Release - Captain.Yaba.Taxi)
+        env:
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+        run: |
+          AUTO_BUILD_NUMBER=$((20 + ${GITHUB_RUN_NUMBER:-1}))
+          echo "Using monotonically increasing CFBundleVersion=$AUTO_BUILD_NUMBER"
+          xcodebuild archive \
+            -project YABAH.xcodeproj \
+            -scheme YabaCaptain \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/YabaCaptain.xcarchive" \
+            -clonedSourcePackagesDirPath "${{ github.workspace }}/.spm-cache" \
+            PRODUCT_BUNDLE_IDENTIFIER=Captain.Yaba.Taxi \
+            DEVELOPMENT_TEAM=67C32WZ44R \
+            CURRENT_PROJECT_VERSION="$AUTO_BUILD_NUMBER" \
+            YABA_CAPTAIN_PROVISIONING_PROFILE_NAME="$PROFILE_NAME" \
+            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN"
+
+      - name: Export IPA
+        run: |
+          cat <<EOF > "$RUNNER_TEMP/ExportOptions.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>67C32WZ44R</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>Captain.Yaba.Taxi</key>
+              <string>${PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/YabaCaptain.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export"
+
+      - name: Verify IPA Bundle Resources (Firebase & Info.plist)
+        run: |
+          IPA_FILE=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_FILE" ]; then
+            echo "::error::No IPA file generated in $RUNNER_TEMP/export"
+            exit 1
+          fi
+          if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaCaptain.app/GoogleService-Info.plist"; then
+            echo "::error::GoogleService-Info.plist is MISSING from YabaCaptain.app inside $IPA_FILE"
+            exit 1
+          fi
+          TMP_CHECK_DIR="$RUNNER_TEMP/ipa_verify"
+          rm -rf "$TMP_CHECK_DIR"
+          mkdir -p "$TMP_CHECK_DIR"
+          unzip -p "$IPA_FILE" "Payload/YabaCaptain.app/GoogleService-Info.plist" > "$TMP_CHECK_DIR/GoogleService-Info.plist"
+          unzip -p "$IPA_FILE" "Payload/YabaCaptain.app/Info.plist" > "$TMP_CHECK_DIR/Info.plist"
+          APP_FB_BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$TMP_CHECK_DIR/GoogleService-Info.plist" 2>/dev/null || true)
+          APP_FB_PROJ=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" "$TMP_CHECK_DIR/GoogleService-Info.plist" 2>/dev/null || true)
+          APP_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          APP_CF_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          echo "Verified IPA GoogleService-Info.plist (BUNDLE_ID=$APP_FB_BUNDLE, PROJECT_ID=$APP_FB_PROJ, CFBundleIdentifier=$APP_BUNDLE_ID, CFBundleVersion=$APP_CF_VER)"
+          if [ "$APP_BUNDLE_ID" != "Captain.Yaba.Taxi" ]; then
+            echo "::error::CFBundleIdentifier mismatch in IPA: expected 'Captain.Yaba.Taxi', got '$APP_BUNDLE_ID'"
+            exit 1
+          fi
+          if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaCaptain.app/ibm_plex_sans_arabic_regular.ttf" || ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaCaptain.app/tajawal_regular.ttf"; then
+            echo "::error::Bundled Arabic fonts (Tajawal / IBM Plex) are MISSING from YabaCaptain.app inside $IPA_FILE"
+            exit 1
+          fi
+          rm -rf "$TMP_CHECK_DIR"
+
+      - name: Upload IPA to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+          IPA_FILE=$(find "$RUNNER_TEMP/export" -name "*.ipa" | head -n 1)
+          if [ -z "$IPA_FILE" ]; then
+            echo "::error::No IPA file generated in $RUNNER_TEMP/export"
+            exit 1
+          fi
+
+          echo "Uploading YabaCaptain (Bundle ID=$CAPTAIN_BUNDLE_ID, App Store Connect App ID=$APP_STORE_CONNECT_APP_ID) to TestFlight..."
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Clean Up Secrets, Keychain & Temporary Files
+        if: always()
+        run: |
+          if [ -n "$KEYCHAIN_PATH" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          if [ -n "$PROFILE_UUID" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          fi
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+          rm -f "$HOME/.netrc"
+          rm -f "Apps/YabaCaptain/Resources/GoogleService-Info.plist"
+          rm -f "$RUNNER_TEMP/captain_build_certificate.p12" "$RUNNER_TEMP/captain_build_profile.mobileprovision" "$RUNNER_TEMP/captain_profile.plist" "$RUNNER_TEMP/ExportOptions.plist"

@@ -10,13 +10,13 @@
   - `Storage`: حفظ الجلسة بأمان عبر `KeychainManager`.
   - `Models` & `Maps`: نماذج الجلسة والرحلة والمواقع + حسابات المسافات والتحقق من الأرقام العراقية (`GeoMath`).
 - **`Apps/YabaPassenger`** (`yaba.taxi`): تطبيق الراكب.
-- **`Apps/YabaCaptain`** (`taxi.yaba.captain`): تطبيق الكابتن.
+- **`Apps/YabaCaptain`** (`Captain.Yaba.Taxi`): تطبيق الكابتن.
 
 ## خطوات التشغيل الأولى على macOS / Xcode
 1. انسخ ملفات خط **Tajawal** (`tajawal_regular.ttf`, `tajawal_medium.ttf`, `tajawal_bold.ttf`, `tajawal_extrabold.ttf`) من مشروع أندرويد (`app/src/main/res/font/`) إلى:
    `Packages/YabaCore/Sources/YabaCore/Resources/Fonts/`
 2. افتح مجلد `YABAH-iOS` في Xcode على macOS (أو استخدم `xcodegen generate` مع `project.yml`):
    - أنشئ Workspace أو المشروعين (`YabaPassenger` و`YabaCaptain`) وأضف الحزمة المحلية `Packages/YabaCore` (`File > Add Package Dependencies... > Add Local...`).
-   - اربط ملف `Info.plist` لكل تطبيق واضبط `PRODUCT_BUNDLE_IDENTIFIER` إلى `yaba.taxi` (للراكب) و`taxi.yaba.captain` (للكابتن).
-   - حمّل `GoogleService-Info.plist` من Firebase Console لمشروع `yaba-taxi` (`BUNDLE_ID = yaba.taxi`) وضعه في `Apps/YabaPassenger/Resources/GoogleService-Info.plist`، ومثله لتطبيق الكابتن، ثم أضف مكتبة **GoogleMaps** عبر Swift Package Manager عند تفعيل الخريطة الفعلية.
+   - اربط ملف `Info.plist` لكل تطبيق واضبط `PRODUCT_BUNDLE_IDENTIFIER` إلى `yaba.taxi` (للراكب) و`Captain.Yaba.Taxi` (للكابتن).
+   - حمّل `GoogleService-Info.plist` من Firebase Console لمشروع `yaba-taxi` (`BUNDLE_ID = yaba.taxi`) وضعه في `Apps/YabaPassenger/Resources/GoogleService-Info.plist`، ولمشروع `yaba-captain-taxi` (`BUNDLE_ID = Captain.Yaba.Taxi`) وضعه في `Apps/YabaCaptain/Resources/GoogleService-Info.plist`.
 3. للتحقق من تجميع `YabaCore` سحابياً من Windows، ارفع المجلد إلى GitHub ليتم تشغيل Workflows في `.github/workflows/`.

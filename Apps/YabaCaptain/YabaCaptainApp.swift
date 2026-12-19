@@ -42,7 +42,7 @@ final class CaptainSessionStore: ObservableObject {
         let cfg = YabaConfig(
             environment: .dev,
             appTarget: .captain,
-            bundleIdentifier: "taxi.yaba.captain"
+            bundleIdentifier: "Captain.Yaba.Taxi"
         )
         let client = ApiClient(config: cfg)
         self.config = cfg
