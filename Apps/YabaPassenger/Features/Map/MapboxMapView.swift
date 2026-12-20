@@ -448,18 +448,21 @@ public struct MapboxMapView: UIViewRepresentable {
                 var aPin = PointAnnotation(coordinate: anchor)
                 aPin.image = .init(image: YabaMapMarkerImages.anchorPin(), name: "yaba-anchor")
                 aPin.iconAnchor = .bottom
+                aPin.symbolSortKey = 1.0
                 pins.append(aPin)
             }
             if let pickup = parent.pickupCoordinate {
                 var pPin = PointAnnotation(coordinate: pickup)
                 pPin.image = .init(image: YabaMapMarkerImages.pickupPin(isDark: isDark), name: "yaba-pickup-\(isDark)")
                 pPin.iconAnchor = .bottom
+                pPin.symbolSortKey = 2.0
                 pins.append(pPin)
             }
             if let firstStop = parent.secondStopCoordinate {
                 var sPin = PointAnnotation(coordinate: firstStop)
                 sPin.image = .init(image: YabaMapMarkerImages.numberedStopPin(number: 1, fillHex: 0xB88A4B, ringHex: 0xFFFDF8), name: "yaba-stop-1")
                 sPin.iconAnchor = .bottom
+                sPin.symbolSortKey = 3.0
                 pins.append(sPin)
             }
             if let dropoff = parent.dropoffCoordinate {
@@ -470,6 +473,7 @@ public struct MapboxMapView: UIViewRepresentable {
                     dPin.image = .init(image: YabaMapMarkerImages.dropoffPin(), name: "yaba-dropoff")
                 }
                 dPin.iconAnchor = .bottom
+                dPin.symbolSortKey = 4.0
                 pins.append(dPin)
             }
             pinManager?.annotations = pins

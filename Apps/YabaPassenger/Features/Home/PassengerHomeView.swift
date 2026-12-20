@@ -2221,7 +2221,7 @@ struct PassengerHomeView: View {
                     .background(Circle().fill(palette.accentBg))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("تحديد على الخريطة")
+            .accessibilityLabel(language.tr("تحديد على الخريطة", "Pick on map"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
