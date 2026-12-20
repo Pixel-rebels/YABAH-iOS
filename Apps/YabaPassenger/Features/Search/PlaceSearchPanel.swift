@@ -32,6 +32,7 @@ struct PlaceSearchPanelView: View {
     let recentDestinations: [RecentDestinationItem]
     let isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))?
     let searchGovernorateCode: String
+    let avoidSameCoordinate: CLLocationCoordinate2D?
     let onSelectPoint: (LatLngPoint) -> Void
     let onPickOnMap: () -> Void
 
@@ -45,6 +46,7 @@ struct PlaceSearchPanelView: View {
         recentDestinations: [RecentDestinationItem],
         isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))? = nil,
         searchGovernorateCode: String = "baghdad",
+        avoidSameCoordinate: CLLocationCoordinate2D? = nil,
         onSelectPoint: @escaping (LatLngPoint) -> Void,
         onPickOnMap: @escaping () -> Void
     ) {
@@ -57,6 +59,7 @@ struct PlaceSearchPanelView: View {
         self.recentDestinations = recentDestinations
         self.isCoordinateAllowed = isCoordinateAllowed
         self.searchGovernorateCode = searchGovernorateCode
+        self.avoidSameCoordinate = avoidSameCoordinate
         self.onSelectPoint = onSelectPoint
         self.onPickOnMap = onPickOnMap
     }
@@ -453,6 +456,14 @@ struct PlaceSearchPanelView: View {
                 ?? govHint
                 ?? "هذه المحافظة"
             showOutsideAreaWarning(govNameAr: govName)
+            return
+        }
+        if let avoid = avoidSameCoordinate,
+           GeoMath.distanceMeters(lat1: point.lat, lng1: point.lng, lat2: avoid.latitude, lng2: avoid.longitude) < 50.0 {
+            coverageWarning = language.tr(
+                "نقطة الانطلاق والوجهة متطابقتان، يرجى اختيار وجهة مختلفة.",
+                "Pickup and destination cannot be the same. Please choose a different location."
+            )
             return
         }
         onSelectPoint(point)

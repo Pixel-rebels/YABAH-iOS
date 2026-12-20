@@ -287,6 +287,8 @@ public struct MapboxMapView: UIViewRepresentable {
         private var lastPinsRenderKey: String = ""
         private var lastCarsRenderKey: String = ""
         private var userInitiatedCameraMove: Bool = false
+        private var lastSettledCenterKey: String = ""
+        private var lastSettledUserFlag: Bool = false
 
         #if canImport(MapboxMaps)
         private weak var mapView: MapView?
@@ -339,11 +341,22 @@ public struct MapboxMapView: UIViewRepresentable {
                     let wasUser = self.userInitiatedCameraMove
                     self.userInitiatedCameraMove = false
                     self.parent.onDragStateChanged(false)
-                    self.parent.onCameraIdle(center)
-                    self.parent.onCameraSettled(center, wasUser)
+                    self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
                 }
             }
             cancelables.append(token)
+        }
+
+        @MainActor
+        private func emitCameraSettledIfNeeded(center: CLLocationCoordinate2D, userInitiated: Bool) {
+            let key = String(format: "%.5f,%.5f", center.latitude, center.longitude)
+            if lastSettledCenterKey == key && lastSettledUserFlag == userInitiated {
+                return
+            }
+            lastSettledCenterKey = key
+            lastSettledUserFlag = userInitiated
+            parent.onCameraIdle(center)
+            parent.onCameraSettled(center, userInitiated)
         }
 
         func syncStyleIfNeeded(isDark: Bool, mapView: MapView) {
@@ -728,8 +741,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
                     let center = mv.mapboxMap.cameraState.center
                     let wasUser = self.userInitiatedCameraMove
                     self.userInitiatedCameraMove = false
-                    self.parent.onCameraIdle(center)
-                    self.parent.onCameraSettled(center, wasUser)
+                    self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
                 }
             }
         }
@@ -743,8 +755,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
                 let center = mv.mapboxMap.cameraState.center
                 let wasUser = self.userInitiatedCameraMove
                 self.userInitiatedCameraMove = false
-                self.parent.onCameraIdle(center)
-                self.parent.onCameraSettled(center, wasUser)
+                self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
             }
         }
     }
