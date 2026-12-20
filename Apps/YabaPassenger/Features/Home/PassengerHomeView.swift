@@ -55,6 +55,20 @@ private struct FamilyTrackingSessionItem: Identifiable {
     let id: String
 }
 
+private struct YabaTopHeaderMaxYKey: PreferenceKey {
+    static var defaultValue: CGFloat = 104
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct YabaBottomSheetHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 320
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 // MARK: - Main Home / Map / Booking / Active Trip Screen
 
 /// 1:1 SwiftUI parity with Android `PassengerMapScreen.kt`, `YabaJourneyScreen.kt`,
@@ -188,6 +202,12 @@ struct PassengerHomeView: View {
     @State private var quoteFetchTask: Task<Void, Never>? = nil
     @State private var quoteRequestID = UUID()
     @State private var recentlyClearedTripIds: [String: Date] = [:]
+    @State private var dismissedCompletedTripIds: Set<String> = []
+    @State private var timedOutSearchTripIds: Set<String> = []
+    @State private var focusedSearchingTripId: String? = nil
+    @State private var isRetryingSearch = false
+    @State private var mapTopSafePadding: CGFloat = 104
+    @State private var mapBottomSafePadding: CGFloat = 320
 
     private var isFetchingRoute: Bool { isLoadingRoute }
 
@@ -219,6 +239,9 @@ struct PassengerHomeView: View {
                 show3dBuildings: show3dBuildings,
                 isDarkMapOverride: isDarkMapOverride,
                 showRoutePins: mapPickTarget == nil,
+                isSearchingCaptain: activeTrip?.stage == .requested && !(activeTrip.map { timedOutSearchTripIds.contains($0.tripId) } ?? false),
+                topSafePadding: mapTopSafePadding,
+                bottomSafePadding: mapBottomSafePadding,
                 cameraTracker: mapCameraTracker,
                 onDragStateChanged: { dragging in
                     isMapDragging = dragging
@@ -242,41 +265,56 @@ struct PassengerHomeView: View {
             .ignoresSafeArea()
 
             // 2. Centered Crosshair OR Step 5 Radar Pulse Overlay (`YabaSearchingRadarPulse`)
-            if activeTrip?.stage == .requested {
-                YabaSearchingRadarPulseOverlay()
-                    .allowsHitTesting(false)
-                    .zIndex(5)
-            } else if shouldShowCenterCrosshair {
-                centerCrosshairView()
-                    .allowsHitTesting(false)
-                    .zIndex(5)
+            // Padded strictly inside the visible map rectangle between top header/safeArea and bottom sheet.
+            ZStack {
+                if let trip = activeTrip,
+                   trip.stage == .requested,
+                   !timedOutSearchTripIds.contains(trip.tripId) {
+                    YabaSearchingRadarPulseOverlay()
+                        .allowsHitTesting(false)
+                } else if shouldShowCenterCrosshair {
+                    centerCrosshairView()
+                        .allowsHitTesting(false)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, mapTopSafePadding)
+            .padding(.bottom, mapBottomSafePadding)
+            .ignoresSafeArea()
+            .zIndex(5)
 
             // 3. Top Header Bar (Menu, City Selector, Notifications, Traffic / Status Pills)
             VStack(spacing: 8) {
-                topHeaderBar(isRTL: isRTL)
+                VStack(spacing: 8) {
+                    topHeaderBar(isRTL: isRTL)
 
-                if let route = routePayload, activeTrip == nil, bookingStep != .plan, mapPickTarget == nil {
-                    routeTrafficStatusBar(route: route)
-                }
+                    if let route = routePayload, activeTrip == nil, bookingStep != .plan, mapPickTarget == nil {
+                        routeTrafficStatusBar(route: route)
+                    }
 
-                if locationManager.isApproximateAccuracy {
-                    approximateLocationBanner()
-                }
+                    if locationManager.isApproximateAccuracy {
+                        approximateLocationBanner()
+                    }
 
-                if activeTrip == nil, mapPickTarget == nil, !homePickupInsideServiceArea || (resolvedGeoStatus?.serviceAvailable == false) {
-                    governorateUnavailableBanner()
-                } else if let alertMsg = serviceAreaAlertMessage, activeTrip == nil {
-                    serviceAreaAlertPill(message: alertMsg)
-                }
+                    if activeTrip == nil, mapPickTarget == nil, !homePickupInsideServiceArea || (resolvedGeoStatus?.serviceAvailable == false) {
+                        governorateUnavailableBanner()
+                    } else if let alertMsg = serviceAreaAlertMessage, activeTrip == nil {
+                        serviceAreaAlertPill(message: alertMsg)
+                    }
 
-                if enforcement.restricted, activeTrip == nil {
-                    restrictionStatusBanner()
-                }
+                    if enforcement.restricted, activeTrip == nil {
+                        restrictionStatusBanner()
+                    }
 
-                if let quote = fareQuote, bookingStep == .selectTier || bookingStep == .paymentAndPromo, activeTrip == nil {
-                    quoteCountdownPill(quote: quote)
+                    if let quote = fareQuote, bookingStep == .selectTier || bookingStep == .paymentAndPromo, activeTrip == nil {
+                        quoteCountdownPill(quote: quote)
+                    }
                 }
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(key: YabaTopHeaderMaxYKey.self, value: g.frame(in: .global).maxY)
+                    }
+                )
 
                 Spacer()
             }
@@ -296,44 +334,63 @@ struct PassengerHomeView: View {
                     .padding(.horizontal, YabaMetrics.Spacing.lg)
                 }
 
-                if let pickTarget = mapPickTarget {
-                    mapPickConfirmationCard(target: pickTarget)
-                } else if let trip = activeTrip {
-                    YabaSheetContainer(
-                        topCornerRadius: YabaMetrics.Radius.journeySheet,
-                        showHandle: true,
-                        horizontalPadding: YabaMetrics.Spacing.sheetHorizontal
-                    ) {
-                        ScrollView(showsIndicators: false) {
-                            ActiveTripPanelView(
-                                trip: trip,
-                                unreadChatCount: unreadChatCount,
-                                enforcement: enforcement,
-                                savedPlaces: savedPlaces,
-                                recentDestinations: recentDestinations,
-                                userCoordinate: locationManager.userCoordinate,
-                                onRefreshTrip: {
-                                    await refreshActiveTripNow()
-                                },
-                                onTripCleared: {
-                                    clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
-                                },
-                                onOpenSupport: {
-                                    openSheetRoute(.support)
-                                },
-                                onDismissCompleted: {
-                                    clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
-                                }
-                            )
-                            .padding(.bottom, 16)
+                Group {
+                    if let pickTarget = mapPickTarget {
+                        mapPickConfirmationCard(target: pickTarget)
+                    } else if let trip = activeTrip {
+                        YabaSheetContainer(
+                            topCornerRadius: YabaMetrics.Radius.journeySheet,
+                            showHandle: true,
+                            horizontalPadding: YabaMetrics.Spacing.sheetHorizontal
+                        ) {
+                            ScrollView(showsIndicators: false) {
+                                ActiveTripPanelView(
+                                    trip: trip,
+                                    unreadChatCount: unreadChatCount,
+                                    enforcement: enforcement,
+                                    savedPlaces: savedPlaces,
+                                    recentDestinations: recentDestinations,
+                                    userCoordinate: locationManager.userCoordinate,
+                                    isSearchTimedOut: timedOutSearchTripIds.contains(trip.tripId),
+                                    isRetryingSearch: isRetryingSearch,
+                                    onRefreshTrip: {
+                                        await refreshActiveTripNow()
+                                    },
+                                    onTripCleared: {
+                                        clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
+                                    },
+                                    onOpenSupport: {
+                                        openSheetRoute(.support)
+                                    },
+                                    onDismissCompleted: {
+                                        dismissedCompletedTripIds.insert(trip.tripId)
+                                        clearCompletedOrCancelledTrip(clearedTripId: trip.tripId)
+                                    },
+                                    onSearchTimedOut: { tripId in
+                                        timedOutSearchTripIds.insert(tripId)
+                                    },
+                                    onRetrySearch: { timedOutTrip in
+                                        await retrySearchAfterNoCaptain(for: timedOutTrip)
+                                    },
+                                    onCancelTimedOutSearch: { timedOutTrip in
+                                        await cancelAndClearTimedOutSearch(for: timedOutTrip)
+                                    }
+                                )
+                                .padding(.bottom, 16)
+                            }
+                            .frame(maxHeight: UIScreen.main.bounds.height * 0.52)
                         }
-                        .frame(maxHeight: UIScreen.main.bounds.height * 0.52)
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    bookingBottomSheet(isRTL: isRTL)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        bookingBottomSheet(isRTL: isRTL)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(key: YabaBottomSheetHeightKey.self, value: g.size.height)
+                    }
+                )
             }
             .ignoresSafeArea(edges: .bottom)
             .zIndex(15)
@@ -392,11 +449,35 @@ struct PassengerHomeView: View {
         }
         .onChange(of: activeTrip?.tripId) { _ in
             syncRealtimeSubscription()
+            focusSearchingCameraIfNeeded()
             sessionStore.hasProtectedActiveTrip = (activeTrip?.stage.isActive == true)
         }
-        .onChange(of: activeTrip?.stage) { _ in
+        .onChange(of: activeTrip?.stage) { newStage in
             syncRealtimeSubscription()
+            focusSearchingCameraIfNeeded()
+            if let trip = activeTrip, newStage != .requested {
+                timedOutSearchTripIds.remove(trip.tripId)
+            }
             sessionStore.hasProtectedActiveTrip = (activeTrip?.stage.isActive == true)
+        }
+        .onPreferenceChange(YabaTopHeaderMaxYKey.self) { newMaxY in
+            let next = max(84, newMaxY + 8)
+            if abs(next - mapTopSafePadding) > 2 {
+                mapTopSafePadding = next
+            }
+        }
+        .onPreferenceChange(YabaBottomSheetHeightKey.self) { newHeight in
+            let next = max(140, newHeight + 10)
+            let prev = mapBottomSafePadding
+            if abs(next - prev) > 2 {
+                mapBottomSafePadding = next
+                if abs(next - prev) > 16,
+                   !isMapDragging,
+                   mapPickTarget == nil,
+                   ((activeTrip == nil && bookingStep == .plan && dropoffPoint == nil && !hasUserManuallyMovedPickup) || activeTrip?.stage == .requested) {
+                    cameraCommandId += 1
+                }
+            }
         }
         .onChange(of: activeTrip?.captain?.captainId) { _ in
             syncRealtimeSubscription()
@@ -406,7 +487,10 @@ struct PassengerHomeView: View {
         }
         .task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                let intervalNs: UInt64 = (activeTrip?.stage == .requested || activeTrip?.stage == .accepted)
+                    ? 3_000_000_000
+                    : 5_000_000_000
+                try? await Task.sleep(nanoseconds: intervalNs)
                 if Task.isCancelled { break }
                 await periodicRefreshTick()
             }
@@ -527,9 +611,6 @@ struct PassengerHomeView: View {
     private var displayedPickupCoordinate: CLLocationCoordinate2D? {
         if let active = activeTrip {
             return active.pickup.coordinate
-        }
-        guard bookingStep != .plan || dropoffPoint != nil else {
-            return nil
         }
         return pickupPoint.coordinate
     }
@@ -2548,9 +2629,11 @@ struct PassengerHomeView: View {
                 let cutoff = Date().addingTimeInterval(-15)
                 recentlyClearedTripIds = recentlyClearedTripIds.filter { $0.value > cutoff }
                 let wasRecentlyCleared = recentlyClearedTripIds[loaded.tripId] != nil
+                let wasDismissedCompleted = dismissedCompletedTripIds.contains(loaded.tripId) && loaded.stage == .completed
                 let isSameCompletedAlreadyDismissed = (activeTrip == nil && loaded.stage.isTerminal && loaded.ratingSubmitted)
-                if !isSameCompletedAlreadyDismissed && !wasRecentlyCleared {
+                if !isSameCompletedAlreadyDismissed && !wasRecentlyCleared && !wasDismissedCompleted {
                     activeTrip = loaded
+                    focusSearchingCameraIfNeeded()
                     if let cLat = loaded.captain?.lastLocationLat,
                        let cLng = loaded.captain?.lastLocationLng {
                         updateCaptainLocation(lat: cLat, lng: cLng)
@@ -3338,7 +3421,11 @@ struct PassengerHomeView: View {
 
         do {
             if let created = try await sessionStore.apiClient.requestTrip(payload) {
+                recentlyClearedTripIds.removeValue(forKey: created.tripId)
+                dismissedCompletedTripIds.remove(created.tripId)
+                timedOutSearchTripIds.remove(created.tripId)
                 activeTrip = created
+                focusSearchingCameraIfNeeded()
                 resetBookingFormAfterCreation()
                 if saveAsCommute {
                     let label = commuteLabel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3353,13 +3440,145 @@ struct PassengerHomeView: View {
                 }
             } else {
                 await refreshActiveTripNow()
-                resetBookingFormAfterCreation()
+                if activeTrip == nil {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    await refreshActiveTripNow()
+                }
+                if activeTrip != nil {
+                    focusSearchingCameraIfNeeded()
+                    resetBookingFormAfterCreation()
+                } else {
+                    bookingError = language.tr(
+                        "تعذر تأكيد إنشاء الطلب حالياً، يرجى المحاولة مرة أخرى.",
+                        "Could not confirm ride request right now. Please try again."
+                    )
+                }
             }
         } catch let apiError as ApiError {
             bookingError = apiError.localizedMessage(for: language)
         } catch {
             bookingError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
+    }
+
+    private func focusSearchingCameraIfNeeded() {
+        guard let trip = activeTrip,
+              trip.stage == .requested,
+              !timedOutSearchTripIds.contains(trip.tripId),
+              focusedSearchingTripId != trip.tripId else {
+            return
+        }
+        focusedSearchingTripId = trip.tripId
+        cameraTarget = trip.pickup.coordinate
+        cameraZoom = 15.2
+        cameraCommandId += 1
+    }
+
+    private func cancelAndClearTimedOutSearch(for timedOutTrip: ActiveTripSummary) async {
+        if timedOutTrip.stage == .requested {
+            _ = try? await sessionStore.apiClient.cancelPassengerTripControlled(
+                tripId: timedOutTrip.tripId,
+                reasonCode: "no_driver_timeout",
+                reasonNote: nil,
+                reasonText: "انتهاء مهلة البحث",
+                onlyIfSearching: true
+            )
+        }
+        clearCompletedOrCancelledTrip(clearedTripId: timedOutTrip.tripId)
+    }
+
+    private func retrySearchAfterNoCaptain(for timedOutTrip: ActiveTripSummary) async {
+        guard !isRetryingSearch else { return }
+        isRetryingSearch = true
+        defer { isRetryingSearch = false }
+
+        if timedOutTrip.stage == .requested {
+            _ = try? await sessionStore.apiClient.cancelPassengerTripControlled(
+                tripId: timedOutTrip.tripId,
+                reasonCode: "no_driver_timeout",
+                reasonNote: nil,
+                reasonText: "إعادة المحاولة بعد عدم العثور على كابتن",
+                onlyIfSearching: true
+            )
+        }
+
+        let retryPickup = timedOutTrip.pickup
+        let retryDropoff = timedOutTrip.dropoff
+        let retryWaypoints = timedOutTrip.routeStops
+            .filter { $0.role == .stop }
+            .sorted { $0.order < $1.order }
+            .map(\.point)
+        let retryMode: TripBookingMode = {
+            switch timedOutTrip.tripMode.lowercased() {
+            case "two_stops", "multi_stop": return .twoStops
+            case "round_trip": return .roundTrip
+            default: return .oneWay
+            }
+        }()
+
+        do {
+            if let quote = try await sessionStore.apiClient.fetchFareQuote(
+                request: QuoteFareRequest(
+                    pickup: retryPickup,
+                    dropoff: retryDropoff,
+                    cityId: selectedCity?.id ?? 1,
+                    tripMode: retryMode,
+                    waypoints: retryWaypoints,
+                    includeGeometry: true
+                )
+            ) {
+                let payload = RequestTripPayload(
+                    fareQuoteId: quote.id,
+                    vehicleClass: timedOutTrip.vehicleClass,
+                    paymentMethod: "cash",
+                    passengerCount: passengerCount,
+                    preferredCaptainGender: "any",
+                    passengerNote: nil,
+                    promoCode: nil,
+                    pickupVenueGateId: nil,
+                    pickupGateLabel: nil,
+                    pickupLandmarkNote: nil,
+                    bookerRiding: true,
+                    bookingForOther: false,
+                    familyRide: false,
+                    riderDisplayName: nil,
+                    contactPreference: contactPreference,
+                    riderContactPhone: nil
+                )
+                if let created = try await sessionStore.apiClient.requestTrip(payload) {
+                    recentlyClearedTripIds[timedOutTrip.tripId] = Date()
+                    timedOutSearchTripIds.remove(timedOutTrip.tripId)
+                    timedOutSearchTripIds.remove(created.tripId)
+                    focusedSearchingTripId = nil
+                    activeTrip = created
+                    focusSearchingCameraIfNeeded()
+                    return
+                }
+            }
+        } catch {
+            // Fall back cleanly to Confirm Route / Tier Selection with points intact.
+        }
+
+        recentlyClearedTripIds[timedOutTrip.tripId] = Date()
+        realtimeTask?.cancel()
+        realtimeTask = nil
+        watchedTripKey = nil
+        Task { await sessionStore.realtimeClient.stop() }
+        activeTrip = nil
+        activeTripRoutePayload = nil
+        activeTripRouteSignature = nil
+        focusedSearchingTripId = nil
+        timedOutSearchTripIds.remove(timedOutTrip.tripId)
+        pickupPoint = retryPickup
+        dropoffPoint = retryDropoff
+        tripMode = retryMode
+        secondStopPoint = retryWaypoints.first
+        selectedVehicleClassCode = timedOutTrip.vehicleClass
+        withAnimation {
+            bookingStep = .confirmRoute
+            sheetDetent = .half
+        }
+        triggerFetchPreviewRoute()
     }
 
     private func respondToFareRevision(_ revision: FareRevision, accept: Bool) async {
@@ -3493,7 +3712,15 @@ struct PassengerHomeView: View {
         realtimeTask?.cancel()
         realtimeTask = nil
         watchedTripKey = nil
+        Task { await sessionStore.realtimeClient.stop() }
         sessionStore.hasProtectedActiveTrip = false
+
+        focusedSearchingTripId = nil
+        if let clearedTripId {
+            timedOutSearchTripIds.remove(clearedTripId)
+        } else {
+            timedOutSearchTripIds.removeAll()
+        }
 
         activeTrip = nil
         activeTripRoutePayload = nil

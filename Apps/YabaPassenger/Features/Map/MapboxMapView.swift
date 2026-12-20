@@ -111,6 +111,9 @@ public struct MapboxMapView: UIViewRepresentable {
     public let show3dBuildings: Bool
     public let isDarkMapOverride: Bool?
     public let showRoutePins: Bool
+    public let isSearchingCaptain: Bool
+    public let topSafePadding: CGFloat
+    public let bottomSafePadding: CGFloat
     public let cameraTracker: YabaMapCameraTracker?
     public let onDragStateChanged: (Bool) -> Void
     public let onCameraIdle: (CLLocationCoordinate2D) -> Void
@@ -137,6 +140,9 @@ public struct MapboxMapView: UIViewRepresentable {
         show3dBuildings: Bool = false,
         isDarkMapOverride: Bool? = false,
         showRoutePins: Bool = true,
+        isSearchingCaptain: Bool = false,
+        topSafePadding: CGFloat = 96,
+        bottomSafePadding: CGFloat = 320,
         cameraTracker: YabaMapCameraTracker? = nil,
         onDragStateChanged: @escaping (Bool) -> Void = { _ in },
         onCameraIdle: @escaping (CLLocationCoordinate2D) -> Void = { _ in },
@@ -162,6 +168,9 @@ public struct MapboxMapView: UIViewRepresentable {
         self.show3dBuildings = show3dBuildings
         self.isDarkMapOverride = isDarkMapOverride
         self.showRoutePins = showRoutePins
+        self.isSearchingCaptain = isSearchingCaptain
+        self.topSafePadding = topSafePadding
+        self.bottomSafePadding = bottomSafePadding
         self.cameraTracker = cameraTracker
         self.onDragStateChanged = onDragStateChanged
         self.onCameraIdle = onCameraIdle
@@ -196,7 +205,8 @@ public struct MapboxMapView: UIViewRepresentable {
         container.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
 
         let pitch: CGFloat = show3dBuildings && cameraZoom >= 14.0 ? 35.0 : 0.0
-        let initialCamera = CameraOptions(center: cameraTarget, zoom: cameraZoom, pitch: pitch)
+        let initialPadding = UIEdgeInsets(top: topSafePadding, left: 0, bottom: bottomSafePadding, right: 0)
+        let initialCamera = CameraOptions(center: cameraTarget, padding: initialPadding, zoom: cameraZoom, pitch: pitch)
         let initOptions = MapInitOptions(
             cameraOptions: initialCamera,
             styleURI: isDark ? .dark : .streets
@@ -383,7 +393,8 @@ public struct MapboxMapView: UIViewRepresentable {
             lastCommandId = parent.cameraCommandId
             userInitiatedCameraMove = false
             let pitch: CGFloat = parent.show3dBuildings && parent.cameraZoom >= 14.0 ? 35.0 : 0.0
-            let options = CameraOptions(center: parent.cameraTarget, zoom: parent.cameraZoom, pitch: pitch)
+            let padding = UIEdgeInsets(top: parent.topSafePadding, left: 0, bottom: parent.bottomSafePadding, right: 0)
+            let options = CameraOptions(center: parent.cameraTarget, padding: padding, zoom: parent.cameraZoom, pitch: pitch)
             mapView.camera.ease(to: options, duration: 0.45)
         }
 
@@ -429,9 +440,15 @@ public struct MapboxMapView: UIViewRepresentable {
 
                     if lastRouteSignature != routeSignature, let mv = mapView {
                         lastRouteSignature = routeSignature
-                        userInitiatedCameraMove = false
-                        let fitted = Self.cameraFitting(coordinates: parent.routeCoordinates)
-                        mv.camera.ease(to: fitted, duration: 0.5)
+                        if !parent.isSearchingCaptain {
+                            userInitiatedCameraMove = false
+                            let fitted = Self.cameraFitting(
+                                coordinates: parent.routeCoordinates,
+                                topPadding: parent.topSafePadding,
+                                bottomPadding: parent.bottomSafePadding
+                            )
+                            mv.camera.ease(to: fitted, duration: 0.5)
+                        }
                     }
                 } else {
                     lastRouteSignature = ""
@@ -637,7 +654,11 @@ public struct MapboxMapView: UIViewRepresentable {
             return "N:\(listKey)"
         }
 
-        private static func cameraFitting(coordinates: [CLLocationCoordinate2D]) -> CameraOptions {
+        private static func cameraFitting(
+            coordinates: [CLLocationCoordinate2D],
+            topPadding: CGFloat,
+            bottomPadding: CGFloat
+        ) -> CameraOptions {
             let lats = coordinates.map(\.latitude)
             let lngs = coordinates.map(\.longitude)
             let minLat = lats.min() ?? GeoMath.baghdadCenter.lat
@@ -647,15 +668,14 @@ public struct MapboxMapView: UIViewRepresentable {
 
             let spanLat = max(maxLat - minLat, 0.005)
             let spanLng = max(maxLng - minLng, 0.005)
-            // Shift camera target slightly south so the route sits cleanly above the bottom sheet
-            // and safely below the top header bar.
-            let visualCenter = CLLocationCoordinate2D(
-                latitude: ((minLat + maxLat) / 2.0) - (spanLat * 0.28),
+            let center = CLLocationCoordinate2D(
+                latitude: (minLat + maxLat) / 2.0,
                 longitude: (minLng + maxLng) / 2.0
             )
-            let paddedSpan = max(spanLat * 2.25, spanLng * 1.45, 0.012)
+            let paddedSpan = max(spanLat * 1.9, spanLng * 1.45, 0.012)
             let zoom = min(14.8, max(10.5, log2(360.0 / (paddedSpan * 2.0))))
-            return CameraOptions(center: visualCenter, zoom: zoom)
+            let insets = UIEdgeInsets(top: topPadding, left: 40, bottom: bottomPadding, right: 40)
+            return CameraOptions(center: center, padding: insets, zoom: zoom)
         }
         #else
         weak var mkMapView: MKMapView?

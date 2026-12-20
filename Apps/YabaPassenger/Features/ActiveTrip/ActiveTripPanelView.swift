@@ -17,12 +17,19 @@ struct ActiveTripPanelView: View {
     let savedPlaces: [SavedPlaceItem]
     let recentDestinations: [RecentDestinationItem]
     let userCoordinate: CLLocationCoordinate2D?
+    let isSearchTimedOut: Bool
+    let isRetryingSearch: Bool
     let onRefreshTrip: () async -> Void
     let onTripCleared: () -> Void
     let onOpenSupport: () -> Void
     let onDismissCompleted: () -> Void
+    let onSearchTimedOut: (String) -> Void
+    let onRetrySearch: (ActiveTripSummary) async -> Void
+    let onCancelTimedOutSearch: (ActiveTripSummary) async -> Void
 
     @State private var showCancelReasonsSheet = false
+    @State private var showCancelSearchConfirm = false
+    @State private var isCancellingSearch = false
     @State private var showTripChat = false
     @State private var showDestinationChange = false
     @State private var showMoreActions = false
@@ -47,7 +54,7 @@ struct ActiveTripPanelView: View {
         let isRTL = language.isRTL
 
         VStack(alignment: .leading, spacing: 12) {
-            if trip.stage != .requested {
+            if trip.stage != .requested && trip.stage != .noDriver && trip.stage != .cancelled {
                 headerRow()
             }
 
@@ -70,7 +77,11 @@ struct ActiveTripPanelView: View {
 
             switch trip.stage {
             case .requested:
-                searchingSection()
+                if isSearchTimedOut {
+                    noCaptainFoundSection(isFromTimeout: true)
+                } else {
+                    searchingSection()
+                }
             case .accepted:
                 stageTimeline(activeIndex: 2)
                 standardCaptainCard()
@@ -216,14 +227,35 @@ struct ActiveTripPanelView: View {
             case .completed:
                 completedSection()
 
-            case .cancelled, .noDriver:
-                Text(trip.stage.localizedTitle(for: language))
-                    .font(YabaTypography.titleSmall)
-                    .foregroundColor(YabaColors.dangerRed)
-                YabaPrimaryButton(language.tr("حجز رحلة جديدة", "Book new ride")) {
-                    onTripCleared()
+            case .noDriver:
+                noCaptainFoundSection(isFromTimeout: false)
+
+            case .cancelled:
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(trip.stage.localizedTitle(for: language))
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(YabaColors.dangerRed)
+                    YabaPrimaryButton(language.tr("حجز رحلة جديدة", "Book new ride")) {
+                        onTripCleared()
+                    }
                 }
             }
+        }
+        .task(id: "\(trip.tripId):\(trip.stage.rawValue):\(isSearchTimedOut)") {
+            guard trip.stage == .requested, !isSearchTimedOut else { return }
+            if searchStartedTripId != trip.tripId {
+                searchStartedTripId = trip.tripId
+                if let parsedCreated = YabaDateParser.parseISO8601(trip.createdAtFormatted),
+                   abs(Date().timeIntervalSince(parsedCreated)) < 120 {
+                    searchStartedAt = parsedCreated
+                } else {
+                    searchStartedAt = Date()
+                }
+            }
+            let remaining = max(1.0, 120.0 - Date().timeIntervalSince(searchStartedAt))
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled, trip.stage == .requested else { return }
+            onSearchTimedOut(trip.tripId)
         }
         .task(id: trip.captain?.photoPath) {
             await loadCaptainAvatarIfAvailable()
@@ -333,6 +365,22 @@ struct ActiveTripPanelView: View {
                     "الرحلة رقم \(String(trip.tripId.prefix(8))) • الكابتن: \(capLabel) • لوحة: \(plateLabel)",
                     "Trip #\(String(trip.tripId.prefix(8))) • Captain: \(capLabel) • Plate: \(plateLabel)",
                     "گەشتی ژمارە \(String(trip.tripId.prefix(8))) • کاپتن: \(capLabel) • ژمارەی ئۆتۆمبێل: \(plateLabel)"
+                )
+            )
+        }
+        .alert(
+            language.tr("تأكيد إلغاء الطلب", "Confirm cancel request"),
+            isPresented: $showCancelSearchConfirm
+        ) {
+            Button(language.tr("تراجع", "Back"), role: .cancel) {}
+            Button(language.tr("نعم، إلغاء الطلب", "Yes, cancel request"), role: .destructive) {
+                Task { await cancelSearchingTripNow() }
+            }
+        } message: {
+            Text(
+                language.tr(
+                    "هل أنت متأكد من إلغاء البحث عن كابتن والعودة للشاشة الرئيسية؟",
+                    "Are you sure you want to cancel searching for a captain and return home?"
                 )
             )
         }
@@ -503,19 +551,19 @@ struct ActiveTripPanelView: View {
                     )
                 } else if elapsedSeconds < 45 {
                     return language.tr(
-                        "نبحث عن أقرب كابتن متاح لنقطة انطلاقك الآن…",
-                        "Finding the nearest available captain to your pickup…"
+                        "جاري البحث عن أقرب كابتن لك...",
+                        "Searching for the nearest captain for you..."
                     )
                 } else {
                     return language.tr(
-                        "البحث مستمر — بعض المناطق مزدحمة الآن",
-                        "Still searching — nearby demand is high"
+                        "البحث مستمر — جاري إيجاد أقرب كابتن متاح...",
+                        "Still searching — finding the nearest available captain..."
                     )
                 }
             }()
 
             VStack(alignment: .leading, spacing: 12) {
-                // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + SandBeigeLight Fare Pill
+                // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + Tier & Fare Pills
                 HStack(spacing: 8) {
                     Text(language.tr("جاري البحث عن كابتن قريب", "Searching for a nearby captain"))
                         .font(YabaTypography.titleMediumExtraBold)
@@ -524,6 +572,14 @@ struct ActiveTripPanelView: View {
                         .minimumScaleFactor(0.8)
                         .allowsTightening(true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(displayVehicleClassName(captain: nil))
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(palette.accentText)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(palette.accentBg))
 
                     Text(language.currency(trip.fareIqd))
                         .font(YabaTypography.labelMediumExtraBold)
@@ -618,6 +674,20 @@ struct ActiveTripPanelView: View {
 
                 Spacer(minLength: 0)
             }
+
+            Divider()
+                .background(palette.outline)
+
+            HStack {
+                Text("\(language.tr("الفئة المختارة:", "Selected class:")) \(displayVehicleClassName(captain: nil))")
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(palette.onSurfaceVariant)
+                Spacer()
+                Text("\(language.tr("الأجرة التقديرية:", "Est. fare:")) \(language.currency(trip.fareIqd))")
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .yabaTabularNumerals()
+                    .foregroundColor(YabaColors.baghdadGreenDeep)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -642,6 +712,69 @@ struct ActiveTripPanelView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
 
         cancelTripButton()
+    }
+
+    @ViewBuilder
+    private func noCaptainFoundSection(isFromTimeout: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(YabaColors.softGoldSurface)
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        Image(systemName: "car.circle.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundColor(YabaColors.softGoldDark)
+                    )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.tr("لم نتمكن من العثور على كابتن حالياً", "We couldn't find a captain right now"))
+                        .font(YabaTypography.titleMediumExtraBold)
+                        .foregroundColor(palette.onSurface)
+                    Text(
+                        language.tr(
+                            "جميع الكباتن القريبين مشغولون الآن، يمكنك إعادة المحاولة أو الرجوع لتعديل التفاصيل.",
+                            "All nearby captains are busy right now. You can retry or go back to adjust your ride."
+                        )
+                    )
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            tripDetailsCard()
+
+            HStack(spacing: 10) {
+                Button {
+                    Task {
+                        if isFromTimeout {
+                            await onCancelTimedOutSearch(trip)
+                        } else {
+                            onTripCleared()
+                        }
+                    }
+                } label: {
+                    Text(language.tr("الرجوع", "Back"))
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(palette.onSurface)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: YabaMetrics.Height.primaryButton)
+                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).fill(palette.surfaceVariant))
+                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(isRetryingSearch || isCancellingSearch)
+
+                YabaPrimaryButton(
+                    language.tr("إعادة المحاولة", "Retry"),
+                    isLoading: isRetryingSearch,
+                    isEnabled: !isRetryingSearch && !isCancellingSearch
+                ) {
+                    Task { await onRetrySearch(trip) }
+                }
+            }
+        }
     }
 
     // MARK: - Standard Captain Card (`accepted` / `inProgress`)
@@ -1212,15 +1345,26 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func cancelTripButton() -> some View {
+        let isSearching = (trip.stage == .requested)
         Button {
-            showCancelReasonsSheet = true
+            if isSearching {
+                showCancelSearchConfirm = true
+            } else {
+                showCancelReasonsSheet = true
+            }
         } label: {
-            Label(
-                trip.stage == .requested
-                    ? language.tr("إلغاء البحث", "Cancel search")
-                    : language.tr("إلغاء الرحلة", "Cancel trip"),
-                systemImage: "xmark.circle"
-            )
+            HStack(spacing: 8) {
+                if isCancellingSearch {
+                    ProgressView().tint(YabaColors.dangerRed)
+                } else {
+                    Image(systemName: "xmark.circle")
+                }
+                Text(
+                    isSearching
+                        ? (isCancellingSearch ? language.tr("جاري الإلغاء...", "Cancelling...") : language.tr("إلغاء الطلب", "Cancel request"))
+                        : language.tr("إلغاء الرحلة", "Cancel trip")
+                )
+            }
             .font(YabaTypography.titleSmallExtraBold)
             .foregroundColor(YabaColors.dangerRed)
             .frame(maxWidth: .infinity)
@@ -1235,7 +1379,45 @@ struct ActiveTripPanelView: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(isMutating)
+        .disabled(isMutating || isCancellingSearch)
+    }
+
+    private func cancelSearchingTripNow() async {
+        guard !isCancellingSearch else { return }
+        actionError = nil
+        isCancellingSearch = true
+        defer { isCancellingSearch = false }
+        do {
+            _ = try await sessionStore.apiClient.cancelPassengerTripControlled(
+                tripId: trip.tripId,
+                reasonCode: "changed_mind",
+                reasonNote: nil,
+                reasonText: "إلغاء الطلب",
+                onlyIfSearching: true
+            )
+            onTripCleared()
+        } catch let apiError as ApiError {
+            let code = (apiError.errorCode ?? "").uppercased()
+            let status = apiError.statusCode ?? 0
+            let isAlreadyFinished = status == 404
+                || status == 409
+                || code.contains("CANCEL")
+                || code.contains("NOT_ACTIVE")
+                || code.contains("NOT_FOUND")
+                || code.contains("COMPLETED")
+                || code.contains("EXPIRED")
+                || code.contains("INVALID_TRANSITION")
+            if isAlreadyFinished {
+                onTripCleared()
+            } else if let refreshed = try? await sessionStore.apiClient.fetchTripDetails(tripId: trip.tripId),
+                      refreshed.stage.isTerminal {
+                onTripCleared()
+            } else {
+                actionError = apiError.localizedMessage(for: language)
+            }
+        } catch {
+            actionError = ApiError.networkUnavailable.localizedMessage(for: language)
+        }
     }
 
     // MARK: - Helpers
