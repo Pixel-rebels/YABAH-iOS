@@ -96,6 +96,7 @@ struct PassengerHomeView: View {
     @State private var mapPickTarget: PlacePickTarget? = nil
     @State private var pendingMapPickPoint: LatLngPoint? = nil
     @State private var isResolvingMapPoint = false
+    @State private var isResolvingDropoff = false
     @State private var activeSearchSheet: ActiveSearchTarget? = nil
 
     // Server Reference & Account Context
@@ -179,8 +180,16 @@ struct PassengerHomeView: View {
     @State private var watchedTripKey: String? = nil
     @State private var lastReverseGeocodedKey: String = ""
     @State private var pickupGeocodeTask: Task<Void, Never>? = nil
+    @State private var pickupGeocodeRequestID = UUID()
     @State private var mapPickGeocodeTask: Task<Void, Never>? = nil
+    @State private var mapPickRequestID = UUID()
+    @State private var routeFetchTask: Task<Void, Never>? = nil
+    @State private var routeRequestID = UUID()
+    @State private var quoteFetchTask: Task<Void, Never>? = nil
+    @State private var quoteRequestID = UUID()
     @State private var recentlyClearedTripIds: [String: Date] = [:]
+
+    private var isFetchingRoute: Bool { isLoadingRoute }
 
     var body: some View {
         let isRTL = language.isRTL
@@ -213,10 +222,16 @@ struct PassengerHomeView: View {
                 cameraTracker: mapCameraTracker,
                 onDragStateChanged: { dragging in
                     isMapDragging = dragging
-                    if dragging, mapPickTarget != nil {
+                    if dragging, let target = mapPickTarget {
+                        mapPickGeocodeTask?.cancel()
+                        mapPickGeocodeTask = nil
+                        mapPickRequestID = UUID()
                         pendingMapPickPoint = nil
-                        isResolvingMapPoint = false
                         lastReverseGeocodedKey = ""
+                        isResolvingMapPoint = true
+                        if target == .dropoff {
+                            isResolvingDropoff = true
+                        }
                     }
                 },
                 onCameraSettled: { center, userInitiated in
@@ -399,6 +414,14 @@ struct PassengerHomeView: View {
         .onDisappear {
             realtimeTask?.cancel()
             realtimeTask = nil
+            pickupGeocodeTask?.cancel()
+            pickupGeocodeTask = nil
+            mapPickGeocodeTask?.cancel()
+            mapPickGeocodeTask = nil
+            routeFetchTask?.cancel()
+            routeFetchTask = nil
+            quoteFetchTask?.cancel()
+            quoteFetchTask = nil
         }
         // Modal Place Search Panel
         .sheet(item: $activeSearchSheet) { item in
@@ -559,8 +582,7 @@ struct PassengerHomeView: View {
     }
 
     private var shouldShowCenterCrosshair: Bool {
-        if mapPickTarget != nil { return true }
-        return activeTrip == nil && bookingStep == .plan && dropoffPoint == nil
+        mapPickTarget != nil
     }
 
     // MARK: - Top Header Bar & Status Pills
@@ -660,6 +682,13 @@ struct PassengerHomeView: View {
             // End slot: Search inside Map Pick, Home/Reset on Steps 2-4, Notifications on Home
             if let pick = mapPickTarget {
                 Button {
+                    mapPickGeocodeTask?.cancel()
+                    mapPickGeocodeTask = nil
+                    mapPickRequestID = UUID()
+                    pendingMapPickPoint = nil
+                    isResolvingMapPoint = false
+                    isResolvingDropoff = false
+                    isMapDragging = false
                     mapPickTarget = nil
                     activeSearchSheet = ActiveSearchTarget(target: pick)
                 } label: {
@@ -677,6 +706,17 @@ struct PassengerHomeView: View {
                 .buttonStyle(.plain)
             } else if isPlanningSubStep {
                 Button {
+                    routeFetchTask?.cancel()
+                    routeFetchTask = nil
+                    routeRequestID = UUID()
+                    quoteFetchTask?.cancel()
+                    quoteFetchTask = nil
+                    quoteRequestID = UUID()
+                    isLoadingRoute = false
+                    isLoadingQuote = false
+                    isResolvingDropoff = false
+                    routeError = nil
+                    quoteError = nil
                     withAnimation(.easeInOut(duration: 0.2)) {
                         bookingStep = .plan
                         dropoffPoint = nil
@@ -1020,24 +1060,24 @@ struct PassengerHomeView: View {
 
     @ViewBuilder
     private func mapPickConfirmationCard(target: PlacePickTarget) -> some View {
-        let liveCoord = mapCameraTracker.currentCenter ?? cameraTarget
+        let liveCoord = mapCameraTracker.currentCenter ?? pendingMapPickPoint?.coordinate ?? cameraTarget
         let pickEval = evaluateCoordinateForTarget(liveCoord, target: target)
         let tooClose = isCoordinateTooCloseToConflict(liveCoord, for: target)
-        let canConfirmPick = pickEval.allowed && !tooClose
-        let matchingPending = pendingMapPickPoint.flatMap { pending in
-            GeoMath.distanceMeters(
-                lat1: pending.lat,
-                lng1: pending.lng,
-                lat2: liveCoord.latitude,
-                lng2: liveCoord.longitude
-            ) <= 15.0 ? pending : nil
-        }
-        let point = matchingPending ?? LatLngPoint(
-            lat: liveCoord.latitude,
-            lng: liveCoord.longitude,
-            addressAr: "موقع محدد على الخريطة",
-            addressEn: "Pinned location"
-        )
+        let isResolvingActive = isMapDragging || isResolvingMapPoint || (target == .dropoff && isResolvingDropoff)
+        let matchingPending: LatLngPoint? = {
+            guard !isResolvingActive, let pending = pendingMapPickPoint else { return nil }
+            if let current = mapCameraTracker.currentCenter,
+               GeoMath.distanceMeters(
+                   lat1: pending.lat,
+                   lng1: pending.lng,
+                   lat2: current.latitude,
+                   lng2: current.longitude
+               ) > 35.0 {
+                return nil
+            }
+            return pending
+        }()
+        let canConfirmPick = pickEval.allowed && !tooClose && !isResolvingActive && matchingPending != nil
 
         YabaSheetContainer(
             topCornerRadius: YabaMetrics.Radius.journeySheet,
@@ -1053,15 +1093,29 @@ struct PassengerHomeView: View {
                     Button(language.tr("إلغاء", "Cancel")) {
                         mapPickGeocodeTask?.cancel()
                         mapPickGeocodeTask = nil
+                        mapPickRequestID = UUID()
                         mapPickTarget = nil
                         pendingMapPickPoint = nil
                         isResolvingMapPoint = false
+                        isResolvingDropoff = false
+                        isMapDragging = false
                     }
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurfaceVariant)
                 }
 
-                if !pickEval.allowed {
+                if isResolvingActive {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .tint(YabaColors.turquoise)
+                        Text(language.tr("جاري تحديد الموقع الفعلي...", "Resolving location..."))
+                            .font(YabaTypography.titleSmallBold)
+                            .foregroundColor(palette.onSurfaceVariant)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
+                } else if !pickEval.allowed {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(YabaColors.dangerRed)
@@ -1085,16 +1139,11 @@ struct PassengerHomeView: View {
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(YabaColors.softGoldSurface))
-                } else {
+                } else if let point = matchingPending {
                     HStack(spacing: 10) {
-                        if isResolvingMapPoint {
-                            ProgressView()
-                                .tint(YabaColors.turquoise)
-                        } else {
-                            Image(systemName: "mappin.circle.fill")
-                                .font(.system(size: 20))
-                                .foregroundColor(target == .dropoff ? YabaColors.brandDarkSlate : YabaColors.turquoise)
-                        }
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundColor(target == .dropoff ? YabaColors.brandDarkSlate : YabaColors.turquoise)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(point.addressAr.isEmpty ? point.addressEn : point.addressAr)
@@ -1111,48 +1160,42 @@ struct PassengerHomeView: View {
                     }
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
+                } else {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .tint(YabaColors.turquoise)
+                        Text(language.tr("جاري تحديث الموقع...", "Updating location..."))
+                            .font(YabaTypography.titleSmallBold)
+                            .foregroundColor(palette.onSurfaceVariant)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.surfaceVariant))
                 }
 
                 YabaPrimaryButton(
                     language.tr("تأكيد النقطة", "Confirm Location"),
+                    isLoading: isResolvingMapPoint || (target == .dropoff && isResolvingDropoff),
                     isEnabled: canConfirmPick
                 ) {
-                    let chosenCoord = mapCameraTracker.currentCenter ?? liveCoord
-                    let finalEval = evaluateCoordinateForTarget(chosenCoord, target: target)
+                    guard canConfirmPick, let resolved = matchingPending else { return }
+                    let finalEval = evaluateCoordinateForTarget(resolved.coordinate, target: target)
                     guard finalEval.allowed else {
                         serviceAreaAlertMessage = finalEval.errorMessage
                         return
                     }
-                    guard !isCoordinateTooCloseToConflict(chosenCoord, for: target) else {
+                    guard !isCoordinateTooCloseToConflict(resolved.coordinate, for: target) else {
                         serviceAreaAlertMessage = sameLocationValidationMessage
                         return
                     }
-                    let needsLabelResolve = (matchingPending == nil)
-                    let resolved = matchingPending ?? LatLngPoint(
-                        lat: chosenCoord.latitude,
-                        lng: chosenCoord.longitude,
-                        addressAr: "موقع محدد على الخريطة",
-                        addressEn: "Pinned location"
-                    )
                     mapPickGeocodeTask?.cancel()
                     mapPickGeocodeTask = nil
+                    mapPickRequestID = UUID()
                     mapPickTarget = nil
                     pendingMapPickPoint = nil
                     isResolvingMapPoint = false
+                    isResolvingDropoff = false
                     applyPickedPlace(resolved, for: target)
-                    if needsLabelResolve {
-                        let geocodeTask = Task {
-                            if let labelPoint = await reverseGeocodePoint(chosenCoord), !Task.isCancelled {
-                                applyResolvedLabelIfCoordinatesMatch(labelPoint, for: target, expected: chosenCoord)
-                            }
-                        }
-                        if target == .pickup {
-                            pickupGeocodeTask?.cancel()
-                            pickupGeocodeTask = geocodeTask
-                        } else {
-                            mapPickGeocodeTask = geocodeTask
-                        }
-                    }
                 }
             }
             .padding(.bottom, 18)
@@ -1706,7 +1749,7 @@ struct PassengerHomeView: View {
                     dropoffPoint = stop
                     routePayload = nil
                     routeError = nil
-                    Task { await fetchPreviewRoute() }
+                    triggerFetchPreviewRoute()
                 }
                 .font(YabaTypography.labelMediumBold)
                 .foregroundColor(YabaColors.turquoiseDeep)
@@ -1729,10 +1772,14 @@ struct PassengerHomeView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.dangerSurface))
-        } else if isLoadingRoute {
+        } else if isResolvingDropoff || isFetchingRoute {
             HStack(spacing: 8) {
                 ProgressView().tint(YabaColors.turquoise)
-                Text(language.tr("جاري حساب المسار وحالة السير...", "Calculating route & live traffic..."))
+                Text(
+                    isResolvingDropoff
+                        ? language.tr("جاري تأكيد إحداثي الوجهة...", "Resolving destination coordinates...")
+                        : language.tr("جاري حساب المسار وحالة السير...", "Calculating route & live traffic...")
+                )
                     .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
             }
@@ -1743,7 +1790,7 @@ struct PassengerHomeView: View {
                     .foregroundColor(YabaColors.dangerRed)
                 Spacer()
                 Button(language.tr("إعادة المحاولة", "Retry")) {
-                    Task { await fetchPreviewRoute() }
+                    triggerFetchPreviewRoute()
                 }
                 .font(YabaTypography.labelLargeBold)
                 .foregroundColor(YabaColors.turquoise)
@@ -1781,10 +1828,10 @@ struct PassengerHomeView: View {
 
         YabaPrimaryButton(
             language.tr("عرض الأسعار واختيار الفئة", "View Fares & Choose Vehicle"),
-            isLoading: isLoadingQuote,
-            isEnabled: dropoffPoint != nil && !isSamePickupDropoff && (tripMode != .twoStops || secondStopPoint != nil)
+            isLoading: isLoadingQuote || isResolvingDropoff || isFetchingRoute,
+            isEnabled: dropoffPoint != nil && !isSamePickupDropoff && !isResolvingDropoff && !isFetchingRoute && (tripMode != .twoStops || secondStopPoint != nil)
         ) {
-            Task { await loadQuoteAndAdvanceToTiers() }
+            triggerLoadQuoteAndAdvanceToTiers()
         }
     }
 
@@ -1812,7 +1859,7 @@ struct PassengerHomeView: View {
             Spacer()
 
             Button {
-                Task { await loadQuoteAndAdvanceToTiers() }
+                triggerLoadQuoteAndAdvanceToTiers()
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 14, weight: .bold))
@@ -1827,7 +1874,7 @@ struct PassengerHomeView: View {
                     .font(YabaTypography.bodySmallBold)
                     .foregroundColor(YabaColors.dangerRed)
                 Button(language.tr("إعادة تسعير الرحلة", "Re-quote Fare")) {
-                    Task { await loadQuoteAndAdvanceToTiers() }
+                    triggerLoadQuoteAndAdvanceToTiers()
                 }
                 .font(YabaTypography.labelLargeBold)
                 .foregroundColor(YabaColors.turquoise)
@@ -2157,7 +2204,7 @@ struct PassengerHomeView: View {
                 secondStopPoint = nil
             }
             if dropoffPoint != nil {
-                Task { await fetchPreviewRoute() }
+                triggerFetchPreviewRoute()
             }
         } label: {
             Text(title)
@@ -2616,6 +2663,8 @@ struct PassengerHomeView: View {
         if activeTrip == nil, bookingStep == .plan, dropoffPoint == nil, mapPickTarget == nil {
             lastReverseGeocodedKey = ""
             pickupGeocodeTask?.cancel()
+            let geocodeReqID = UUID()
+            pickupGeocodeRequestID = geocodeReqID
             pickupPoint = LatLngPoint(
                 lat: coord.latitude,
                 lng: coord.longitude,
@@ -2623,8 +2672,9 @@ struct PassengerHomeView: View {
                 addressEn: "Current location"
             )
             pickupGeocodeTask = Task {
-                if let resolved = await reverseGeocodePoint(coord),
-                   !Task.isCancelled,
+                let resolved = await reverseGeocodePoint(coord)
+                guard !Task.isCancelled, pickupGeocodeRequestID == geocodeReqID else { return }
+                if let resolved,
                    !hasUserManuallyMovedPickup,
                    activeTrip == nil,
                    dropoffPoint == nil,
@@ -2668,6 +2718,8 @@ struct PassengerHomeView: View {
                 hasUserManuallyMovedPickup = false
                 lastReverseGeocodedKey = ""
                 pickupGeocodeTask?.cancel()
+                let geocodeReqID = UUID()
+                pickupGeocodeRequestID = geocodeReqID
                 pickupPoint = LatLngPoint(
                     lat: coord.latitude,
                     lng: coord.longitude,
@@ -2675,8 +2727,9 @@ struct PassengerHomeView: View {
                     addressEn: "Current location"
                 )
                 pickupGeocodeTask = Task {
-                    if let resolved = await reverseGeocodePoint(coord),
-                       !Task.isCancelled,
+                    let resolved = await reverseGeocodePoint(coord)
+                    guard !Task.isCancelled, pickupGeocodeRequestID == geocodeReqID else { return }
+                    if let resolved,
                        !hasUserManuallyMovedPickup,
                        activeTrip == nil,
                        bookingStep == .plan,
@@ -2697,90 +2750,77 @@ struct PassengerHomeView: View {
 
     private func handleCameraIdle(at center: CLLocationCoordinate2D, userInitiated: Bool) {
         guard center.latitude.isFinite, center.longitude.isFinite else { return }
-        let shouldReversePickup = (activeTrip == nil && bookingStep == .plan && dropoffPoint == nil && mapPickTarget == nil && userInitiated)
-        let shouldReverseMapPick = (mapPickTarget != nil)
-        guard shouldReversePickup || shouldReverseMapPick else { return }
+        // Keep pickupPoint and dropoffPoint strictly isolated from free camera panning / zoom-out.
+        // Only resolve map coordinates when the user explicitly entered interactive Map Pick mode.
+        guard let target = mapPickTarget else { return }
+        resolveMapPickCandidate(at: center, for: target)
+    }
 
-        if let target = mapPickTarget {
-            let pickCheck = evaluateCoordinateForTarget(center, target: target)
-            guard pickCheck.allowed else {
-                mapPickGeocodeTask?.cancel()
-                mapPickGeocodeTask = nil
-                lastReverseGeocodedKey = ""
-                pendingMapPickPoint = nil
-                isResolvingMapPoint = false
-                return
-            }
-            if isCoordinateTooCloseToConflict(center, for: target) {
-                mapPickGeocodeTask?.cancel()
-                mapPickGeocodeTask = nil
-                lastReverseGeocodedKey = ""
-                pendingMapPickPoint = nil
-                isResolvingMapPoint = false
-                return
-            }
-        } else if shouldReversePickup {
-            let pickupCheck = evaluatePointInAnyAllowedCity(lat: center.latitude, lng: center.longitude)
-            guard pickupCheck.allowed else {
-                pickupGeocodeTask?.cancel()
-                homePickupInsideServiceArea = false
-                homePickupOutsideGovernorateNameAr = pickupCheck.detectedGovNameAr
-                lastReverseGeocodedKey = ""
-                return
-            }
-            homePickupInsideServiceArea = true
-            homePickupOutsideGovernorateNameAr = nil
-            serviceAreaAlertMessage = nil
-            if let matched = pickupCheck.matchedCity, matched.id != selectedCity?.id {
-                selectedCity = matched
-                Task { await refreshNearbyCaptains() }
-            }
+    private func resolveMapPickCandidate(at center: CLLocationCoordinate2D, for target: PlacePickTarget) {
+        let pickCheck = evaluateCoordinateForTarget(center, target: target)
+        guard pickCheck.allowed else {
+            mapPickGeocodeTask?.cancel()
+            mapPickGeocodeTask = nil
+            mapPickRequestID = UUID()
+            lastReverseGeocodedKey = ""
+            pendingMapPickPoint = nil
+            isResolvingMapPoint = false
+            isResolvingDropoff = false
+            return
+        }
+        if isCoordinateTooCloseToConflict(center, for: target) {
+            mapPickGeocodeTask?.cancel()
+            mapPickGeocodeTask = nil
+            mapPickRequestID = UUID()
+            lastReverseGeocodedKey = ""
+            pendingMapPickPoint = nil
+            isResolvingMapPoint = false
+            isResolvingDropoff = false
+            return
         }
 
-        let targetTag = mapPickTarget.map { "\($0)" } ?? "home_pickup"
-        let key = "\(targetTag):" + String(format: "%.5f,%.5f", center.latitude, center.longitude)
-        guard key != lastReverseGeocodedKey else { return }
+        let key = "\(target):" + String(format: "%.5f,%.5f", center.latitude, center.longitude)
+        if key == lastReverseGeocodedKey {
+            if isResolvingMapPoint && mapPickGeocodeTask != nil {
+                return
+            }
+            if let pending = pendingMapPickPoint,
+               !isResolvingMapPoint,
+               GeoMath.distanceMeters(lat1: pending.lat, lng1: pending.lng, lat2: center.latitude, lng2: center.longitude) <= 5.0 {
+                if target == .dropoff {
+                    isResolvingDropoff = false
+                }
+                return
+            }
+        }
         lastReverseGeocodedKey = key
 
-        let immediatePoint = LatLngPoint(
-            lat: center.latitude,
-            lng: center.longitude,
-            addressAr: "موقع محدد على الخريطة",
-            addressEn: "Pinned location"
-        )
-        if shouldReverseMapPick {
-            pendingMapPickPoint = immediatePoint
-            mapPickGeocodeTask?.cancel()
-            isResolvingMapPoint = true
-            let activePickTarget = mapPickTarget
-            mapPickGeocodeTask = Task {
-                defer {
-                    if lastReverseGeocodedKey == key {
-                        isResolvingMapPoint = false
-                    }
-                }
-                if let resolved = await reverseGeocodePoint(center),
-                   !Task.isCancelled,
-                   lastReverseGeocodedKey == key,
-                   let activePickTarget,
-                   mapPickTarget == activePickTarget {
-                    pendingMapPickPoint = resolved
-                }
+        mapPickGeocodeTask?.cancel()
+        let requestID = UUID()
+        mapPickRequestID = requestID
+        pendingMapPickPoint = nil
+        isResolvingMapPoint = true
+        if target == .dropoff {
+            isResolvingDropoff = true
+        }
+
+        mapPickGeocodeTask = Task {
+            let resolved = await reverseGeocodePoint(center)
+            guard !Task.isCancelled,
+                  mapPickRequestID == requestID,
+                  mapPickTarget == target,
+                  !isMapDragging else {
+                return
             }
-        } else if shouldReversePickup {
-            hasUserManuallyMovedPickup = true
-            pickupPoint = immediatePoint
-            pickupGeocodeTask?.cancel()
-            pickupGeocodeTask = Task {
-                if let resolved = await reverseGeocodePoint(center),
-                   !Task.isCancelled,
-                   lastReverseGeocodedKey == key,
-                   activeTrip == nil,
-                   bookingStep == .plan,
-                   dropoffPoint == nil,
-                   mapPickTarget == nil {
-                    pickupPoint = resolved
-                }
+            pendingMapPickPoint = resolved ?? LatLngPoint(
+                lat: center.latitude,
+                lng: center.longitude,
+                addressAr: "موقع محدد على الخريطة",
+                addressEn: "Pinned location"
+            )
+            isResolvingMapPoint = false
+            if target == .dropoff {
+                isResolvingDropoff = false
             }
         }
     }
@@ -2812,7 +2852,12 @@ struct PassengerHomeView: View {
         // 2. Real street + district lookup for this exact coordinate via CLGeocoder.
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let geocoder = CLGeocoder()
-        if let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "ar_IQ")),
+        let placemarks = try? await withTaskCancellationHandler {
+            try await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "ar_IQ"))
+        } onCancel: {
+            geocoder.cancelGeocode()
+        }
+        if let placemarks,
            !Task.isCancelled,
            let first = placemarks.first {
             var uniqueParts: [String] = []
@@ -2868,25 +2913,65 @@ struct PassengerHomeView: View {
     private func beginMapPickMode(for target: PlacePickTarget) {
         mapPickGeocodeTask?.cancel()
         mapPickGeocodeTask = nil
+        let sessionRequestID = UUID()
+        mapPickRequestID = sessionRequestID
         mapPickTarget = target
         lastReverseGeocodedKey = ""
-        isResolvingMapPoint = false
+        isMapDragging = false
+
+        let base: CLLocationCoordinate2D
+        let existingPoint: LatLngPoint?
         switch target {
         case .pickup:
-            let base = pickupPoint.coordinate
-            cameraTarget = base
-            pendingMapPickPoint = pickupPoint
+            base = pickupPoint.coordinate
+            existingPoint = pickupPoint
         case .dropoff:
-            let base = dropoffPoint?.coordinate ?? locationManager.userCoordinate ?? mapCameraTracker.currentCenter ?? cameraTarget
-            cameraTarget = base
-            pendingMapPickPoint = dropoffPoint
+            base = dropoffPoint?.coordinate ?? locationManager.userCoordinate ?? mapCameraTracker.currentCenter ?? cameraTarget
+            existingPoint = dropoffPoint
         case .secondStop:
-            let base = secondStopPoint?.coordinate ?? dropoffPoint?.coordinate ?? mapCameraTracker.currentCenter ?? cameraTarget
-            cameraTarget = base
-            pendingMapPickPoint = secondStopPoint
+            base = secondStopPoint?.coordinate ?? dropoffPoint?.coordinate ?? mapCameraTracker.currentCenter ?? cameraTarget
+            existingPoint = secondStopPoint
         }
+
+        cameraTarget = base
         cameraZoom = 15.2
         cameraCommandId += 1
+
+        let alreadyNearTarget: Bool = {
+            guard let current = mapCameraTracker.currentCenter else { return false }
+            return GeoMath.distanceMeters(
+                lat1: current.latitude,
+                lng1: current.longitude,
+                lat2: base.latitude,
+                lng2: base.longitude
+            ) <= 5.0
+        }()
+
+        if alreadyNearTarget {
+            if let existingPoint,
+               !isCoordinateTooCloseToConflict(base, for: target),
+               evaluateCoordinateForTarget(base, target: target).allowed {
+                pendingMapPickPoint = existingPoint
+                isResolvingMapPoint = false
+                isResolvingDropoff = false
+            } else {
+                resolveMapPickCandidate(at: base, for: target)
+            }
+        } else {
+            pendingMapPickPoint = nil
+            isResolvingMapPoint = true
+            isResolvingDropoff = (target == .dropoff)
+            // Safety fallback in case the camera animation finishes without emitting an idle delta.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                guard mapPickRequestID == sessionRequestID,
+                      mapPickTarget == target,
+                      isResolvingMapPoint,
+                      !isMapDragging else { return }
+                let settled = mapCameraTracker.currentCenter ?? base
+                resolveMapPickCandidate(at: settled, for: target)
+            }
+        }
     }
 
     private func applyResolvedLabelIfCoordinatesMatch(
@@ -2953,11 +3038,12 @@ struct PassengerHomeView: View {
         if dropoffPoint != nil {
             routePayload = nil
             routeError = nil
+            isResolvingDropoff = false
             withAnimation {
                 bookingStep = .confirmRoute
                 sheetDetent = .half
             }
-            Task { await fetchPreviewRoute() }
+            triggerFetchPreviewRoute()
         }
     }
 
@@ -3008,7 +3094,7 @@ struct PassengerHomeView: View {
             bookingStep = .confirmRoute
             sheetDetent = .half
         }
-        Task { await fetchPreviewRoute() }
+        triggerFetchPreviewRoute()
     }
 
     private func swapPickupAndDropoff() {
@@ -3023,24 +3109,57 @@ struct PassengerHomeView: View {
         homePickupOutsideGovernorateNameAr = nil
         hasUserManuallyMovedPickup = true
         pickupGeocodeTask?.cancel()
+        pickupGeocodeRequestID = UUID()
         let oldPickup = pickupPoint
         pickupPoint = drop
         dropoffPoint = oldPickup
         routePayload = nil
         routeError = nil
-        Task { await fetchPreviewRoute() }
+        triggerFetchPreviewRoute()
     }
 
-    private func fetchPreviewRoute() async {
-        guard let dropoff = dropoffPoint else { return }
+    private func triggerFetchPreviewRoute() {
+        routeFetchTask?.cancel()
+        let requestID = UUID()
+        routeRequestID = requestID
+        routeFetchTask = Task {
+            await fetchPreviewRoute(requestID: requestID)
+        }
+    }
+
+    private func fetchPreviewRoute(requestID: UUID? = nil) async {
+        let activeRequestID: UUID
+        if let requestID {
+            activeRequestID = requestID
+        } else {
+            let newID = UUID()
+            routeRequestID = newID
+            activeRequestID = newID
+        }
+
+        guard let dropoff = dropoffPoint else {
+            if routeRequestID == activeRequestID {
+                routePayload = nil
+                routeError = nil
+                isLoadingRoute = false
+            }
+            return
+        }
         guard !isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: dropoff) else {
-            routePayload = nil
-            routeError = sameLocationValidationMessage
+            if routeRequestID == activeRequestID {
+                routePayload = nil
+                routeError = sameLocationValidationMessage
+                isLoadingRoute = false
+            }
             return
         }
         isLoadingRoute = true
         routeError = nil
-        defer { isLoadingRoute = false }
+        defer {
+            if routeRequestID == activeRequestID {
+                isLoadingRoute = false
+            }
+        }
 
         let waypoints: [LatLngPoint]
         if tripMode == .twoStops, let secondStopPoint {
@@ -3058,24 +3177,51 @@ struct PassengerHomeView: View {
                 tripMode: tripMode,
                 waypoints: waypoints
             )
-            routePayload = try await sessionStore.apiClient.fetchPassengerRoute(request: req)
+            let fetched = try await sessionStore.apiClient.fetchPassengerRoute(request: req)
+            guard !Task.isCancelled, routeRequestID == activeRequestID else { return }
+            routePayload = fetched
         } catch {
+            guard !Task.isCancelled, routeRequestID == activeRequestID else { return }
             routePayload = nil
             routeError = error.localizedDescription
         }
     }
 
-    private func loadQuoteAndAdvanceToTiers() async {
-        guard !isLoadingQuote, let dropoff = dropoffPoint else { return }
+    private func triggerLoadQuoteAndAdvanceToTiers() {
+        guard !isResolvingDropoff, !isFetchingRoute else { return }
+        quoteFetchTask?.cancel()
+        let requestID = UUID()
+        quoteRequestID = requestID
+        quoteFetchTask = Task {
+            await loadQuoteAndAdvanceToTiers(requestID: requestID)
+        }
+    }
+
+    private func loadQuoteAndAdvanceToTiers(requestID: UUID? = nil) async {
+        let activeRequestID: UUID
+        if let requestID {
+            activeRequestID = requestID
+        } else {
+            let newID = UUID()
+            quoteRequestID = newID
+            activeRequestID = newID
+        }
+        guard !isResolvingDropoff, !isFetchingRoute, let dropoff = dropoffPoint else { return }
         guard !isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: dropoff) else {
-            quoteError = sameLocationValidationMessage
-            serviceAreaAlertMessage = sameLocationValidationMessage
+            if quoteRequestID == activeRequestID {
+                quoteError = sameLocationValidationMessage
+                serviceAreaAlertMessage = sameLocationValidationMessage
+            }
             return
         }
         isLoadingQuote = true
         quoteError = nil
         bookingError = nil
-        defer { isLoadingQuote = false }
+        defer {
+            if quoteRequestID == activeRequestID {
+                isLoadingQuote = false
+            }
+        }
 
         let waypoints: [LatLngPoint]
         if tripMode == .twoStops, let secondStopPoint {
@@ -3095,6 +3241,7 @@ struct PassengerHomeView: View {
                     includeGeometry: true
                 )
             )
+            guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
             guard let quote else {
                 quoteError = language.tr("تعذر الحصول على تسعيرة من الخادم.", "Could not fetch fare quote from server.")
                 return
@@ -3104,7 +3251,9 @@ struct PassengerHomeView: View {
             if !quote.options.isEmpty {
                 classFareOptions = quote.options.compactMap { $0.asClassFareOption() }
             } else {
-                classFareOptions = (try? await sessionStore.apiClient.fetchQuoteClassFares(quoteId: quote.id)) ?? []
+                let fetchedOptions = (try? await sessionStore.apiClient.fetchQuoteClassFares(quoteId: quote.id)) ?? []
+                guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
+                classFareOptions = fetchedOptions
             }
 
             let resolved = resolvedTierOptions()
@@ -3117,20 +3266,25 @@ struct PassengerHomeView: View {
                let selectedPrice = resolved.first(where: { $0.code == selectedVehicleClassCode })?.fareIqd {
                 if let promo = try? await sessionStore.apiClient.previewPromo(code: activePromoCode, amountIqd: selectedPrice, cityId: selectedCity?.id ?? 1),
                    promo.valid {
+                    guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
                     promoDiscountIqd = promo.discountIqd
                 } else {
+                    guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
                     promoDiscountIqd = 0
                     activePromoCode = ""
                 }
             }
 
+            guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
             withAnimation {
                 bookingStep = .selectTier
                 sheetDetent = .half
             }
         } catch let apiError as ApiError {
+            guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
             quoteError = apiError.localizedMessage(for: language)
         } catch {
+            guard !Task.isCancelled, quoteRequestID == activeRequestID else { return }
             quoteError = ApiError.networkUnavailable.localizedMessage(for: language)
         }
     }
@@ -3222,9 +3376,14 @@ struct PassengerHomeView: View {
 
     private func stepBackFromBooking() {
         if mapPickTarget != nil {
+            mapPickGeocodeTask?.cancel()
+            mapPickGeocodeTask = nil
+            mapPickRequestID = UUID()
             mapPickTarget = nil
             pendingMapPickPoint = nil
             isResolvingMapPoint = false
+            isResolvingDropoff = false
+            isMapDragging = false
             return
         }
 
@@ -3236,6 +3395,10 @@ struct PassengerHomeView: View {
                 sheetDetent = .half
 
             case .selectTier:
+                quoteFetchTask?.cancel()
+                quoteFetchTask = nil
+                quoteRequestID = UUID()
+                isLoadingQuote = false
                 fareQuote = nil
                 classFareOptions = []
                 quoteError = nil
@@ -3246,6 +3409,15 @@ struct PassengerHomeView: View {
                 sheetDetent = .half
 
             case .confirmRoute:
+                routeFetchTask?.cancel()
+                routeFetchTask = nil
+                routeRequestID = UUID()
+                quoteFetchTask?.cancel()
+                quoteFetchTask = nil
+                quoteRequestID = UUID()
+                isLoadingRoute = false
+                isLoadingQuote = false
+                isResolvingDropoff = false
                 dropoffPoint = nil
                 secondStopPoint = nil
                 tripMode = .oneWay
@@ -3274,6 +3446,9 @@ struct PassengerHomeView: View {
             if eval.allowed {
                 hasUserManuallyMovedPickup = false
                 lastReverseGeocodedKey = ""
+                pickupGeocodeTask?.cancel()
+                let geocodeReqID = UUID()
+                pickupGeocodeRequestID = geocodeReqID
                 homePickupInsideServiceArea = true
                 homePickupOutsideGovernorateNameAr = nil
                 serviceAreaAlertMessage = nil
@@ -3289,8 +3464,10 @@ struct PassengerHomeView: View {
                     addressAr: "موقعي الحالي",
                     addressEn: "Current location"
                 )
-                Task {
-                    if let resolved = await reverseGeocodePoint(coord),
+                pickupGeocodeTask = Task {
+                    let resolved = await reverseGeocodePoint(coord)
+                    guard !Task.isCancelled, pickupGeocodeRequestID == geocodeReqID else { return }
+                    if let resolved,
                        !hasUserManuallyMovedPickup,
                        activeTrip == nil {
                         pickupPoint = resolved
@@ -3327,6 +3504,20 @@ struct PassengerHomeView: View {
         openFareRevision = nil
         unreadChatCount = 0
         deepLinkChatTrip = nil
+
+        mapPickGeocodeTask?.cancel()
+        mapPickGeocodeTask = nil
+        mapPickRequestID = UUID()
+        routeFetchTask?.cancel()
+        routeFetchTask = nil
+        routeRequestID = UUID()
+        quoteFetchTask?.cancel()
+        quoteFetchTask = nil
+        quoteRequestID = UUID()
+        isLoadingRoute = false
+        isLoadingQuote = false
+        isResolvingDropoff = false
+        isMapDragging = false
 
         mapPickTarget = nil
         pendingMapPickPoint = nil
@@ -3508,10 +3699,21 @@ struct PassengerHomeView: View {
         }
         if let drop = dropoffPoint,
            !ServiceAreaGeometry.shared.contains(city: city, lat: drop.lat, lng: drop.lng) {
+            routeFetchTask?.cancel()
+            routeFetchTask = nil
+            routeRequestID = UUID()
+            quoteFetchTask?.cancel()
+            quoteFetchTask = nil
+            quoteRequestID = UUID()
+            isLoadingRoute = false
+            isLoadingQuote = false
+            isResolvingDropoff = false
             dropoffPoint = nil
             secondStopPoint = nil
             routePayload = nil
+            routeError = nil
             fareQuote = nil
+            quoteError = nil
             bookingStep = .plan
         }
         homePickupInsideServiceArea = true
@@ -3553,6 +3755,8 @@ struct PassengerHomeView: View {
         homePickupInsideServiceArea = true
         homePickupOutsideGovernorateNameAr = nil
         pickupGeocodeTask?.cancel()
+        let geocodeReqID = UUID()
+        pickupGeocodeRequestID = geocodeReqID
         pickupPoint = LatLngPoint(
             lat: coord.latitude,
             lng: coord.longitude,
@@ -3560,8 +3764,9 @@ struct PassengerHomeView: View {
             addressEn: "Current location"
         )
         pickupGeocodeTask = Task {
-            if let resolved = await reverseGeocodePoint(coord),
-               !Task.isCancelled,
+            let resolved = await reverseGeocodePoint(coord)
+            guard !Task.isCancelled, pickupGeocodeRequestID == geocodeReqID else { return }
+            if let resolved,
                !hasUserManuallyMovedPickup,
                activeTrip == nil,
                bookingStep == .plan,

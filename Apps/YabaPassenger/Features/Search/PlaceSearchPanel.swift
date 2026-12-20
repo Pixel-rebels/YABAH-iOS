@@ -68,6 +68,7 @@ struct PlaceSearchPanelView: View {
     @State private var localResults: [BaghdadPlaceResult] = []
     @State private var remoteResults: [PlaceSuggestion] = []
     @State private var isSearchingRemote = false
+    @State private var searchRequestID = UUID()
     @State private var coverageWarning: String?
     @State private var showMissingPlaceDialog = false
 
@@ -508,6 +509,8 @@ struct PlaceSearchPanelView: View {
     }
 
     private func performHybridSearch() async {
+        let requestID = UUID()
+        searchRequestID = requestID
         coverageWarning = nil
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else {
@@ -517,7 +520,7 @@ struct PlaceSearchPanelView: View {
             return
         }
 
-        localResults = await sessionStore.placesSearchService.search(
+        let fetchedLocal = await sessionStore.placesSearchService.search(
             query: trimmed,
             cityId: cityId,
             biasLat: biasCoordinate.latitude,
@@ -525,12 +528,18 @@ struct PlaceSearchPanelView: View {
             limit: 15,
             includeAllIraq: true
         )
+        guard !Task.isCancelled, searchRequestID == requestID else { return }
+        localResults = fetchedLocal
 
         try? await Task.sleep(nanoseconds: 250_000_000)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, searchRequestID == requestID else { return }
 
         isSearchingRemote = true
-        defer { isSearchingRemote = false }
+        defer {
+            if searchRequestID == requestID {
+                isSearchingRemote = false
+            }
+        }
 
         let req = SearchPlacesRequest(
             query: trimmed,
@@ -540,6 +549,7 @@ struct PlaceSearchPanelView: View {
             limit: 15
         )
         if let fetched = try? await sessionStore.apiClient.searchPlaces(req) {
+            guard !Task.isCancelled, searchRequestID == requestID else { return }
             remoteResults = fetched
             if localResults.isEmpty && fetched.isEmpty {
                 try? await sessionStore.apiClient.logSearchGap(query: trimmed, governorateCode: searchGovernorateCode)

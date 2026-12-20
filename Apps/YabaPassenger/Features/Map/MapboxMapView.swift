@@ -287,6 +287,7 @@ public struct MapboxMapView: UIViewRepresentable {
         private var lastPinsRenderKey: String = ""
         private var lastCarsRenderKey: String = ""
         private var userInitiatedCameraMove: Bool = false
+        private var isCameraInMotion: Bool = false
         private var lastSettledCenterKey: String = ""
         private var lastSettledUserFlag: Bool = false
 
@@ -334,12 +335,24 @@ public struct MapboxMapView: UIViewRepresentable {
             }
             cancelables.append(styleToken)
 
+            let cameraToken = mapView.mapboxMap.onCameraChanged.observe { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if !self.isCameraInMotion {
+                        self.isCameraInMotion = true
+                        self.parent.onDragStateChanged(true)
+                    }
+                }
+            }
+            cancelables.append(cameraToken)
+
             let token = mapView.mapboxMap.onMapIdle.observe { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, let mv = self.mapView else { return }
                     let center = mv.mapboxMap.cameraState.center
                     let wasUser = self.userInitiatedCameraMove
                     self.userInitiatedCameraMove = false
+                    self.isCameraInMotion = false
                     self.parent.onDragStateChanged(false)
                     self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
                 }
@@ -350,7 +363,7 @@ public struct MapboxMapView: UIViewRepresentable {
         @MainActor
         private func emitCameraSettledIfNeeded(center: CLLocationCoordinate2D, userInitiated: Bool) {
             let key = String(format: "%.5f,%.5f", center.latitude, center.longitude)
-            if lastSettledCenterKey == key && lastSettledUserFlag == userInitiated {
+            if parent.showRoutePins, lastSettledCenterKey == key, lastSettledUserFlag == userInitiated {
                 return
             }
             lastSettledCenterKey = key
@@ -368,6 +381,7 @@ public struct MapboxMapView: UIViewRepresentable {
         func syncCameraIfNeeded(mapView: MapView) {
             guard lastCommandId != parent.cameraCommandId else { return }
             lastCommandId = parent.cameraCommandId
+            userInitiatedCameraMove = false
             let pitch: CGFloat = parent.show3dBuildings && parent.cameraZoom >= 14.0 ? 35.0 : 0.0
             let options = CameraOptions(center: parent.cameraTarget, zoom: parent.cameraZoom, pitch: pitch)
             mapView.camera.ease(to: options, duration: 0.45)
@@ -415,6 +429,7 @@ public struct MapboxMapView: UIViewRepresentable {
 
                     if lastRouteSignature != routeSignature, let mv = mapView {
                         lastRouteSignature = routeSignature
+                        userInitiatedCameraMove = false
                         let fitted = Self.cameraFitting(coordinates: parent.routeCoordinates)
                         mv.camera.ease(to: fitted, duration: 0.5)
                     }
@@ -725,22 +740,24 @@ private final class SafeMapContainerView: UIView {
 
 extension MapboxMapView.Coordinator: GestureManagerDelegate {
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
-        if gestureType == .pan {
+        if gestureType != .singleTap {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.userInitiatedCameraMove = true
-                self.parent.onDragStateChanged(true)
+                if !self.isCameraInMotion {
+                    self.isCameraInMotion = true
+                    self.parent.onDragStateChanged(true)
+                }
             }
         }
     }
 
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didEnd gestureType: GestureType, willAnimate: Bool) {
-        if !willAnimate {
+        if !willAnimate, gestureType != .singleTap {
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if gestureType == .pan {
-                    self.parent.onDragStateChanged(false)
-                }
+                self.isCameraInMotion = false
+                self.parent.onDragStateChanged(false)
                 if let mv = self.mapView {
                     let center = mv.mapboxMap.cameraState.center
                     let wasUser = self.userInitiatedCameraMove
@@ -754,6 +771,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didEndAnimatingFor gestureType: GestureType) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            self.isCameraInMotion = false
             self.parent.onDragStateChanged(false)
             if let mv = self.mapView {
                 let center = mv.mapboxMap.cameraState.center
@@ -773,6 +791,7 @@ extension MapboxMapView.Coordinator: MKMapViewDelegate {
     public func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
         parent.onDragStateChanged(false)
         parent.onCameraIdle(mapView.centerCoordinate)
+        parent.onCameraSettled(mapView.centerCoordinate, true)
     }
 
     public func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
