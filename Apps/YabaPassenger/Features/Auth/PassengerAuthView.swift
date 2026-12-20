@@ -32,7 +32,7 @@ struct PassengerAuthView: View {
     }
 
     private var cleanOtpCode: String {
-        Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
+        Self.normalizeAsciiDigits(otpCode, maxLength: 6)
     }
 
     private var resendSecondsRemaining: Int {
@@ -88,6 +88,9 @@ struct PassengerAuthView: View {
 
     private var sanitizedPhoneDigits: String {
         let digits = Self.normalizeAsciiDigits(phoneInput, maxLength: 16)
+        if digits == "0" {
+            return ""
+        }
         if digits.hasPrefix("964"), digits.count > 10 {
             return String(digits.dropFirst(3).prefix(10))
         }
@@ -95,6 +98,23 @@ struct PassengerAuthView: View {
             return String(digits.drop(while: { $0 == "0" }).prefix(10))
         }
         return String(digits.prefix(10))
+    }
+
+    private static func sanitizePersonNameInput(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(min(raw.count, 60))
+        var prevSpace = false
+        for scalar in raw.unicodeScalars {
+            if CharacterSet.letters.contains(scalar) || (0x0600...0x06FF).contains(scalar.value) || (0x0750...0x077F).contains(scalar.value) {
+                out.unicodeScalars.append(scalar)
+                prevSpace = false
+            } else if CharacterSet.whitespaces.contains(scalar), !out.isEmpty, !prevSpace {
+                out.append(" ")
+                prevSpace = true
+            }
+            if out.count >= 60 { break }
+        }
+        return out
     }
 
     @ViewBuilder
@@ -129,17 +149,61 @@ struct PassengerAuthView: View {
 
                 // Elevated #FFFFFF 24.dp Login Card matching `AuthFlowScreens.kt`
                 VStack(alignment: .leading, spacing: 12) {
+                    if capabilities == nil {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(YabaColors.baghdadGreen)
+                            Text(language.tr("جارٍ تجهيز خيارات الدخول…", "Preparing sign-in options…"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(palette.onSurfaceVariant)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(palette.subtleBg))
+                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                    }
+
                     iraqiPhoneOutlinedField(isRTL: isRTL)
 
                     if isSignUpMode {
-                        YabaTextField(
-                            title: language.tr("الاسم الكامل", "Full name"),
-                            placeholder: language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
-                            text: $fullNameInput,
-                            textContentType: .name,
-                            systemImage: "person.fill",
-                            cornerRadius: YabaMetrics.Radius.button
-                        )
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(language.tr("الاسم الكامل", "Full name"))
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.onSurface)
+
+                            HStack(spacing: 10) {
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(YabaColors.historicGold)
+
+                                TextField(
+                                    language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
+                                    text: Binding(
+                                        get: { fullNameInput },
+                                        set: { fullNameInput = Self.sanitizePersonNameInput($0) }
+                                    )
+                                )
+                                .textContentType(.name)
+                                .font(YabaTypography.bodyLargeMedium)
+                                .foregroundColor(palette.onSurface)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 54)
+                            .background(
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                    .fill(palette.subtleBg)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                    .stroke(palette.outline, lineWidth: 1)
+                            )
+
+                            Text(language.tr("حروف عربية أو إنكليزية أو كردية فقط", "Arabic, English, or Kurdish letters only"))
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                                .padding(.horizontal, 4)
+                        }
                     }
 
                     // Terms & Privacy Consent Row matching `WelcomeLoginView`
@@ -230,27 +294,25 @@ struct PassengerAuthView: View {
                 )
                 .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 10, y: 4)
 
-                if sessionStore.config.environment == .dev {
-                    Button {
-                        showLostItemSheet = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "briefcase")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(YabaColors.baghdadGreen)
-                            Text(
-                                language.tr(
-                                    "فقدت غرضك؟ بلّغ من جهاز آخر",
-                                    "Lost an item? Report from another device"
-                                )
-                            )
-                            .font(YabaTypography.labelLargeBold)
+                Button {
+                    showLostItemSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "briefcase")
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundColor(YabaColors.baghdadGreen)
-                        }
+                        Text(
+                            language.tr(
+                                "فقدت غرضك؟ بلّغ من جهاز آخر",
+                                "Lost an item? Report from another device"
+                            )
+                        )
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
                     }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
                 }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
@@ -262,7 +324,9 @@ struct PassengerAuthView: View {
     @ViewBuilder
     private func iraqiPhoneOutlinedField(isRTL: Bool) -> some View {
         let digitsCount = sanitizedPhoneDigits.count
-        let showInvalid = !phoneInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isPhoneValid
+        let trimmedRaw = phoneInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let startsWithNonSeven = !sanitizedPhoneDigits.isEmpty && !sanitizedPhoneDigits.hasPrefix("7")
+        let showInvalid = startsWithNonSeven || (!isPhoneFieldFocused && !trimmedRaw.isEmpty && trimmedRaw != "0" && !isPhoneValid)
         let borderColor: Color = showInvalid
             ? YabaColors.dangerRed
             : (isPhoneFieldFocused ? YabaColors.baghdadGreen : palette.outline)
@@ -273,34 +337,29 @@ struct PassengerAuthView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(YabaColors.baghdadGreen)
 
-                if isPhoneFieldFocused || !phoneInput.isEmpty {
-                    Text("+964 🇮🇶")
-                        .font(YabaTypography.labelLargeExtraBold)
-                        .foregroundColor(YabaColors.baghdadGreen)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(YabaColors.sandBeigeSoft)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(palette.outline, lineWidth: 1)
-                        )
-                        .environment(\.layoutDirection, .leftToRight)
-                }
+                // Always-visible `+964 🇮🇶` SandBeigeSoft prefix pill matching `AuthFlowScreens.kt`
+                Text("+964 🇮🇶")
+                    .font(YabaTypography.labelLargeExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(YabaColors.sandBeigeSoft)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(palette.outline, lineWidth: 1)
+                    )
+                    .environment(\.layoutDirection, .leftToRight)
 
-                ZStack(alignment: isRTL ? .trailing : .leading) {
+                ZStack(alignment: .leading) {
                     if phoneInput.isEmpty {
-                        Text(
-                            isPhoneFieldFocused
-                                ? "7701234567"
-                                : language.tr("رقم الموبايل (10 أرقام)", "Mobile number (10 digits)")
-                        )
-                        .font(YabaTypography.bodyLargeMedium)
-                        .foregroundColor(palette.onSurfaceVariant.opacity(0.85))
-                        .frame(maxWidth: .infinity, alignment: isPhoneFieldFocused ? .leading : (isRTL ? .trailing : .leading))
-                        .allowsHitTesting(false)
+                        Text("7701234567")
+                            .font(YabaTypography.bodyLargeMedium)
+                            .foregroundColor(palette.onSurfaceVariant.opacity(0.72))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .allowsHitTesting(false)
                     }
 
                     TextField(
@@ -309,7 +368,9 @@ struct PassengerAuthView: View {
                             get: { phoneInput },
                             set: { incoming in
                                 let ascii = Self.normalizeAsciiDigits(incoming, maxLength: 16)
-                                if ascii.hasPrefix("964"), ascii.count > 10 {
+                                if ascii == "0" {
+                                    phoneInput = "0"
+                                } else if ascii.hasPrefix("964"), ascii.count > 10 {
                                     phoneInput = String(ascii.dropFirst(3).prefix(10))
                                 } else if ascii.hasPrefix("0") {
                                     phoneInput = String(ascii.drop(while: { $0 == "0" }).prefix(10))
@@ -326,14 +387,14 @@ struct PassengerAuthView: View {
                     .yabaTabularNumerals()
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.leading)
-                    .environment(\.layoutDirection, .leftToRight)
                 }
+                .environment(\.layoutDirection, .leftToRight)
             }
             .padding(.horizontal, 14)
             .frame(height: 56)
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                    .fill(palette.surfaceVariant)
+                    .fill(palette.subtleBg)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
@@ -480,8 +541,9 @@ struct PassengerAuthView: View {
     @ViewBuilder
     private func otpVerificationView(isRTL: Bool) -> some View {
         let displayPhone = GeoMath.normalizeIraqiPhone(phoneInput) ?? "+964 \(phoneInput)"
+        let fixedBoxCount = 6
 
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
                 HStack(spacing: YabaMetrics.Spacing.sm) {
                     Button {
@@ -497,6 +559,7 @@ struct PassengerAuthView: View {
                             .background(Circle().fill(palette.surface))
                             .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
                     .disabled(isLoading)
                     .accessibilityLabel(language.tr("رجوع", "Back"))
 
@@ -507,12 +570,15 @@ struct PassengerAuthView: View {
 
                 VStack(spacing: YabaMetrics.Spacing.lg) {
                     Circle()
-                        .fill(palette.accentBg)
+                        .fill(YabaColors.mintSoft)
                         .frame(width: YabaMetrics.Size.shieldBadge, height: YabaMetrics.Size.shieldBadge)
                         .overlay(
+                            Circle().stroke(YabaColors.baghdadGreen.opacity(0.22), lineWidth: 1)
+                        )
+                        .overlay(
                             Image(systemName: "shield.fill")
-                                .font(.system(size: 26))
-                                .foregroundColor(palette.primary)
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
                         )
 
                     Text(
@@ -522,7 +588,7 @@ struct PassengerAuthView: View {
                             "ئەو کۆدە بنووسە کە نێردراوە بۆ \(displayPhone)"
                         )
                     )
-                    .font(YabaTypography.titleSmall)
+                    .font(YabaTypography.titleSmallExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
@@ -536,16 +602,15 @@ struct PassengerAuthView: View {
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
 
-                    // OTP digit boxes (fixed LTR, real digits with zero placeholder dots)
+                    // 6 fixed-LTR OTP digit boxes (`maxWidth: 316`, `spacing: 8`, `height: 54`, `radius: 14`)
                     let chars = Array(cleanOtpCode)
-                    let boxSize: CGFloat = otpLength > 4 ? 46 : YabaMetrics.Size.otpBox
 
                     ZStack {
-                        HStack(spacing: otpLength > 4 ? 8 : YabaMetrics.Spacing.md) {
-                            ForEach(0..<otpLength, id: \.self) { index in
+                        HStack(spacing: 8) {
+                            ForEach(0..<fixedBoxCount, id: \.self) { index in
                                 let digit = index < chars.count ? String(chars[index]) : ""
                                 let isFilled = !digit.isEmpty
-                                let isCurrentTarget = isOtpFieldFocused && index == min(chars.count, max(0, otpLength - 1)) && chars.count < otpLength
+                                let isCurrentTarget = isOtpFieldFocused && index == min(chars.count, fixedBoxCount - 1) && chars.count < fixedBoxCount
 
                                 ZStack {
                                     if isFilled {
@@ -555,30 +620,32 @@ struct PassengerAuthView: View {
                                             .yabaTabularNumerals()
                                     } else if isCurrentTarget {
                                         RoundedRectangle(cornerRadius: 1)
-                                            .fill(palette.primary)
+                                            .fill(YabaColors.baghdadGreen)
                                             .frame(width: 2, height: 22)
                                     }
                                 }
-                                .frame(width: boxSize, height: YabaMetrics.Size.otpBox)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: YabaMetrics.Size.otpBox)
                                 .background(
-                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                        .fill(isFilled ? palette.accentBg : palette.surfaceVariant)
+                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.otpBox, style: .continuous)
+                                        .fill(isFilled ? YabaColors.mintSoft : palette.subtleBg)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.otpBox, style: .continuous)
                                         .stroke(
-                                            (isFilled || isCurrentTarget) ? palette.primary : palette.outline,
+                                            (isFilled || isCurrentTarget) ? YabaColors.baghdadGreen : palette.outline,
                                             lineWidth: (isFilled || isCurrentTarget) ? 2 : 1
                                         )
                                 )
                             }
                         }
+                        .frame(maxWidth: 316)
 
                         OtpBackingTextField(
                             text: Binding(
                                 get: { cleanOtpCode },
                                 set: { next in
-                                    let normalized = Self.normalizeAsciiDigits(next, maxLength: otpLength)
+                                    let normalized = Self.normalizeAsciiDigits(next, maxLength: fixedBoxCount)
                                     if otpCode != normalized {
                                         otpCode = normalized
                                     }
@@ -588,10 +655,10 @@ struct PassengerAuthView: View {
                                 }
                             ),
                             isFocused: $isOtpFieldFocused,
-                            maxLength: otpLength,
+                            maxLength: fixedBoxCount,
                             isDisabled: isLoading
                         )
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: 316)
                         .frame(height: YabaMetrics.Size.otpBox)
                     }
                     .contentShape(Rectangle())
@@ -600,32 +667,17 @@ struct PassengerAuthView: View {
                     }
                     .environment(\.layoutDirection, .leftToRight)
 
-                    // Switch between 4-digit (AWS SNS/WhatsApp OTP) and 6-digit (Supabase SMS) cleanly
-                    Button {
-                        errorMessage = nil
-                        otpLength = (otpLength == 4) ? 6 : 4
-                        otpCode = Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
-                        isOtpFieldFocused = true
-                    } label: {
-                        Text(
-                            otpLength == 4
-                                ? language.tr("لدي رمز من 6 أرقام", "Use 6-digit code")
-                                : language.tr("لدي رمز من 4 أرقام", "Use 4-digit code")
-                        )
-                        .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(palette.onSurfaceVariant)
-                    }
-
                     if let errorMessage, !errorMessage.isEmpty {
                         Text(errorMessage)
                             .font(YabaTypography.bodySmallBold)
                             .foregroundColor(YabaColors.dangerRed)
+                            .multilineTextAlignment(.center)
                     }
 
                     YabaPrimaryButton(
                         language.tr("تأكيد الدخول", "Verify & sign in"),
                         isLoading: isLoading,
-                        isEnabled: !isLoading && cleanOtpCode.count == otpLength
+                        isEnabled: !isLoading && cleanOtpCode.count >= 4
                     ) {
                         Task { await handleVerifyOtp() }
                     }
@@ -643,18 +695,35 @@ struct PassengerAuthView: View {
                                 )
                                 : language.tr("إعادة إرسال الرمز", "Resend code")
                         )
-                        .font(YabaTypography.labelLarge)
-                        .foregroundColor(remaining == 0 ? palette.accentText : palette.onSurfaceVariant)
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(remaining == 0 ? YabaColors.baghdadGreen : palette.onSurfaceVariant)
                         .yabaTabularNumerals()
                         .frame(maxWidth: .infinity)
                         .frame(height: YabaMetrics.Height.resendButton)
                         .background(
                             RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                                .stroke(palette.primary.opacity(0.4), lineWidth: 1)
+                                .stroke(
+                                    remaining == 0 ? YabaColors.baghdadGreen.opacity(0.42) : palette.outline,
+                                    lineWidth: 1
+                                )
                         )
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || remaining > 0)
+
+                    Button {
+                        errorMessage = nil
+                        awaitingOtp = false
+                        otpCode = ""
+                        isOtpFieldFocused = false
+                    } label: {
+                        Text(language.tr("تعديل رقم الهاتف", "Edit phone number"))
+                            .font(YabaTypography.labelLargeExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreen)
+                            .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
                 }
                 .padding(YabaMetrics.Spacing.xl)
                 .background(
@@ -669,6 +738,8 @@ struct PassengerAuthView: View {
             }
             .padding(.horizontal, YabaMetrics.Spacing.authHorizontal)
             .padding(.vertical, YabaMetrics.Spacing.xl)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
         .onAppear {
             isOtpFieldFocused = true
@@ -798,11 +869,11 @@ struct PassengerAuthView: View {
         guard !isLoading else { return }
         errorMessage = nil
         let codeToVerify = cleanOtpCode
-        guard codeToVerify.count == otpLength else {
+        guard codeToVerify.count >= 4 else {
             errorMessage = language.tr(
-                "أدخل رمز التحقق المكوّن من \(otpLength) أرقام",
-                "Enter the \(otpLength)-digit verification code",
-                "کۆدی پشتڕاستکردنەوەی \(otpLength) ژمارەیی بنووسە"
+                "أدخل رمز التحقق بشكل صحيح",
+                "Enter the verification code",
+                "کۆدی پشتڕاستکردنەوە بنووسە"
             )
             return
         }

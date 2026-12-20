@@ -100,33 +100,33 @@ struct YabaNavigationDrawerView: View {
                     Spacer(minLength: 0)
                 }
 
-                // Activity Summary Strip (Completed trips | Saved places) matching vc23
+                //Activity Summary Strip (Labels above counts matching `YabaNavigationDrawer.kt:238-280`)
                 HStack(spacing: 0) {
                     VStack(alignment: .center, spacing: 2) {
-                        Text("\(completedTripsCount)")
-                            .font(YabaTypography.titleMediumExtraBold)
-                            .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.pureWhite)
                         Text(language.tr("الرحلات المكتملة", "Completed trips"))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
                             .lineLimit(1)
+                        Text("\(completedTripsCount)")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.pureWhite)
                     }
                     .frame(maxWidth: .infinity)
 
                     Rectangle()
                         .fill(YabaColors.sandBeige.opacity(0.32))
-                        .frame(width: 1, height: 26)
+                        .frame(width: 1, height: 28)
 
                     VStack(alignment: .center, spacing: 2) {
-                        Text("\(savedPlacesCount)")
-                            .font(YabaTypography.titleMediumExtraBold)
-                            .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.pureWhite)
                         Text(language.tr("الأماكن المحفوظة", "Saved places"))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
                             .lineLimit(1)
+                        Text("\(savedPlacesCount)")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.sandBeigeLight)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -265,7 +265,7 @@ struct YabaNavigationDrawerView: View {
 
                 Text(label)
                     .font(isSelected ? YabaTypography.titleSmallExtraBold : YabaTypography.titleSmallBold)
-                    .foregroundColor(palette.onSurface)
+                    .foregroundColor(isSelected ? YabaColors.baghdadGreen : palette.onSurface)
                     .lineLimit(1)
 
                 Spacer()
@@ -284,6 +284,10 @@ struct YabaNavigationDrawerView: View {
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
                     .fill(isSelected ? palette.accentBg : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
+                    .stroke(isSelected ? YabaColors.baghdadGreen.opacity(0.25) : Color.clear, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

@@ -351,6 +351,7 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
     public let outboundFareIqd: Int?
     public let returnFareIqd: Int?
     public let freeWaitingMinutes: Int
+    public let peakTrafficAddonIqd: Int
     public let routeGeometry: RouteGeoJsonGeometry?
     public let speedIntervals: [SpeedReadingInterval]
     public let options: [InlineQuoteClassOption]
@@ -385,11 +386,13 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         let outboundFareIqd: Int?
         let returnFareIqd: Int?
         let freeWaitingMinutes: Int?
+        let peakTrafficAddonIqd: Int?
 
         enum CodingKeys: String, CodingKey {
             case outboundFareIqd = "outbound_fare_iqd"
             case returnFareIqd = "return_fare_iqd"
             case freeWaitingMinutes = "free_waiting_minutes"
+            case peakTrafficAddonIqd = "peak_traffic_addon_iqd"
         }
     }
 
@@ -426,9 +429,65 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         self.outboundFareIqd = c.decodeFlexibleIntIfPresent(forKey: .outboundFareIqd) ?? comp?.outboundFareIqd
         self.returnFareIqd = c.decodeFlexibleIntIfPresent(forKey: .returnFareIqd) ?? comp?.returnFareIqd
         self.freeWaitingMinutes = max(0, c.decodeFlexibleIntIfPresent(forKey: .freeWaitingMinutes) ?? comp?.freeWaitingMinutes ?? 5)
+        self.peakTrafficAddonIqd = max(0, comp?.peakTrafficAddonIqd ?? 0)
         self.routeGeometry = try? c.decodeIfPresent(RouteGeoJsonGeometry.self, forKey: .routeGeometry)
         self.speedIntervals = (try? c.decodeIfPresent([SpeedReadingInterval].self, forKey: .speedIntervals)) ?? []
         self.options = (try? c.decodeIfPresent([InlineQuoteClassOption].self, forKey: .options)) ?? []
+    }
+
+    public func withFallbackSpeedIntervals(_ intervals: [SpeedReadingInterval]) -> ServerFareQuote {
+        guard speedIntervals.isEmpty, !intervals.isEmpty else { return self }
+        return ServerFareQuote(
+            id: id,
+            estimatedFareIqd: estimatedFareIqd,
+            expiresAtIso: expiresAtIso,
+            distanceMeters: distanceMeters,
+            durationSeconds: durationSeconds,
+            staticDurationSeconds: staticDurationSeconds,
+            trafficAvailable: trafficAvailable,
+            tripMode: tripMode,
+            outboundFareIqd: outboundFareIqd,
+            returnFareIqd: returnFareIqd,
+            freeWaitingMinutes: freeWaitingMinutes,
+            peakTrafficAddonIqd: peakTrafficAddonIqd,
+            routeGeometry: routeGeometry,
+            speedIntervals: intervals,
+            options: options
+        )
+    }
+
+    private init(
+        id: String,
+        estimatedFareIqd: Int,
+        expiresAtIso: String?,
+        distanceMeters: Double?,
+        durationSeconds: Double?,
+        staticDurationSeconds: Double?,
+        trafficAvailable: Bool,
+        tripMode: TripBookingMode,
+        outboundFareIqd: Int?,
+        returnFareIqd: Int?,
+        freeWaitingMinutes: Int,
+        peakTrafficAddonIqd: Int,
+        routeGeometry: RouteGeoJsonGeometry?,
+        speedIntervals: [SpeedReadingInterval],
+        options: [InlineQuoteClassOption]
+    ) {
+        self.id = id
+        self.estimatedFareIqd = estimatedFareIqd
+        self.expiresAtIso = expiresAtIso
+        self.distanceMeters = distanceMeters
+        self.durationSeconds = durationSeconds
+        self.staticDurationSeconds = staticDurationSeconds
+        self.trafficAvailable = trafficAvailable
+        self.tripMode = tripMode
+        self.outboundFareIqd = outboundFareIqd
+        self.returnFareIqd = returnFareIqd
+        self.freeWaitingMinutes = freeWaitingMinutes
+        self.peakTrafficAddonIqd = peakTrafficAddonIqd
+        self.routeGeometry = routeGeometry
+        self.speedIntervals = speedIntervals
+        self.options = options
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -455,11 +514,27 @@ public struct FareQuoteEnvelope: Codable, Sendable {
     public let error: String?
     public let quote: ServerFareQuote?
 
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case error
+        case quote
+        case speedIntervals = "speed_reading_intervals"
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.ok = c.decodeFlexibleBoolIfPresent(forKey: .ok) ?? true
         self.error = c.decodeNonBlankStringIfPresent(forKey: .error)
-        self.quote = try? c.decodeIfPresent(ServerFareQuote.self, forKey: .quote)
+        let decodedQuote = try? c.decodeIfPresent(ServerFareQuote.self, forKey: .quote)
+        let rootIntervals = (try? c.decodeIfPresent([SpeedReadingInterval].self, forKey: .speedIntervals)) ?? []
+        self.quote = decodedQuote?.withFallbackSpeedIntervals(rootIntervals)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(ok, forKey: .ok)
+        try c.encodeIfPresent(error, forKey: .error)
+        try c.encodeIfPresent(quote, forKey: .quote)
     }
 }
 

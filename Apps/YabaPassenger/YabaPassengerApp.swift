@@ -49,6 +49,9 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
             if FirebaseApp.app() == nil {
                 FirebaseApp.configure(options: options)
             }
+            #if canImport(FirebaseMessaging)
+            Messaging.messaging().delegate = self
+            #endif
         }
         #endif
         UNUserNotificationCenter.current().delegate = self
@@ -56,32 +59,24 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        let hexToken = deviceToken.map { String(format: "%02x", $0) }.joined()
         #if canImport(FirebaseMessaging) && canImport(FirebaseCore)
-        if FirebaseApp.app() != nil {
-            Messaging.messaging().apnsToken = deviceToken
-            Messaging.messaging().token { [weak self] fcmToken, _ in
-                let tokenToUse = (fcmToken?.isEmpty == false ? fcmToken : nil) ?? hexToken
-                Task { @MainActor [weak self] in
-                    await self?.sessionStore?.registerPushToken(tokenToUse)
-                }
-            }
-        } else {
+        guard FirebaseApp.app() != nil else { return }
+        Messaging.messaging().apnsToken = deviceToken
+        Messaging.messaging().token { [weak self] fcmToken, _ in
+            guard let tokenToUse = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !tokenToUse.isEmpty else { return }
             Task { @MainActor [weak self] in
-                await self?.sessionStore?.registerPushToken(hexToken)
+                await self?.sessionStore?.registerPushToken(tokenToUse)
             }
         }
         #elseif canImport(FirebaseMessaging)
         Messaging.messaging().apnsToken = deviceToken
         Messaging.messaging().token { [weak self] fcmToken, _ in
-            let tokenToUse = (fcmToken?.isEmpty == false ? fcmToken : nil) ?? hexToken
+            guard let tokenToUse = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !tokenToUse.isEmpty else { return }
             Task { @MainActor [weak self] in
                 await self?.sessionStore?.registerPushToken(tokenToUse)
             }
-        }
-        #else
-        Task { @MainActor [weak self] in
-            await self?.sessionStore?.registerPushToken(hexToken)
         }
         #endif
     }
@@ -107,6 +102,18 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
         }
     }
 }
+
+#if canImport(FirebaseMessaging)
+extension YabaPassengerAppDelegate: MessagingDelegate {
+    func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+        guard let clean = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !clean.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            await self?.sessionStore?.registerPushToken(clean)
+        }
+    }
+}
+#endif
 
 @main
 struct YabaPassengerApp: App {

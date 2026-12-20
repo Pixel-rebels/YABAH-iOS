@@ -43,8 +43,8 @@ struct CaptainDocumentsPlaceholderView: View {
 
                             Spacer()
 
-                            Image(systemName: "chevron.forward")
-                                .font(.caption)
+                            Image(systemName: language.isRTL ? "chevron.left" : "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(palette.onSurfaceVariant)
                         }
                         .padding(.vertical, 6)

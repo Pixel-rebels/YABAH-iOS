@@ -48,10 +48,10 @@ struct WalletAndPaymentsSheetView: View {
                         } label: {
                             Label(language.tr("شحن الرصيد +", "Top up wallet +"), systemImage: "plus.circle.fill")
                                 .font(YabaTypography.labelLargeExtraBold)
-                                .foregroundColor(YabaColors.turquoiseDeep)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(Capsule().fill(YabaColors.pureWhite))
+                                .background(Capsule().fill(YabaColors.sandBeigeLight))
                         }
                         .buttonStyle(.plain)
                     }
@@ -61,11 +61,15 @@ struct WalletAndPaymentsSheetView: View {
                         RoundedRectangle(cornerRadius: YabaMetrics.Radius.card, style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [YabaColors.turquoiseBright, YabaColors.turquoiseDeep],
+                                    colors: [YabaColors.baghdadGreenLight, YabaColors.baghdadGreenDeep],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )
                             )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.card, style: .continuous)
+                            .stroke(YabaColors.sandBeige.opacity(0.32), lineWidth: 1)
                     )
 
                     Text(language.tr("اختر وسيلة الدفع المفضلة", "Choose preferred payment method"))

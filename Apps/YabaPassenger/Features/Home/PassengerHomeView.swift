@@ -25,9 +25,9 @@ private enum SheetDetent: Equatable {
         case .half:
             switch step {
             case .plan: return YabaMetrics.Height.sheetDefault
-            case .confirmRoute: return 345
+            case .confirmRoute: return 420
             case .selectTier: return YabaMetrics.Height.sheetTierStep
-            case .paymentAndPromo: return 370
+            case .paymentAndPromo: return 395
             }
         case .expanded:
             return YabaMetrics.Height.sheetExpanded
@@ -530,6 +530,12 @@ struct PassengerHomeView: View {
                     case .secondStop: return nil
                     }
                 }(),
+                pinnedPickupLabel: homePickupInsideServiceArea
+                    ? (pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
+                    : nil,
+                onEditPickup: {
+                    beginMapPickMode(for: .pickup)
+                },
                 onSelectPoint: { chosen in
                     applyPickedPlace(chosen, for: item.target)
                 },
@@ -1410,31 +1416,46 @@ struct PassengerHomeView: View {
 
     @ViewBuilder
     private func planStepContent() -> some View {
-        // Minimal calm header row + SandBeige "الآن / جدولة" Pill
+        let familyActive = familyRide || bookingForOther
+        let familyTileActive = showInlineFamilyCard || familyActive
+
+        // Minimal calm header row (tappable to collapse/expand sheet) + SandBeige "الآن / جدولة" Pill
         HStack {
-            Text(language.tr("جاهز لمشوارك؟", "Ready to ride?"))
-                .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(palette.onSurface)
-            Spacer()
-            if sessionStore.config.environment == .dev {
-                Button {
-                    showScheduleRideSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
-                        Text(language.tr("الآن / جدولة", "Now / Schedule"))
-                            .font(YabaTypography.labelSmallExtraBold)
-                            .foregroundColor(YabaColors.baghdadGreenDeep)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(YabaColors.sandBeige))
-                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    sheetDetent = (sheetDetent == .collapsed) ? .half : .collapsed
                 }
-                .buttonStyle(.plain)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(language.tr("جاهز لمشوارك؟", "Ready to ride?"))
+                        .font(YabaTypography.titleMediumExtraBold)
+                        .foregroundColor(palette.onSurface)
+                    Image(systemName: sheetDetent == .collapsed ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(palette.onSurfaceVariant)
+                }
             }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                showScheduleRideSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                    Text(language.tr("الآن / جدولة", "Now / Schedule"))
+                        .font(YabaTypography.labelSmallExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(YabaColors.sandBeige))
+                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
 
         // Pinned Pickup Reference Strip (`WarmIvory` 14.dp card with Bookmark + "تعديل" pill)
@@ -1449,9 +1470,9 @@ struct PassengerHomeView: View {
                         ? language.tr("نقطة الانطلاق المثبتة", "Pinned pickup")
                         : language.tr("خارج نطاق الخدمة", "Outside service area")
                 )
-                    .font(YabaTypography.labelSmall)
-                    .foregroundColor(homePickupInsideServiceArea ? palette.onSurfaceVariant : YabaColors.warningAmber)
-                    .lineLimit(1)
+                .font(YabaTypography.labelSmall)
+                .foregroundColor(homePickupInsideServiceArea ? palette.onSurfaceVariant : YabaColors.warningAmber)
+                .lineLimit(1)
                 Text(
                     homePickupInsideServiceArea
                         ? (pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
@@ -1460,9 +1481,9 @@ struct PassengerHomeView: View {
                             outsideIraq: homePickupOutsideGovernorateNameAr == nil
                         )
                 )
-                    .font(YabaTypography.labelLargeBold)
-                    .foregroundColor(palette.onSurface)
-                    .lineLimit(1)
+                .font(YabaTypography.labelLargeBold)
+                .foregroundColor(palette.onSurface)
+                .lineLimit(1)
             }
 
             Spacer(minLength: 0)
@@ -1477,11 +1498,12 @@ struct PassengerHomeView: View {
                     .frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
+            .disabled(enforcement.restricted)
 
             Button {
                 beginMapPickMode(for: .pickup)
             } label: {
-                Text(language.tr("تعديل", "Edit"))
+                Text(language.tr("تعديل", "Edit", "گۆڕین"))
                     .font(YabaTypography.labelSmallExtraBold)
                     .foregroundColor(YabaColors.baghdadGreen)
                     .padding(.horizontal, 10)
@@ -1490,15 +1512,16 @@ struct PassengerHomeView: View {
                     .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .disabled(enforcement.restricted)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(palette.surfaceVariant)
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                .fill(palette.subtleBg)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
                 .stroke(homePickupInsideServiceArea ? palette.outline : YabaColors.warningAmber, lineWidth: homePickupInsideServiceArea ? 1 : 1.5)
         )
 
@@ -1514,112 +1537,150 @@ struct PassengerHomeView: View {
             activeSearchSheet = ActiveSearchTarget(target: .dropoff)
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .bold))
+                Image(systemName: homePickupInsideServiceArea ? "magnifyingglass" : "mappin.and.ellipse")
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundColor(YabaColors.sandBeigeLight)
                 Text(
-                    dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                        ?? language.tr("إلى أين؟", "Where to?")
+                    homePickupInsideServiceArea
+                        ? language.tr("إلى أين؟", "Where to?", "بۆ کوێ؟")
+                        : language.tr("تعيين الرحلة", "Set Trip", "دیاریکردنی گەشت")
                 )
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 58)
+            .frame(height: YabaMetrics.Height.setTripButton)
             .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(YabaColors.baghdadGreen)
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.setTripButton, style: .continuous)
+                    .fill(enforcement.restricted ? YabaColors.baghdadGreen.opacity(0.45) : YabaColors.baghdadGreen)
             )
             .shadow(color: YabaColors.baghdadGreen.opacity(0.28), radius: 8, y: 4)
         }
         .buttonStyle(.plain)
+        .disabled(enforcement.restricted)
 
-        // Two Action Tiles ("رابط خريطة" | "أطلب لأهلي") + Map quick button matching `vc23`
+        // 2 Equal Vertical 74pt `PlanFeatureTileButton` Cards: "رابط خريطة" | "أطلب لأهلي" (`YabaJourneyStepCards.kt:321-346`)
         HStack(spacing: 10) {
-            Button {
+            planFeatureTileButton(
+                systemIcon: "link",
+                label: language.tr("رابط خريطة", "Maps link"),
+                active: false,
+                enabled: !enforcement.restricted
+            ) {
                 showMapsLinkDialog = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "link")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreen)
-                    Text(language.tr("رابط خريطة", "Maps link"))
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(palette.onSurface)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
             }
-            .buttonStyle(.plain)
 
+            planFeatureTileButton(
+                systemIcon: familyActive ? "checkmark" : "figure.2.and.child.holdinghands",
+                label: language.tr("أطلب لأهلي", "For family"),
+                active: familyTileActive,
+                enabled: !enforcement.restricted
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showInlineFamilyCard.toggle()
+                    if showInlineFamilyCard && !familyRide && !bookingForOther {
+                        familyRide = true
+                    }
+                    if showInlineFamilyCard && sheetDetent == .half {
+                        sheetDetent = .expanded
+                    }
+                }
+            }
+        }
+
+        // Saved Places quick-pick capsule row + "+ حفظ مكان" chip (`YabaJourneyStepCards.kt:349-418`)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(savedPlaces.prefix(5)) { place in
+                    Button {
+                        applyPickedPlace(
+                            LatLngPoint(
+                                lat: place.latitude,
+                                lng: place.longitude,
+                                addressAr: place.label,
+                                addressEn: place.label,
+                                neighborhoodAr: place.address
+                            ),
+                            for: .dropoff
+                        )
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bookmark.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
+                            Text(place.label)
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.onSurface)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(palette.subtleBg))
+                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(enforcement.restricted)
+                }
+
+                Button {
+                    tripSheetInitialFilter = .places
+                    openSheetRoute(.savedPlaces)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
+                        Text(language.tr("حفظ مكان", "Save place", "پاشەکەوتکردنی شوێن"))
+                            .font(YabaTypography.labelMediumExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(YabaColors.sandBeigeSoft))
+                    .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.35), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(enforcement.restricted)
+            }
+        }
+
+        // Expandable «أطلب لأهلي» Card (`JourneyFamilyBookingCard` in `YabaJourneyStepCards.kt:2121-2562`)
+        if showInlineFamilyCard {
+            journeyFamilyBookingCard()
+        }
+
+        // Optional resume route button when a destination is already loaded (`YabaJourneyStepCards.kt:429-449`)
+        if dropoffPoint != nil {
             Button {
                 withAnimation {
-                    showInlineFamilyCard.toggle()
-                    if showInlineFamilyCard { familyRide = true }
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+                if routePayload == nil {
+                    Task { await fetchPreviewRoute() }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: showInlineFamilyCard ? "checkmark" : "figure.2.and.child.holdinghands")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : YabaColors.baghdadGreen)
-                    Text(language.tr("أطلب لأهلي", "For family"))
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(showInlineFamilyCard ? YabaColors.pureWhite : palette.onSurface)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(showInlineFamilyCard ? YabaColors.baghdadGreen : palette.surfaceVariant))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(showInlineFamilyCard ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
+                Text(language.tr("عرض المسار", "Show route"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                            .fill(palette.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                            .stroke(YabaColors.baghdadGreen, lineWidth: 1.2)
+                    )
             }
             .buttonStyle(.plain)
-
-            Button {
-                beginMapPickMode(for: .dropoff)
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "mappin.and.ellipse")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(YabaColors.historicGold)
-                    Text(language.tr("الخريطة", "Map"))
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(palette.onSurface)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
+            .disabled(enforcement.restricted)
         }
 
-        if showInlineFamilyCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle(language.tr("حجز لشخص آخر (لأهلي / ضيف)", "Riding for someone else"), isOn: $bookingForOther)
-                    .font(YabaTypography.bodySmallBold)
-                    .tint(YabaColors.baghdadGreen)
-                if bookingForOther {
-                    YabaTextField(title: "", placeholder: language.tr("اسم الراكب", "Rider name"), text: $riderDisplayName)
-                    YabaTextField(title: "", placeholder: language.tr("رقم هاتف الراكب (اختياري)", "Rider phone (optional)"), text: $riderContactPhone, keyboardType: .phonePad)
-                }
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(palette.accentBg))
-        }
-
-        // Trip Mode Selector (oneWay / twoStops / roundTrip)
-        HStack(spacing: 8) {
-            tripModeChip(.oneWay, title: language.tr("ذهاب فقط", "One-way"))
-            tripModeChip(.twoStops, title: language.tr("وجهتين", "Two stops"))
-            tripModeChip(.roundTrip, title: language.tr("ذهاب وإياب", "Round trip"))
-        }
-
-        // Saved Commutes & Saved Places / Recent Destinations (100% real data from backend)
+        // Saved Commutes & Recent Destinations (100% real data from backend)
         if !savedCommutes.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(language.tr("مشاويرك المعتادة", "Saved Commutes"))
@@ -1644,64 +1705,12 @@ struct PassengerHomeView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
-                                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).stroke(palette.border.opacity(0.6), lineWidth: 1))
+                                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.subtleBg))
+                                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).stroke(palette.outline, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                }
-            }
-        }
-
-        if !savedPlaces.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(language.tr("الأماكن المحفوظة", "Saved Places"))
-                        .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(palette.onSurfaceVariant)
-                    Spacer()
-                    Button(language.tr("إدارة", "Manage")) {
-                        tripSheetInitialFilter = .places
-                        openSheetRoute(.savedPlaces)
-                    }
-                    .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(YabaColors.turquoise)
-                }
-
-                ForEach(savedPlaces.prefix(3)) { place in
-                    Button {
-                        applyPickedPlace(
-                            LatLngPoint(
-                                lat: place.latitude,
-                                lng: place.longitude,
-                                addressAr: place.label,
-                                addressEn: place.label,
-                                neighborhoodAr: place.address
-                            ),
-                            for: .dropoff
-                        )
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: placeIcon(for: place.category))
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(YabaColors.turquoise)
-                                .frame(width: 28, height: 28)
-                                .background(Circle().fill(palette.accentBg))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(place.label)
-                                    .font(YabaTypography.titleSmallBold)
-                                    .foregroundColor(palette.onSurface)
-                                Text(place.address)
-                                    .font(YabaTypography.labelSmall)
-                                    .foregroundColor(palette.onSurfaceVariant)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -1736,110 +1745,390 @@ struct PassengerHomeView: View {
         }
     }
 
-    // MARK: - Step 2: Confirm Route
+    @ViewBuilder
+    private func planFeatureTileButton(
+        systemIcon: String,
+        label: String,
+        active: Bool,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Circle()
+                    .fill(active ? YabaColors.pureWhite.opacity(0.18) : YabaColors.sandBeigeSoft)
+                    .frame(width: 32, height: 32)
+                    .overlay(
+                        Image(systemName: systemIcon)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(active ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                    )
+
+                Text(label)
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: YabaMetrics.Height.featureTileMin)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .fill(active ? YabaColors.baghdadGreen : palette.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .stroke(active ? YabaColors.baghdadGreenDeep : palette.outline, lineWidth: active ? 1.5 : 1)
+            )
+            .shadow(color: Color.black.opacity(active ? 0.14 : 0.05), radius: active ? 6 : 3, y: 2)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    @ViewBuilder
+    private func journeyFamilyBookingCard() -> some View {
+        let ridingWithThem = !bookingForOther
+        let callRider = (contactPreference == "rider")
+        let normalizedRiderPhone = GeoMath.normalizeIraqiPhone(riderContactPhone)
+        let showRiderPhoneError = bookingForOther && (
+            (!riderContactPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && normalizedRiderPhone == nil) ||
+            (callRider && normalizedRiderPhone == nil)
+        )
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "figure.2.and.child.holdinghands")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                    Text(language.tr("أطلب لأهلي", "Book for family"))
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(palette.onSurface)
+                }
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        bookingForOther = false
+                        familyRide = false
+                        riderDisplayName = ""
+                        riderContactPhone = ""
+                        contactPreference = "both"
+                        showInlineFamilyCard = false
+                    }
+                } label: {
+                    Text(language.tr("الطلب لي", "For myself"))
+                        .font(YabaTypography.labelMediumBold)
+                        .foregroundColor(palette.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // "أني وياهم" vs "أطلب لهم فقط"
+            HStack(spacing: 8) {
+                Button {
+                    bookingForOther = false
+                } label: {
+                    Text(language.tr("أني وياهم", "I'm riding"))
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(ridingWithThem ? YabaColors.pureWhite : palette.onSurface)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(ridingWithThem ? YabaColors.baghdadGreen : palette.surface)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(ridingWithThem ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    bookingForOther = true
+                } label: {
+                    Text(language.tr("أطلب لهم فقط", "For them only"))
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(!ridingWithThem ? YabaColors.pureWhite : palette.onSurface)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(!ridingWithThem ? YabaColors.baghdadGreen : palette.surface)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(!ridingWithThem ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            // "رحلة عائلية" switch card
+            HStack {
+                Text(language.tr("رحلة عائلية", "Family ride"))
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(palette.onSurface)
+                Spacer()
+                Toggle("", isOn: $familyRide)
+                    .labelsHidden()
+                    .tint(YabaColors.baghdadGreen)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(familyRide ? YabaColors.mintSoft : palette.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(familyRide ? YabaColors.baghdadGreen.opacity(0.4) : palette.outline, lineWidth: 1)
+            )
+
+            YabaTextField(
+                title: language.tr("اسم الراكب", "Rider name"),
+                placeholder: language.tr("مثال: أم علي", "e.g. Um Ali"),
+                text: $riderDisplayName,
+                systemImage: "person.fill",
+                cornerRadius: 12
+            )
+
+            if bookingForOther {
+                HStack(spacing: 8) {
+                    Button {
+                        contactPreference = "booker"
+                    } label: {
+                        Text(language.tr("الاتصال بي", "Call me"))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(!callRider ? YabaColors.baghdadGreen : palette.onSurface)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(!callRider ? YabaColors.mintSoft : palette.surface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(!callRider ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        contactPreference = "rider"
+                    } label: {
+                        Text(language.tr("الاتصال بالراكب", "Call rider"))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(callRider ? YabaColors.baghdadGreen : palette.onSurface)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(callRider ? YabaColors.mintSoft : palette.surface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(callRider ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                YabaTextField(
+                    title: language.tr("رقم هاتف الراكب العراقي", "Rider Iraqi phone"),
+                    placeholder: "7701234567",
+                    text: $riderContactPhone,
+                    keyboardType: .phonePad,
+                    systemImage: "phone.fill",
+                    prefixBadge: "+964",
+                    cornerRadius: 12,
+                    errorMessage: showRiderPhoneError
+                        ? language.tr("أدخل رقم موبايل عراقي صحيح (مثال: 07701234567)", "Enter a valid Iraqi mobile number")
+                        : nil
+                )
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(
+                        language.tr(
+                            "بيانات حسابك تبقى منفصلة عن المستفيد. حدّد موقع استلام المستفيد ووجهته:",
+                            "Your account stays separate from the rider. Set their pickup & destination:"
+                        )
+                    )
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(YabaColors.baghdadGreenDeep)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            beginMapPickMode(for: .pickup)
+                        } label: {
+                            Text(language.tr("موقع الاستلام", "Set pickup"))
+                                .font(YabaTypography.labelSmallExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 38)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(palette.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreen, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            activeSearchSheet = ActiveSearchTarget(target: .dropoff)
+                        } label: {
+                            Text(language.tr("موقع الوجهة", "Set dropoff"))
+                                .font(YabaTypography.labelSmallExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 38)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(palette.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreen, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.mintSoft))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.baghdadGreen.opacity(0.25), lineWidth: 1))
+            }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showInlineFamilyCard = false
+                }
+            } label: {
+                Text(language.tr("حفظ التفاصيل", "Save details"))
+                    .font(YabaTypography.labelLargeExtraBold)
+                    .foregroundColor(YabaColors.pureWhite)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 44)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(YabaColors.baghdadGreen))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).fill(palette.subtleBg))
+        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func journeyFamilySummaryBanner() -> some View {
+        let needsRiderPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
+        let cleanName = riderDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let summaryText: String = {
+            if needsRiderPhone {
+                return language.tr("أكمل رقم هاتف الراكب العراقي للمتابعة", "Complete valid Iraqi rider phone to continue")
+            }
+            if !cleanName.isEmpty {
+                return language.tr("طلب لأهلي • \(cleanName)", "Family ride • \(cleanName)")
+            }
+            if bookingForOther {
+                return language.tr("طلب لأهلي (لشخص آخر)", "Booking for another person")
+            }
+            return language.tr("طلب لأهلي • رحلة عائلية", "Family ride")
+        }()
+
+        HStack(spacing: 8) {
+            Image(systemName: "figure.2.and.child.holdinghands")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(needsRiderPhone ? YabaColors.dangerRed : YabaColors.baghdadGreen)
+
+            Text(summaryText)
+                .font(YabaTypography.labelMediumExtraBold)
+                .foregroundColor(needsRiderPhone ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                .lineLimit(2)
+
+            Spacer(minLength: 4)
+
+            Button {
+                withAnimation {
+                    bookingStep = .plan
+                    showInlineFamilyCard = true
+                    sheetDetent = .expanded
+                }
+            } label: {
+                Text(language.tr("تعديل", "Edit"))
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                .fill(needsRiderPhone ? YabaColors.dangerSurface : YabaColors.mintSoft)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                .stroke(needsRiderPhone ? YabaColors.dangerRed.opacity(0.4) : YabaColors.baghdadGreen.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    // MARK: - Step 2: Confirm Route (`ConfirmRouteStepCard` in `YabaJourneyStepCards.kt:515-1006`)
 
     @ViewBuilder
     private func confirmRouteStepContent(isRTL: Bool) -> some View {
-        HStack {
-            Button {
-                stepBackFromBooking()
-            } label: {
-                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(palette.onSurface)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(palette.surfaceVariant))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(language.tr("رجوع", "Back"))
+        let pickupLabel = (pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr)
+        let dropoffLabel = dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
+            ?? language.tr("الوجهة", "Destination")
+        let isRoundTripMode = (tripMode == .roundTrip)
+        let isSamePickupDropoff = dropoffPoint.map { isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: $0) } ?? false
 
-            Text(language.tr("مراجعة المسار", "Review Route"))
+        // Header Row: "تفاصيل المسار" + Swap + "ذهاب وعودة" / "وجهتين" compact pills
+        HStack(spacing: 8) {
+            Text(language.tr("تفاصيل المسار", "Route details"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
+                .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            // Swap Pickup <-> Dropoff
             if dropoffPoint != nil {
                 Button {
                     swapPickupAndDropoff()
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(YabaColors.turquoise)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(palette.accentBg))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(YabaColors.mintSoft))
+                        .overlay(Circle().stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-            }
-        }
-
-        // Route Stop Rows
-        VStack(spacing: 8) {
-            routeStopRow(
-                dotColor: YabaColors.baghdadGreen,
-                badgeNumber: nil,
-                label: language.tr("نقطة الانطلاق", "Pickup"),
-                value: pickupPoint.addressAr.isEmpty ? pickupPoint.addressEn : pickupPoint.addressAr,
-                onTap: { activeSearchSheet = ActiveSearchTarget(target: .pickup) },
-                onMapTap: { beginMapPickMode(for: .pickup) }
-            )
-
-            if tripMode == .twoStops {
-                routeStopRow(
-                    dotColor: YabaColors.historicGold,
-                    badgeNumber: 1,
-                    label: language.tr("التوقف الأول", "First stop"),
-                    value: secondStopPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                        ?? language.tr("اضغط لاختيار التوقف الأول", "Tap to choose first stop"),
-                    onTap: { activeSearchSheet = ActiveSearchTarget(target: .secondStop) },
-                    onMapTap: { beginMapPickMode(for: .secondStop) }
-                )
+                .accessibilityLabel(language.tr("عكس الوجهتين", "Swap locations"))
             }
 
-            routeStopRow(
-                dotColor: tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.historicGold,
-                badgeNumber: tripMode == .twoStops ? 2 : nil,
-                label: tripMode == .twoStops ? language.tr("الوجهة النهائية", "Final dropoff") : language.tr("الوجهة", "Dropoff"),
-                value: dropoffPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
-                    ?? language.tr("اختر الوجهة", "Choose destination"),
-                onTap: { activeSearchSheet = ActiveSearchTarget(target: .dropoff) },
-                onMapTap: { beginMapPickMode(for: .dropoff) }
-            )
-        }
-
-        // Smart Two-Stop Reorder Suggestion (if stop order is longer by >= 500m)
-        if tripMode == .twoStops, let stop = secondStopPoint, let drop = dropoffPoint,
-           twoStopsSavingsMeters(pickup: pickupPoint, firstStop: stop, finalStop: drop) >= 500 {
-            let savedKm = String(format: "%.1f", twoStopsSavingsMeters(pickup: pickupPoint, firstStop: stop, finalStop: drop) / 1000.0)
-            HStack(spacing: 10) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .foregroundColor(YabaColors.turquoiseDeep)
-                Text(
-                    language.tr(
-                        "عكس ترتيب الوجهتين يوفر حوالي \(savedKm) كم",
-                        "Swapping stops saves ~\(savedKm) km",
-                        "پێچەوانەکردنەوەی ڕیزبەندی دوو شوێنەکە نزیکەی \(savedKm) کم دەگەڕێنێتەوە"
-                    )
-                )
-                    .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(palette.onSurface)
-                Spacer()
-                Button(language.tr("عكس", "Swap")) {
-                    secondStopPoint = drop
-                    dropoffPoint = stop
-                    routePayload = nil
-                    routeError = nil
-                    triggerFetchPreviewRoute()
-                }
-                .font(YabaTypography.labelMediumBold)
-                .foregroundColor(YabaColors.turquoiseDeep)
+            Button {
+                tripMode = (tripMode == .twoStops) ? .oneWay : .twoStops
+                if tripMode != .twoStops { secondStopPoint = nil }
+                if dropoffPoint != nil { triggerFetchPreviewRoute() }
+            } label: {
+                Text(tripMode == .twoStops ? language.tr("وجهتين ✓", "2 stops ✓") : language.tr("وجهتين", "2 stops"))
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(tripMode == .twoStops ? YabaColors.pureWhite : palette.onSurface)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
+                    .overlay(Capsule().stroke(tripMode == .twoStops ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentBg))
-        }
+            .buttonStyle(.plain)
 
-        let isSamePickupDropoff = dropoffPoint.map { isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: $0) } ?? false
+            Button {
+                tripMode = isRoundTripMode ? .oneWay : .roundTrip
+                if tripMode != .twoStops { secondStopPoint = nil }
+                if dropoffPoint != nil { triggerFetchPreviewRoute() }
+            } label: {
+                Text(isRoundTripMode ? language.tr("ذهاب وعودة ✓", "Round-trip ✓") : language.tr("ذهاب وعودة", "Round-trip"))
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(isRoundTripMode ? YabaColors.pureWhite : palette.onSurface)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(isRoundTripMode ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
+                    .overlay(Capsule().stroke(isRoundTripMode ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
 
         if isSamePickupDropoff {
             HStack(spacing: 8) {
@@ -1849,191 +2138,701 @@ struct PassengerHomeView: View {
                     .font(YabaTypography.bodySmallBold)
                     .foregroundColor(YabaColors.dangerRed)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button {
+                    activeSearchSheet = ActiveSearchTarget(target: .dropoff)
+                } label: {
+                    Text(language.tr("تغيير الوجهة", "Change destination"))
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                }
+                .buttonStyle(.plain)
             }
-            .padding(10)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.dangerSurface))
-        } else if isResolvingDropoff || isFetchingRoute {
-            HStack(spacing: 8) {
-                ProgressView().tint(YabaColors.turquoise)
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(YabaColors.dangerSurface))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1))
+        } else if isResolvingDropoff || isFetchingRoute || (isLoadingRoute && routePayload == nil) {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(YabaColors.baghdadGreen)
                 Text(
                     isResolvingDropoff
                         ? language.tr("جاري تأكيد إحداثي الوجهة...", "Resolving destination coordinates...")
-                        : language.tr("جاري حساب المسار وحالة السير...", "Calculating route & live traffic...")
+                        : language.tr("جارٍ حساب المسار والمسافة الفعلية…", "Calculating real route & ETA…")
                 )
-                    .font(YabaTypography.bodySmall)
-                    .foregroundColor(palette.onSurfaceVariant)
+                .font(YabaTypography.bodySmallBold)
+                .foregroundColor(palette.onSurface)
+                Spacer(minLength: 0)
             }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.subtleBg))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
         } else if let routeError {
-            HStack {
+            HStack(spacing: 8) {
                 Text(routeError)
                     .font(YabaTypography.bodySmallBold)
                     .foregroundColor(YabaColors.dangerRed)
                 Spacer()
-                Button(language.tr("إعادة المحاولة", "Retry")) {
+                Button {
                     triggerFetchPreviewRoute()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(language.tr("إعادة المحاولة", "Retry"))
+                            .font(YabaTypography.labelLargeBold)
+                    }
+                    .foregroundColor(YabaColors.baghdadGreen)
                 }
-                .font(YabaTypography.labelLargeBold)
-                .foregroundColor(YabaColors.turquoise)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.dangerRed.opacity(0.09)))
-        } else if let route = routePayload {
-            let mins = max(1, Int(ceil(route.durationSeconds / 60.0)))
-            let km = String(format: "%.1f", route.distanceMeters / 1000.0)
-            HStack {
-                Text(
-                    language.tr(
-                        "المسافة التقريبية: \(km) كم",
-                        "Est. distance: \(km) km",
-                        "دووری نزیکەیی: \(km) کم"
-                    )
-                )
-                    .font(YabaTypography.bodyMediumBold)
-                    .foregroundColor(palette.onSurface)
-                Spacer()
-                Text(
-                    language.tr(
-                        "الزمن المتوقع: \(mins) دقيقة",
-                        "Est. time: \(mins) min",
-                        "کاتی چاوەڕوانکراو: \(mins) خولەک"
-                    )
-                )
-                    .font(YabaTypography.bodyMediumBold)
-                    .yabaTabularNumerals()
-                    .foregroundColor(YabaColors.turquoiseDeep)
+                .buttonStyle(.plain)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(YabaColors.dangerSurface))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1))
+        } else {
+            // Clean structured WarmIvory Origin -> Destination Card + 3-Column MintSoft Metrics Strip (`YabaJourneyStepCards.kt:590-788`)
+            VStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    // Origin Row
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(YabaColors.mintSoft)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle()
+                                    .fill(YabaColors.baghdadGreen)
+                                    .frame(width: 10, height: 10)
+                            )
+
+                        Button {
+                            activeSearchSheet = ActiveSearchTarget(target: .pickup)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(language.tr("الانطلاق", "Pickup"))
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
+                                Text(pickupLabel)
+                                    .font(YabaTypography.labelLargeBold)
+                                    .foregroundColor(palette.onSurface)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            beginMapPickMode(for: .pickup)
+                        } label: {
+                            Image(systemName: "map")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(YabaColors.baghdadGreen.opacity(0.78))
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 3)
+
+                    Divider()
+                        .background(palette.outline)
+                        .padding(.leading, 34)
+                        .padding(.vertical, 5)
+
+                    // Optional Middle Stop Row (`twoStops`)
+                    if tripMode == .twoStops {
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(YabaColors.sandBeigeSoft)
+                                .frame(width: 24, height: 24)
+                                .overlay(
+                                    Text("1")
+                                        .font(YabaTypography.labelSmallExtraBold)
+                                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                                        .yabaTabularNumerals()
+                                )
+
+                            Button {
+                                activeSearchSheet = ActiveSearchTarget(target: .secondStop)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(language.tr("التوقف الأول", "First stop"))
+                                        .font(YabaTypography.labelSmall)
+                                        .foregroundColor(palette.onSurfaceVariant)
+                                    Text(
+                                        secondStopPoint.map { $0.addressAr.isEmpty ? $0.addressEn : $0.addressAr }
+                                            ?? language.tr("اضغط لاختيار التوقف الأول", "Tap to choose first stop")
+                                    )
+                                    .font(YabaTypography.labelLargeBold)
+                                    .foregroundColor(palette.onSurface)
+                                    .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                beginMapPickMode(for: .secondStop)
+                            } label: {
+                                Image(systemName: "map")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(YabaColors.historicGold)
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 3)
+
+                        Divider()
+                            .background(palette.outline)
+                            .padding(.leading, 34)
+                            .padding(.vertical, 5)
+                    }
+
+                    // Destination Row
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(YabaColors.sandBeigeLight)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Image(systemName: "mappin.circle.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(YabaColors.historicGold)
+                            )
+
+                        Button {
+                            activeSearchSheet = ActiveSearchTarget(target: .dropoff)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(language.tr("الوجهة", "Destination"))
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
+                                Text(dropoffLabel)
+                                    .font(YabaTypography.labelLargeBold)
+                                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            tripSheetInitialFilter = .places
+                            openSheetRoute(.savedPlaces)
+                        } label: {
+                            Image(systemName: "bookmark")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(YabaColors.historicGold)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            beginMapPickMode(for: .dropoff)
+                        } label: {
+                            Image(systemName: "map")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(YabaColors.historicGold.opacity(0.9))
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 3)
+                }
+
+                // 3-Column Metrics Strip: المسافة | الوقت | الكروة (`MintSoft` 12pt card)
+                if let route = routePayload {
+                    let mins = max(1, Int(ceil(route.durationSeconds / 60.0)))
+                    let km = String(format: "%.1f", route.distanceMeters / 1000.0)
+                    let step2FareIqd: Int? = {
+                        let tiers = resolvedTierOptions()
+                        if let matched = tiers.first(where: { $0.code == selectedVehicleClassCode }), matched.fareIqd > 0 {
+                            return matched.fareIqd
+                        }
+                        if let firstTier = tiers.first, firstTier.fareIqd > 0 {
+                            return firstTier.fareIqd
+                        }
+                        if let q = fareQuote, q.estimatedFareIqd > 0 {
+                            return q.estimatedFareIqd
+                        }
+                        return nil
+                    }()
+
+                    HStack(spacing: 0) {
+                        routeMetricCell(
+                            label: language.tr("المسافة", "Distance"),
+                            value: language.kmShort(km),
+                            valueColor: palette.onSurface
+                        )
+
+                        Rectangle()
+                            .fill(YabaColors.baghdadGreen.opacity(0.18))
+                            .frame(width: 1, height: 24)
+
+                        routeMetricCell(
+                            label: language.tr("الوقت", "ETA"),
+                            value: language.minutesShort(mins),
+                            valueColor: palette.onSurface
+                        )
+
+                        Rectangle()
+                            .fill(YabaColors.baghdadGreen.opacity(0.18))
+                            .frame(width: 1, height: 24)
+
+                        VStack(spacing: 2) {
+                            Text(language.tr("الكروة", "Fare"))
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                                .lineLimit(1)
+
+                            if let step2FareIqd {
+                                Text(language.currency(step2FareIqd))
+                                    .font(YabaTypography.labelLargeExtraBold)
+                                    .yabaTabularNumerals()
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                                    .lineLimit(1)
+                            } else if isLoadingQuote {
+                                ProgressView()
+                                    .scaleEffect(0.75)
+                                    .tint(YabaColors.baghdadGreen)
+                                    .frame(height: 18)
+                            } else {
+                                Text("—")
+                                    .font(YabaTypography.labelLargeExtraBold)
+                                    .foregroundColor(palette.onSurfaceVariant)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(YabaColors.mintSoft)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(YabaColors.baghdadGreen.opacity(0.18), lineWidth: 1)
+                    )
+                }
+
+                if isRoundTripMode {
+                    let freeMins = fareQuote?.freeWaitingMinutes ?? 5
+                    Text(
+                        language.tr(
+                            "ذهاب وإياب (خصم 30% على العودة + \(freeMins) د انتظار مجاني)",
+                            "Round-trip (30% off return + \(freeMins) min free wait)",
+                            "چوون و گەڕانەوە (٣٠٪ داشکاندن لە گەڕانەوە + \(freeMins) خولەک بێبەرامبەر)"
+                        )
+                    )
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.sandBeigeLight))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.historicGold.opacity(0.45), lineWidth: 1))
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .fill(palette.subtleBg)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .stroke(palette.outline, lineWidth: 1)
+            )
+
+            if let route = routePayload {
+                liveRouteCongestionCard(route: route)
+            }
         }
 
-        YabaPrimaryButton(
-            language.tr("عرض الأسعار واختيار الفئة", "View Fares & Choose Vehicle"),
-            isLoading: isLoadingQuote || isResolvingDropoff || isFetchingRoute,
-            isEnabled: dropoffPoint != nil && !isSamePickupDropoff && !isResolvingDropoff && !isFetchingRoute && (tripMode != .twoStops || secondStopPoint != nil)
-        ) {
-            triggerLoadQuoteAndAdvanceToTiers()
+        // Smart Two-Stop Reorder Suggestion (if stop order is longer by >= 500m)
+        if tripMode == .twoStops, let stop = secondStopPoint, let drop = dropoffPoint,
+           twoStopsSavingsMeters(pickup: pickupPoint, firstStop: stop, finalStop: drop) >= 500 {
+            let savedKm = String(format: "%.1f", twoStopsSavingsMeters(pickup: pickupPoint, firstStop: stop, finalStop: drop) / 1000.0)
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .foregroundColor(YabaColors.baghdadGreen)
+                Text(
+                    language.tr(
+                        "عكس ترتيب الوجهتين يوفر حوالي \(savedKm) كم",
+                        "Swapping stops saves ~\(savedKm) km",
+                        "پێچەوانەکردنەوەی ڕیزبەندی دوو شوێنەکە نزیکەی \(savedKm) کم دەگەڕێنێتەوە"
+                    )
+                )
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(palette.onSurface)
+                Spacer()
+                Button(language.tr("عكس", "Swap")) {
+                    secondStopPoint = drop
+                    dropoffPoint = stop
+                    routePayload = nil
+                    routeError = nil
+                    triggerFetchPreviewRoute()
+                }
+                .font(YabaTypography.labelMediumExtraBold)
+                .foregroundColor(YabaColors.baghdadGreen)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.mintSoft))
+        }
+
+        // Schedule This Ride For Later (`YabaJourneyStepCards.kt:939-964`)
+        if dropoffPoint != nil && !isSamePickupDropoff {
+            Button {
+                showScheduleRideSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                    Text(
+                        language.tr(
+                            "جدولة هذه الرحلة لوقت لاحق",
+                            "Schedule this ride for later",
+                            "خشتەکردنی ئەم گەشتە بۆ دواتر"
+                        )
+                    )
+                    .font(YabaTypography.labelLargeExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                        .fill(palette.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                        .stroke(YabaColors.baghdadGreen.opacity(0.45), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+
+        // Bottom 2-Button Bar (`54pt`: "تعديل الموقع" + "تأكيد المسار", `YabaJourneyStepCards.kt:966-1004`)
+        HStack(spacing: 10) {
+            Button {
+                activeSearchSheet = ActiveSearchTarget(target: .dropoff)
+            } label: {
+                Text(language.tr("تعديل الموقع", "Edit location"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: YabaMetrics.Height.primaryButton)
+                    .background(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                            .fill(palette.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                            .stroke(palette.outline, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+
+            YabaPrimaryButton(
+                language.tr("تأكيد المسار", "Confirm route"),
+                isLoading: (isLoadingQuote && fareQuote == nil) || isResolvingDropoff || isFetchingRoute,
+                isEnabled: dropoffPoint != nil && !isSamePickupDropoff && !isResolvingDropoff && !isFetchingRoute && routePayload != nil && (tripMode != .twoStops || secondStopPoint != nil)
+            ) {
+                if fareQuote != nil && !resolvedTierOptions().isEmpty {
+                    withAnimation {
+                        bookingStep = .selectTier
+                        sheetDetent = .half
+                    }
+                } else {
+                    triggerLoadQuoteAndAdvanceToTiers()
+                }
+            }
         }
     }
 
-    // MARK: - Step 3: Select Tier & Ride Options
+    @ViewBuilder
+    private func routeMetricCell(label: String, value: String, valueColor: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .font(YabaTypography.labelSmall)
+                .foregroundColor(palette.onSurfaceVariant)
+                .lineLimit(1)
+            Text(value)
+                .font(YabaTypography.labelLargeExtraBold)
+                .yabaTabularNumerals()
+                .foregroundColor(valueColor)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder
+    private func liveRouteCongestionCard(route: VerifiedRoutePayload) -> some View {
+        let ratio = (route.staticDurationSeconds ?? 0) > 0
+            ? route.durationSeconds / max(1, route.staticDurationSeconds ?? 1)
+            : 1.0
+        let delayMins = max(0, Int(round((route.durationSeconds - (route.staticDurationSeconds ?? route.durationSeconds)) / 60.0)))
+        let hasJamInterval = route.speedIntervals.contains { $0.speed.uppercased() == "TRAFFIC_JAM" }
+        let hasSlowInterval = route.speedIntervals.contains { $0.speed.uppercased() == "SLOW" }
+
+        if !route.trafficAvailable && route.speedIntervals.isEmpty {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(palette.onSurfaceVariant.opacity(0.6))
+                    .frame(width: 8, height: 8)
+                Text(language.tr("بيانات الازدحام غير متاحة", "Live traffic data unavailable"))
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(palette.onSurfaceVariant)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.subtleBg))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(palette.outline, lineWidth: 1))
+        } else if ratio >= 1.45 || hasJamInterval || ratio >= 1.18 || hasSlowInterval {
+            let isJam = ratio >= 1.45 || hasJamInterval
+            let delaySuffixAr = delayMins > 0 ? " (+\(delayMins) د)" : ""
+            let delaySuffixEn = delayMins > 0 ? " (+\(delayMins)m)" : ""
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(isJam ? YabaColors.dangerRed : YabaColors.warningAmber)
+                    .frame(width: 9, height: 9)
+                Text(language.tr("ازدحام على المسار\(delaySuffixAr)", "Traffic congestion on route\(delaySuffixEn)"))
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input)
+                    .fill(isJam ? YabaColors.dangerSurface : YabaColors.warningSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input)
+                    .stroke((isJam ? YabaColors.dangerRed : YabaColors.warningAmber).opacity(0.45), lineWidth: 1)
+            )
+        } else {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(YabaColors.successGreen)
+                    .frame(width: 8, height: 8)
+                Text(language.tr("الطريق سالك الآن", "Road is clear"))
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .foregroundColor(YabaColors.successGreen)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(YabaColors.successSurface))
+            .overlay(Capsule().stroke(YabaColors.successGreen.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    // MARK: - Step 3: Select Tier & Ride Options (`SelectTierStepCard` in `YabaJourneyStepCards.kt:1014-1446`)
 
     @ViewBuilder
     private func selectTierStepContent(isRTL: Bool) -> some View {
-        HStack {
-            Button {
-                stepBackFromBooking()
-            } label: {
-                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(palette.onSurface)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(palette.surfaceVariant))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(language.tr("رجوع", "Back"))
+        let tiers = resolvedTierOptions()
+        let selectedTier = tiers.first(where: { $0.code == selectedVehicleClassCode }) ?? tiers.first
+        let selectedFareLabel = selectedTier.map { language.currency($0.fareIqd) }
+        let invalidFamilyPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
 
-            Text(language.tr("اختر فئة السيارة", "Choose Your Ride"))
+        HStack(spacing: 8) {
+            Text(language.tr("اختر الفئة والتسعيرة", "Choose ride class & fare"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
             Spacer()
 
+            if isLoadingQuote {
+                ProgressView()
+                    .scaleEffect(0.8)
+                    .tint(YabaColors.baghdadGreen)
+            }
+
             Button {
                 triggerLoadQuoteAndAdvanceToTiers()
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(YabaColors.turquoise)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation {
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+            } label: {
+                Text(language.tr("تعديل النقاط", "Edit points"))
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(palette.subtleBg))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
         }
 
-        if let quoteError {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(quoteError)
-                    .font(YabaTypography.bodySmallBold)
-                    .foregroundColor(YabaColors.dangerRed)
-                Button(language.tr("إعادة تسعير الرحلة", "Re-quote Fare")) {
-                    triggerLoadQuoteAndAdvanceToTiers()
-                }
-                .font(YabaTypography.labelLargeBold)
-                .foregroundColor(YabaColors.turquoise)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.dangerRed.opacity(0.09)))
+        // Trip Direction Toggle
+        HStack(spacing: 8) {
+            tripModeChip(.oneWay, title: language.tr("ذهاب فقط", "One-way"))
+            tripModeChip(.twoStops, title: language.tr("وجهتين", "Two stops"))
+            tripModeChip(.roundTrip, title: language.tr("ذهاب وعودة", "Round-trip"))
         }
 
-        let tiers = resolvedTierOptions()
-        if isLoadingQuote {
+        if familyRide || bookingForOther {
+            journeyFamilySummaryBanner()
+        }
+
+        if let quoteError {
+            HStack(spacing: 8) {
+                Text(quoteError)
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(YabaColors.dangerRed)
+                Spacer()
+                Button(language.tr("تحديث السعر", "Retry")) {
+                    Task { await loadQuoteAndAdvanceToTiers() }
+                }
+                .font(YabaTypography.labelMediumExtraBold)
+                .foregroundColor(YabaColors.baghdadGreen)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(YabaColors.dangerSurface))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1))
+        }
+
+        if isLoadingQuote && tiers.isEmpty {
             ProgressView(language.tr("جاري تسعير الرحلة...", "Fetching official fare quote..."))
+                .tint(YabaColors.baghdadGreen)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
         } else if tiers.isEmpty {
-            Text(language.tr("لا توجد فئات متاحة حالياً لهذا المسار.", "No vehicle classes available for this route."))
-                .font(YabaTypography.bodyMedium)
-                .foregroundColor(palette.onSurfaceVariant)
+            HStack {
+                Text(language.tr("تعذّر تحميل فئات المركبات.", "Could not load vehicle classes."))
+                    .font(YabaTypography.bodySmallBold)
+                    .foregroundColor(palette.onSurface)
+                Spacer()
+                Button(language.tr("إعادة المحاولة", "Retry")) {
+                    Task {
+                        await loadCitiesAndVehicleClasses()
+                        await loadQuoteAndAdvanceToTiers()
+                    }
+                }
+                .font(YabaTypography.labelLargeBold)
+                .foregroundColor(YabaColors.baghdadGreen)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.subtleBg))
+            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
         } else {
+            // 1:1 Android Vehicle Tier Cards (`BaghdadGreen -> BaghdadGreenDeep` gradient when selected, `WarmIvory` when unselected)
             VStack(spacing: 8) {
                 ForEach(tiers) { tier in
-                    let isSelected = (selectedVehicleClassCode == tier.code)
+                    let isSelected = (selectedVehicleClassCode.lowercased() == tier.code.lowercased())
+                    let isPopular = (tier.code.lowercased() == "taxi")
+                    let subtitle = shortVehicleClassSubtitle(for: tier)
+
                     Button {
+                        YabaHaptics.impact(.light)
                         selectedVehicleClassCode = tier.code
                         if passengerCount > tier.capacity {
                             passengerCount = max(1, tier.capacity)
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: iconForVehicleClass(tier.code))
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundColor(isSelected ? YabaColors.turquoiseDeep : palette.onSurface)
-                                .frame(width: 44, height: 44)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(isSelected ? palette.accentBg : palette.surfaceVariant))
+                            YabaVehicleSilhouetteView(
+                                vehicleClass: tier.code,
+                                selected: isSelected
+                            )
 
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text(language.tr(tier.nameAr, tier.nameEn))
                                         .font(YabaTypography.titleSmallExtraBold)
-                                        .foregroundColor(palette.onSurface)
-                                    if tier.code.lowercased() == "taxi" {
+                                        .foregroundColor(isSelected ? YabaColors.pureWhite : palette.onSurface)
+                                        .lineLimit(1)
+
+                                    Text(language.tr("\(tier.capacity) مقاعد", "\(tier.capacity) seats", "\(tier.capacity) کورسی"))
+                                        .font(YabaTypography.labelSmallBold)
+                                        .foregroundColor(isSelected ? YabaColors.sandBeigeLight : YabaColors.baghdadGreenDeep)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            Capsule()
+                                                .fill(isSelected ? YabaColors.pureWhite.opacity(0.16) : YabaColors.sandBeigeSoft)
+                                        )
+
+                                    if isPopular {
                                         Text(language.tr("الأكثر طلباً", "Popular"))
-                                            .font(YabaTypography.labelSmallBold)
+                                            .font(YabaTypography.labelSmallExtraBold)
                                             .foregroundColor(YabaColors.pureWhite)
-                                            .padding(.horizontal, 7)
+                                            .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(Capsule().fill(YabaColors.historicGold))
                                     }
-                                    Text("• \(tier.capacity) \(language.tr("مقاعد", "seats", "کورسی"))")
-                                        .font(YabaTypography.labelSmall)
-                                        .foregroundColor(palette.onSurfaceVariant)
                                 }
-                                Text(language.tr(tier.descriptionAr, tier.descriptionAr))
-                                    .font(YabaTypography.labelSmall)
-                                    .foregroundColor(palette.onSurfaceVariant)
-                                    .lineLimit(1)
+
+                                if !subtitle.isEmpty {
+                                    Text(subtitle)
+                                        .font(YabaTypography.labelSmall)
+                                        .foregroundColor(isSelected ? YabaColors.sandBeigeLight.opacity(0.92) : palette.onSurfaceVariant)
+                                        .lineLimit(1)
+                                }
                             }
 
-                            Spacer()
+                            Spacer(minLength: 4)
 
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(tier.fareIqd)")
-                                    .font(YabaTypography.titleMediumExtraBold)
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(language.currency(tier.fareIqd))
+                                    .font(YabaTypography.titleSmallExtraBold)
                                     .yabaTabularNumerals()
-                                    .foregroundColor(isSelected ? YabaColors.turquoiseDeep : palette.onSurface)
-                                Text(language.tr("د.ع", "IQD"))
-                                    .font(YabaTypography.labelSmallBold)
-                                    .foregroundColor(palette.onSurfaceVariant)
+                                    .foregroundColor(isSelected ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                                    .lineLimit(1)
+
+                                if isSelected {
+                                    Circle()
+                                        .fill(YabaColors.pureWhite.opacity(0.22))
+                                        .frame(width: 20, height: 20)
+                                        .overlay(
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundColor(YabaColors.pureWhite)
+                                        )
+                                }
                             }
                         }
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile)
-                                .fill(isSelected ? palette.accentBg.opacity(0.65) : palette.surface)
-                        )
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 14)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [YabaColors.baghdadGreen, YabaColors.baghdadGreenDeep],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                            } else {
+                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                    .fill(palette.subtleBg)
+                            }
+                        }
                         .overlay(
-                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile)
-                                .stroke(isSelected ? YabaColors.turquoise : palette.border, lineWidth: isSelected ? 2 : 1)
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                .stroke(isSelected ? YabaColors.baghdadGreenDeep : palette.outline, lineWidth: isSelected ? 1.8 : 1)
                         )
+                        .shadow(color: Color.black.opacity(isSelected ? 0.14 : 0.0), radius: 5, y: 2)
                     }
                     .buttonStyle(.plain)
                 }
@@ -2041,12 +2840,12 @@ struct PassengerHomeView: View {
         }
 
         // Round-Trip Fare Breakdown Card (`IraqiRoundTripFareBreakdownCard` vc23)
-        if tripMode == .roundTrip, let selectedTier = tiers.first(where: { $0.code == selectedVehicleClassCode }) {
+        if tripMode == .roundTrip, let selectedTier {
             let outbound = fareQuote?.outboundFareIqd ?? Int(Double(selectedTier.fareIqd) / 1.7)
             let returnFare = fareQuote?.returnFareIqd ?? max(0, selectedTier.fareIqd - outbound)
             let freeMins = fareQuote?.freeWaitingMinutes ?? 5
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(spacing: 6) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .foregroundColor(YabaColors.baghdadGreen)
                     Text(
@@ -2056,8 +2855,8 @@ struct PassengerHomeView: View {
                             "گەشتی چوون و گەڕانەوە (٣٠٪ داشکاندن لە گەڕانەوە + \(freeMins) خ چاوەڕوانی خۆڕایی)"
                         )
                     )
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(YabaColors.baghdadGreen)
+                    .font(YabaTypography.labelMediumBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
                 }
                 HStack {
                     Text(
@@ -2067,9 +2866,9 @@ struct PassengerHomeView: View {
                             "چوون: \(outbound) د.ع • گەڕانەوە: \(returnFare) د.ع"
                         )
                     )
-                        .font(YabaTypography.labelSmall)
-                        .yabaTabularNumerals()
-                        .foregroundColor(palette.onSurfaceVariant)
+                    .font(YabaTypography.labelSmall)
+                    .yabaTabularNumerals()
+                    .foregroundColor(palette.onSurfaceVariant)
                     Spacer()
                     Text(language.tr("250 د.ع / 3 د بعد المجاني", "250 IQD / 3m after free"))
                         .font(YabaTypography.labelSmall)
@@ -2077,72 +2876,91 @@ struct PassengerHomeView: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentBg))
+            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.mintSoft))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.baghdadGreen.opacity(0.22), lineWidth: 1))
         }
 
-        // Expandable "Extra Ride Options" (`أكثر` + Ride Preferences `vc23`)
-        DisclosureGroup(isExpanded: $showExtraOptions) {
-            VStack(alignment: .leading, spacing: 10) {
-                // Ride Preferences (`quiet_ride`, `ac_on`, `luggage`, `non_smoking`)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ridePrefChip("quiet_ride", label: language.tr("هدوء", "Quiet"))
-                        ridePrefChip("ac_on", label: language.tr("تبريد", "A/C"))
-                        ridePrefChip("luggage", label: language.tr("أمتعة", "Luggage"))
-                        ridePrefChip("non_smoking", label: language.tr("بدون تدخين", "No smoking"))
-                    }
+        // Collapsible In-Car Ride Preferences (`YabaJourneyStepCards.kt:1355-1437`)
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showExtraOptions.toggle()
                 }
-
-                HStack {
-                    Text(language.tr("عدد الركاب", "Passengers"))
-                        .font(YabaTypography.titleSmallBold)
-                    Spacer()
-                    Stepper("\(passengerCount)", value: $passengerCount, in: 1...max(1, selectedTierCapacity(tiers: tiers)))
-                        .labelsHidden()
-                    Text("\(passengerCount)")
-                        .font(YabaTypography.titleSmallExtraBold)
-                        .yabaTabularNumerals()
-                }
-
-                Toggle(language.tr("حجز عائلي", "Family ride"), isOn: $familyRide)
-                    .font(YabaTypography.bodyMedium)
-                    .tint(YabaColors.turquoise)
-
-                Toggle(language.tr("حجز لشخص آخر", "Booking for someone else"), isOn: $bookingForOther)
-                    .font(YabaTypography.bodyMedium)
-                    .tint(YabaColors.turquoise)
-
-                if bookingForOther {
-                    YabaTextField(title: "", placeholder: language.tr("اسم الراكب", "Rider name"), text: $riderDisplayName)
-                    YabaTextField(title: "", placeholder: language.tr("رقم هاتف الراكب (اختياري)", "Rider phone (optional)"), text: $riderContactPhone, keyboardType: .phonePad)
-                }
-
-                YabaTextField(title: "", placeholder: language.tr("ملاحظة للكابتن أو علامة دالة...", "Note or landmark for captain..."), text: $passengerNote)
-
-                Toggle(language.tr("حفظ كمشوار معتاد", "Save as frequent commute"), isOn: $saveAsCommute)
-                    .font(YabaTypography.bodyMedium)
-                    .tint(YabaColors.turquoise)
-
-                if saveAsCommute {
-                    YabaTextField(title: "", placeholder: language.tr("اسم المشوار (مثلاً: الدوام، الجامعة)", "Commute label"), text: $commuteLabel)
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            HStack {
-                Image(systemName: "slider.horizontal.3")
-                    .foregroundColor(YabaColors.turquoise)
-                Text(language.tr("خيارات إضافية (ركاب / عائلي / ملاحظة)", "Extra options (passengers / family / note)"))
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                    Text(
+                        selectedRidePrefs.isEmpty
+                            ? language.tr("تفضيلات الرحلة (اختياري)", "Ride preferences (optional)")
+                            : language.tr("تفضيلات الرحلة (\(selectedRidePrefs.count))", "Ride preferences (\(selectedRidePrefs.count))")
+                    )
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(palette.onSurface)
+                    Spacer()
+                    Image(systemName: showExtraOptions ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(palette.onSurfaceVariant)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if showExtraOptions {
+                VStack(alignment: .leading, spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ridePrefChip("quiet_ride", label: language.tr("هدوء", "Quiet"))
+                            ridePrefChip("ac_on", label: language.tr("تبريد", "A/C"))
+                            ridePrefChip("luggage", label: language.tr("أمتعة", "Luggage"))
+                            ridePrefChip("non_smoking", label: language.tr("بدون تدخين", "No smoking"))
+                        }
+                    }
+
+                    HStack {
+                        Text(language.tr("عدد الركاب", "Passengers"))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(palette.onSurface)
+                        Spacer()
+                        Stepper("\(passengerCount)", value: $passengerCount, in: 1...max(1, selectedTierCapacity(tiers: tiers)))
+                            .labelsHidden()
+                        Text("\(passengerCount)")
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.baghdadGreen)
+                    }
+
+                    YabaTextField(
+                        title: "",
+                        placeholder: language.tr("ملاحظة للكابتن أو علامة دالة...", "Note or landmark for captain..."),
+                        text: $passengerNote,
+                        cornerRadius: 12
+                    )
+
+                    Toggle(language.tr("حفظ كمشوار معتاد", "Save as frequent commute"), isOn: $saveAsCommute)
+                        .font(YabaTypography.bodySmallBold)
+                        .tint(YabaColors.baghdadGreen)
+
+                    if saveAsCommute {
+                        YabaTextField(
+                            title: "",
+                            placeholder: language.tr("اسم المشوار (مثلاً: الدوام، الجامعة)", "Commute label"),
+                            text: $commuteLabel,
+                            cornerRadius: 12
+                        )
+                    }
+                }
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).fill(palette.subtleBg))
+        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
 
         YabaPrimaryButton(
-            language.tr("التالي: الدفع وتأكيد الطلب", "Next: Payment & Confirm"),
-            isEnabled: fareQuote != nil && !tiers.isEmpty
+            language.tr("متابعة للدفع", "Continue to payment"),
+            trailingText: selectedFareLabel,
+            isEnabled: fareQuote != nil && !tiers.isEmpty && !invalidFamilyPhone
         ) {
             withAnimation {
                 bookingStep = .paymentAndPromo
@@ -2151,95 +2969,178 @@ struct PassengerHomeView: View {
         }
     }
 
-    // MARK: - Step 4: Payment, Promo & Confirm Booking
+    private func shortVehicleClassSubtitle(for tier: BookingTierOption) -> String {
+        switch tier.code.lowercased() {
+        case "economy":
+            return language.tr("أوفر سعر", "Best value")
+        case "taxi":
+            return language.tr("تكسي عادي", "Standard taxi")
+        case "comfort", "plus":
+            return language.tr("سيارة مريحة", "Comfort car")
+        case "family", "super":
+            return language.tr("عائلية 7 مقاعد", "7-seat family")
+        default:
+            return language.tr(tier.descriptionAr, tier.nameEn)
+        }
+    }
+
+    // MARK: - Step 4: Payment, Promo & Confirm Booking (`PaymentPromoStepCard` in `YabaJourneyStepCards.kt:1454-1755`)
 
     @ViewBuilder
     private func paymentAndPromoStepContent(isRTL: Bool) -> some View {
         let tiers = resolvedTierOptions()
-        let selectedTier = tiers.first(where: { $0.code == selectedVehicleClassCode }) ?? tiers.first
+        let selectedTier = tiers.first(where: { $0.code.lowercased() == selectedVehicleClassCode.lowercased() }) ?? tiers.first
         let baseFare = selectedTier?.fareIqd ?? fareQuote?.estimatedFareIqd ?? 0
         let finalFare = max(0, baseFare - promoDiscountIqd)
+        let invalidFamilyPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
 
         HStack {
-            Button {
-                stepBackFromBooking()
-            } label: {
-                Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(palette.onSurface)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(palette.surfaceVariant))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(language.tr("رجوع", "Back"))
-
-            Text(language.tr("الدفع وتأكيد الرحلة", "Payment & Confirmation"))
+            Text(language.tr("الدفع وتأكيد الطلب", "Payment & confirmation"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
 
             Spacer()
+
+            Button {
+                withAnimation {
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+            } label: {
+                Text(language.tr("تعديل النقاط", "Edit points"))
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(palette.subtleBg))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
 
-        // Selected Vehicle & Fare Summary
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(language.tr(selectedTier?.nameAr ?? "تكسي", selectedTier?.nameEn ?? "Taxi"))
-                    .font(YabaTypography.titleSmallExtraBold)
-                    .foregroundColor(palette.onSurface)
-                Text("\(pickupPoint.addressAr) ← \(dropoffPoint?.addressAr ?? "")")
-                    .font(YabaTypography.labelSmall)
+        if familyRide || bookingForOther {
+            journeyFamilySummaryBanner()
+        }
+
+        // Unified `MintSoft` Summary + Verified Cash Payment Card (`YabaJourneyStepCards.kt:1533-1670`)
+        VStack(spacing: 9) {
+            HStack(spacing: 8) {
+                Text(language.tr("الفئة المختارة", "Selected class"))
+                    .font(YabaTypography.labelMedium)
                     .foregroundColor(palette.onSurfaceVariant)
-                    .lineLimit(1)
+                Spacer()
+                Text(language.tr(selectedTier?.nameAr ?? "تكسي", selectedTier?.nameEn ?? "Taxi"))
+                    .font(YabaTypography.labelLargeExtraBold)
+                    .foregroundColor(palette.onSurface)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(language.currency(finalFare))
-                    .font(YabaTypography.titleLargeExtraBold)
+
+            Divider()
+                .background(palette.outline)
+
+            HStack(spacing: 8) {
+                Text(language.tr("طريقة الدفع", "Payment"))
+                    .font(YabaTypography.labelMedium)
+                    .foregroundColor(palette.onSurfaceVariant)
+                Spacer()
+                HStack(spacing: 5) {
+                    Image(systemName: "banknote.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(YabaColors.baghdadGreen)
+                    Text(language.tr("نقداً عند الوصول", "Cash on arrival"))
+                        .font(YabaTypography.labelSmallExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(YabaColors.pureWhite))
+                .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.30), lineWidth: 1))
+            }
+
+            Divider()
+                .background(palette.outline)
+
+            if tripMode == .roundTrip, let selectedTier {
+                let outbound = fareQuote?.outboundFareIqd ?? Int(Double(selectedTier.fareIqd) / 1.7)
+                let returnFare = fareQuote?.returnFareIqd ?? max(0, selectedTier.fareIqd - outbound)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(language.tr("الكروة المعتمدة (ذهاب وإياب)", "Estimated round-trip fare"))
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(palette.onSurface)
+                        Spacer()
+                        Text(fareQuote != nil ? language.currency(finalFare) : "—")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.baghdadGreen)
+                    }
+                    Text(
+                        language.tr(
+                            "الذهاب: \(outbound) د.ع • العودة: \(returnFare) د.ع",
+                            "Out: \(outbound) IQD • Return: \(returnFare) IQD"
+                        )
+                    )
+                    .font(YabaTypography.labelSmall)
                     .yabaTabularNumerals()
-                    .foregroundColor(YabaColors.turquoiseDeep)
-                if promoDiscountIqd > 0 {
-                    Text(language.currency(baseFare))
+                    .foregroundColor(palette.onSurfaceVariant)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text(language.tr("الكروة المعتمدة", "Estimated fare"))
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(palette.onSurface)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        if promoDiscountIqd > 0 {
+                            Text(language.currency(baseFare))
+                                .font(YabaTypography.labelSmall)
+                                .strikethrough()
+                                .yabaTabularNumerals()
+                                .foregroundColor(palette.onSurfaceVariant)
+                        }
+                        Text(fareQuote != nil ? language.currency(finalFare) : "—")
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .yabaTabularNumerals()
+                            .foregroundColor(YabaColors.baghdadGreen)
+                    }
+                }
+            }
+
+            if fareQuote == nil {
+                HStack {
+                    Text(language.tr("انتهت صلاحية التسعيرة، حدّث السعر للمتابعة", "Fare quote expired, refresh to continue"))
                         .font(YabaTypography.labelSmall)
-                        .strikethrough()
-                        .foregroundColor(palette.onSurfaceVariant)
+                        .foregroundColor(YabaColors.dangerRed)
+                    Spacer()
+                    Button(language.tr("تحديث", "Refresh")) {
+                        Task { await loadQuoteAndAdvanceToTiers() }
+                    }
+                    .font(YabaTypography.labelMediumExtraBold)
+                    .foregroundColor(YabaColors.baghdadGreen)
                 }
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surfaceVariant))
-
-        // Cash-only Payment Enforcement (`PaymentPromoStepCard` vc23)
-        HStack(spacing: 10) {
-            Image(systemName: "banknote.fill")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundColor(YabaColors.baghdadGreen)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(language.tr("الدفع نقداً عند الوصول", "Cash on arrival"))
-                    .font(YabaTypography.titleSmallExtraBold)
-                    .foregroundColor(palette.onSurface)
-                Text(language.tr("يُدفع المبلغ للكابتن بعد انتهاء المشوار مباشرة", "Pay your captain directly after arriving"))
-                    .font(YabaTypography.labelSmall)
-                    .foregroundColor(palette.onSurfaceVariant)
-            }
-            Spacer()
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundColor(YabaColors.baghdadGreen)
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.accentBg))
-        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).stroke(YabaColors.baghdadGreen, lineWidth: 1.5))
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                .fill(YabaColors.mintSoft)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                .stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1)
+        )
         .onAppear { selectedPayment = .cash }
 
-        // Promo Code Row -> opens `PromoCodesSheetView`
+        // Promo Code Row (`WarmIvory` 14pt card matching `YabaJourneyStepCards.kt:1674-1711`)
         Button {
             openSheetRoute(.promos)
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "tag.fill")
-                    .foregroundColor(YabaColors.turquoise)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(YabaColors.historicGold)
                 Text(
                     activePromoCode.isEmpty
-                        ? language.tr("إضافة كود خصم", "Add promo code")
+                        ? language.tr("لديك رمز خصم؟ أضفه هنا", "Have a promo code? Add it")
                         : language.tr(
                             "كود الخصم: \(activePromoCode) (- \(promoDiscountIqd) د.ع)",
                             "Promo: \(activePromoCode) (-\(promoDiscountIqd) IQD)",
@@ -2247,15 +3148,23 @@ struct PassengerHomeView: View {
                         )
                 )
                 .font(YabaTypography.labelLargeBold)
-                .foregroundColor(palette.onSurface)
+                .foregroundColor(activePromoCode.isEmpty ? palette.onSurface : YabaColors.baghdadGreen)
+                .lineLimit(1)
                 Spacer()
-                Image(systemName: isRTL ? "chevron.left" : "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundColor(palette.onSurfaceVariant)
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).stroke(palette.border, lineWidth: 1))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                    .fill(palette.subtleBg)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                    .stroke(palette.outline, lineWidth: 1)
+            )
         }
         .buttonStyle(.plain)
 
@@ -2266,9 +3175,10 @@ struct PassengerHomeView: View {
         }
 
         YabaPrimaryButton(
-            language.tr("اطلب الكابتن الآن", "Request Ride Now"),
+            language.tr("تأكيد الطلب", "Confirm ride"),
+            trailingText: (fareQuote != nil && finalFare > 0) ? language.currency(finalFare) : nil,
             isLoading: isSubmittingTrip,
-            isEnabled: fareQuote != nil && !enforcement.restricted
+            isEnabled: fareQuote != nil && !enforcement.restricted && !invalidFamilyPhone
         ) {
             Task { await submitTripRequest() }
         }
@@ -3238,6 +4148,9 @@ struct PassengerHomeView: View {
         }
         isLoadingRoute = true
         routeError = nil
+        fareQuote = nil
+        classFareOptions = []
+        quoteError = nil
         defer {
             if routeRequestID == activeRequestID {
                 isLoadingRoute = false
@@ -3249,6 +4162,11 @@ struct PassengerHomeView: View {
             waypoints = [secondStopPoint]
         } else {
             waypoints = []
+        }
+
+        if tripMode == .twoStops && secondStopPoint == nil {
+            isLoadingRoute = false
+            return
         }
 
         do {
@@ -3263,10 +4181,60 @@ struct PassengerHomeView: View {
             let fetched = try await sessionStore.apiClient.fetchPassengerRoute(request: req)
             guard !Task.isCancelled, routeRequestID == activeRequestID else { return }
             routePayload = fetched
+            Task { await prefetchFareQuoteForCurrentRoute(pickup: pickupPoint, dropoff: dropoff, waypoints: waypoints) }
         } catch {
             guard !Task.isCancelled, routeRequestID == activeRequestID else { return }
             routePayload = nil
             routeError = error.localizedDescription
+        }
+    }
+
+    private func prefetchFareQuoteForCurrentRoute(
+        pickup: LatLngPoint,
+        dropoff: LatLngPoint,
+        waypoints: [LatLngPoint]
+    ) async {
+        guard !isLoadingQuote, !isResolvingDropoff, !isFetchingRoute else { return }
+        guard !isPickupAndDropoffTooClose(pickup: pickup, dropoff: dropoff) else { return }
+        let prefetchRequestID = UUID()
+        quoteRequestID = prefetchRequestID
+        isLoadingQuote = true
+        defer {
+            if quoteRequestID == prefetchRequestID {
+                isLoadingQuote = false
+            }
+        }
+
+        do {
+            let quote = try await sessionStore.apiClient.fetchFareQuote(
+                request: QuoteFareRequest(
+                    pickup: pickup,
+                    dropoff: dropoff,
+                    cityId: selectedCity?.id ?? 1,
+                    tripMode: tripMode,
+                    waypoints: waypoints,
+                    includeGeometry: true
+                )
+            )
+            guard !Task.isCancelled, quoteRequestID == prefetchRequestID, let quote else { return }
+            guard GeoMath.distanceMeters(from: pickupPoint, to: pickup) <= 5.0,
+                  let currentDrop = dropoffPoint,
+                  GeoMath.distanceMeters(from: currentDrop, to: dropoff) <= 5.0 else {
+                return
+            }
+            fareQuote = quote
+            if !quote.options.isEmpty {
+                classFareOptions = quote.options.compactMap { $0.asClassFareOption() }
+            } else {
+                classFareOptions = (try? await sessionStore.apiClient.fetchQuoteClassFares(quoteId: quote.id)) ?? []
+            }
+            let resolved = resolvedTierOptions()
+            if !resolved.contains(where: { $0.code.lowercased() == selectedVehicleClassCode.lowercased() }),
+               let firstCode = resolved.first?.code {
+                selectedVehicleClassCode = firstCode
+            }
+        } catch {
+            // Silent prefetch in Step 2; explicit error surfaces if user taps Confirm Route and retry fails.
         }
     }
 
@@ -3618,12 +4586,8 @@ struct PassengerHomeView: View {
                 quoteFetchTask = nil
                 quoteRequestID = UUID()
                 isLoadingQuote = false
-                fareQuote = nil
-                classFareOptions = []
                 quoteError = nil
                 bookingError = nil
-                activePromoCode = ""
-                promoDiscountIqd = 0
                 bookingStep = .confirmRoute
                 sheetDetent = .half
 

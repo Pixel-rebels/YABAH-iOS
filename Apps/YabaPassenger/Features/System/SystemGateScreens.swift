@@ -473,96 +473,227 @@ struct YabaMaintenanceBlockingView: View {
     let status: AppMaintenanceStatus
     let onRefresh: () -> Void
 
+    @State private var appearedAt = Date()
+    @State private var didAutoRefreshAtZero = false
+
+    private func resolvedRemainingSeconds(now: Date) -> Int? {
+        if let endIso = status.endsAtIso,
+           let endDate = YabaDateParser.parseISO8601(endIso) {
+            return max(0, Int(ceil(endDate.timeIntervalSince(now))))
+        }
+        if status.remainingSeconds > 0 {
+            let elapsed = Int(now.timeIntervalSince(appearedAt))
+            return max(0, status.remainingSeconds - elapsed)
+        }
+        return nil
+    }
+
+    private func formatDuration(_ totalSeconds: Int) -> String {
+        let hrs = totalSeconds / 3600
+        let mins = (totalSeconds % 3600) / 60
+        let secs = totalSeconds % 60
+        if hrs > 0 {
+            return String(format: "%02d:%02d:%02d", hrs, mins, secs)
+        }
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [YabaColors.maintGreenTop, YabaColors.baghdadGreenDeep, YabaColors.maintGreenDeep],
+                colors: [YabaColors.maintGreenTop, YabaColors.baghdadGreen, YabaColors.maintGreenDeep],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
 
-            VStack(spacing: YabaMetrics.Spacing.lg) {
-                YabaBrandWordmark(lightOnDark: true, isEnglish: language == .english, width: 136, height: 68)
-
-                Circle()
-                    .fill(YabaColors.maintGold.opacity(0.22))
-                    .frame(width: 72, height: 72)
-                    .overlay(
-                        Image(systemName: "wrench.and.screwdriver.fill")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundColor(YabaColors.maintSand)
-                    )
-
-                Text(
-                    status.updateRequired
-                        ? language.tr("تحديث مطلوب للتطبيق", "App update required")
-                        : language.tr("نعمل على تحديث وتحسين يابه", "Updating and improving YABA")
-                )
-                    .font(YabaTypography.headlineSmallExtraBold)
-                    .foregroundColor(YabaColors.pureWhite)
-                    .multilineTextAlignment(.center)
-
-                Text(
-                    !status.messageAr.isEmpty
-                        ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
-                        : (status.updateRequired
-                            ? language.tr("يتوفر إصدار أحدث من تطبيق يابه. يرجى التحديث للمتابعة.", "A newer version of YABA is available. Please update to continue.")
-                            : language.tr("نقوم الآن بأعمال صيانة سريعة لنقدم لك تجربة أفضل.", "We are performing quick maintenance to give you a better experience."))
-                )
-                .font(YabaTypography.bodyLarge)
-                .foregroundColor(YabaColors.maintCream.opacity(0.92))
-                .multilineTextAlignment(.center)
-
-                if let baghdadTime = status.baghdadEndTimeAr, !baghdadTime.isEmpty {
-                    Text(
-                        language.tr(
-                            "العودة المتوقعة: \(baghdadTime)",
-                            "Expected return: \(baghdadTime)",
-                            "گەڕانەوەی چاوەڕوانکراو: \(baghdadTime)"
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // `YabahMaintenanceLogo` (white wordmark + gold-dotted YABA subtitle)
+                    VStack(spacing: 6) {
+                        YabaBrandWordmark(
+                            lightOnDark: true,
+                            isEnglish: language == .english,
+                            width: 156,
+                            height: 76
                         )
-                    )
-                        .font(YabaTypography.labelLargeExtraBold)
-                        .foregroundColor(YabaColors.maintSand)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(YabaColors.pureWhite.opacity(0.12)))
-                }
 
-                if status.updateRequired, let rawUrl = status.updateUrl, let url = URL(string: rawUrl) {
-                    Link(destination: url) {
-                        Text(language.tr("تحديث التطبيق الآن", "Update app now"))
-                            .font(YabaTypography.titleSmallExtraBold)
-                            .foregroundColor(YabaColors.maintGreenDeep)
+                        if language != .english {
+                            HStack(spacing: 8) {
+                                Circle().fill(YabaColors.maintGold).frame(width: 5, height: 5)
+                                Text("YABA")
+                                    .font(YabaTypography.labelLargeExtraBold)
+                                    .tracking(5)
+                                    .foregroundColor(YabaColors.maintSand)
+                                Circle().fill(YabaColors.maintGold).frame(width: 5, height: 5)
+                            }
+                        }
+                    }
+
+                    // Gold-bordered status pill above Cream card (`AppMaintenanceOverlay.kt`)
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(YabaColors.maintGold)
+                            .frame(width: 7, height: 7)
+                        Text(
+                            status.updateRequired
+                                ? language.tr("تحديث مطلوب لتطبيق يابه", "YABA App Update Required")
+                                : language.tr("صيانة تطبيق يابه جارية حالياً", "YABA App Maintenance in Progress")
+                        )
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(YabaColors.maintSand)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.10)))
+                    .overlay(Capsule().stroke(YabaColors.maintGold.opacity(0.65), lineWidth: 1))
+
+                    // Solid `MaintCream` (`#FAF8F4` 97%) 22pt card with `1.5pt MaintGold` border
+                    VStack(spacing: 16) {
+                        Circle()
+                            .fill(YabaColors.sandBeigeLight)
+                            .frame(width: 64, height: 64)
+                            .overlay(
+                                Circle().stroke(YabaColors.maintGold.opacity(0.48), lineWidth: 1)
+                            )
+                            .overlay(
+                                Image(systemName: status.updateRequired ? "arrow.down.app.fill" : "wrench.and.screwdriver.fill")
+                                    .font(.system(size: 28, weight: .bold))
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                            )
+
+                        Text(
+                            status.updateRequired
+                                ? language.tr("تحديث مطلوب للتطبيق", "App update required")
+                                : language.tr("نعمل على تحديث وتحسين يابه", "Updating and improving YABA")
+                        )
+                        .font(YabaTypography.headlineSmallExtraBold)
+                        .foregroundColor(YabaColors.iraqiCharcoal)
+                        .multilineTextAlignment(.center)
+
+                        Text(
+                            !status.messageAr.isEmpty
+                                ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
+                                : (status.updateRequired
+                                    ? language.tr("يتوفر إصدار أحدث من تطبيق يابه. يرجى التحديث للمتابعة.", "A newer version of YABA is available. Please update to continue.")
+                                    : language.tr("نقوم الآن بأعمال صيانة سريعة لنقدم لك تجربة أفضل.", "We are performing quick maintenance to give you a better experience."))
+                        )
+                        .font(YabaTypography.bodyMedium)
+                        .foregroundColor(YabaColors.mutedSlate)
+                        .multilineTextAlignment(.center)
+
+                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                            if let rem = resolvedRemainingSeconds(now: context.date) {
+                                VStack(spacing: 4) {
+                                    Text(language.tr("الوقت المتبقي المتوقع", "Estimated time remaining"))
+                                        .font(YabaTypography.labelSmallBold)
+                                        .foregroundColor(YabaColors.mutedSlate)
+                                    Text(formatDuration(rem))
+                                        .font(YabaTypography.headlineSmallExtraBold)
+                                        .yabaTabularNumerals()
+                                        .foregroundColor(YabaColors.baghdadGreen)
+                                        .environment(\.layoutDirection, .leftToRight)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .padding(.horizontal, 14)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(YabaColors.mintSoft)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1)
+                                )
+                                .onChange(of: rem) { nextRem in
+                                    if nextRem == 0 && !didAutoRefreshAtZero {
+                                        didAutoRefreshAtZero = true
+                                        onRefresh()
+                                    }
+                                }
+                            }
+                        }
+
+                        if let baghdadTime = status.baghdadEndTimeAr, !baghdadTime.isEmpty {
+                            HStack(spacing: 6) {
+                                Image(systemName: "clock.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                                Text(
+                                    language.tr(
+                                        "العودة المتوقعة: \(baghdadTime)",
+                                        "Expected return: \(baghdadTime)",
+                                        "گەڕانەوەی چاوەڕوانکراو: \(baghdadTime)"
+                                    )
+                                )
+                                .font(YabaTypography.labelLargeExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(YabaColors.sandBeigeLight))
+                            .overlay(Capsule().stroke(YabaColors.maintGold.opacity(0.45), lineWidth: 1))
+                        }
+
+                        if status.updateRequired, let rawUrl = status.updateUrl, let url = URL(string: rawUrl) {
+                            Link(destination: url) {
+                                Text(language.tr("تحديث التطبيق الآن", "Update app now"))
+                                    .font(YabaTypography.titleSmallExtraBold)
+                                    .foregroundColor(YabaColors.pureWhite)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 52)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(YabaColors.baghdadGreen)
+                                    )
+                            }
+                        }
+
+                        Button(action: {
+                            didAutoRefreshAtZero = false
+                            appearedAt = Date()
+                            onRefresh()
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text(language.tr("إعادة التحقق", "Check again"))
+                                    .font(YabaTypography.titleSmallExtraBold)
+                            }
+                            .foregroundColor(status.updateRequired ? YabaColors.baghdadGreen : YabaColors.pureWhite)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YabaColors.maintSand))
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(status.updateRequired ? YabaColors.sandBeigeSoft : YabaColors.baghdadGreen)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(YabaColors.baghdadGreen.opacity(status.updateRequired ? 0.35 : 0.0), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(YabaColors.maintCream.opacity(0.97))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(YabaColors.maintGold, lineWidth: 1.5)
+                    )
+                    .shadow(color: Color.black.opacity(0.24), radius: 16, y: 8)
                 }
-
-                Button(action: onRefresh) {
-                    Text(language.tr("إعادة التحقق", "Check again"))
-                        .font(YabaTypography.titleSmall)
-                        .foregroundColor(YabaColors.maintSand)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(YabaColors.maintSand.opacity(0.5), lineWidth: 1)
-                        )
-                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 32)
+                .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(YabaColors.pureWhite.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(YabaColors.maintSand.opacity(0.3), lineWidth: 1)
-            )
-            .padding(22)
-            .frame(maxWidth: 480)
+        }
+        .onAppear {
+            appearedAt = Date()
+            didAutoRefreshAtZero = false
         }
         .environment(\.layoutDirection, language.layoutDirection)
     }
@@ -574,38 +705,50 @@ struct YabaInTripMaintenanceBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .foregroundColor(YabaColors.maintSand)
+        HStack(spacing: 8) {
+            Text(
+                status.updateRequired
+                    ? language.tr("تحديث", "Update")
+                    : language.tr("صيانة", "Maint.")
+            )
+            .font(YabaTypography.labelSmallExtraBold)
+            .foregroundColor(YabaColors.maintGreenDeep)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(YabaColors.maintSand))
 
             Text(
                 !status.messageAr.isEmpty
                     ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
                     : language.tr(
-                        "تجرى صيانة مجدولة حالياً — رحلتك الحالية مستمرة بشكل طبيعي.",
-                        "Scheduled maintenance in progress — your active trip continues normally."
+                        "رحلتك الحالية مستمرة بأمان — سيُطبّق التحديث بعد انتهاء المشوار.",
+                        "Your active trip continues safely — maintenance applies after your ride."
                     )
             )
             .font(YabaTypography.labelMediumBold)
             .foregroundColor(YabaColors.pureWhite)
+            .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundColor(YabaColors.maintSand)
+                    .frame(width: 24, height: 24)
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 40)
         .background(
-            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                .fill(YabaColors.baghdadGreenDeep)
+            Capsule()
+                .fill(YabaColors.smartUpdateForest.opacity(0.96))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                .stroke(YabaColors.maintGold, lineWidth: 1)
+            Capsule()
+                .stroke(YabaColors.maintSand, lineWidth: 1.2)
         )
-        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 3)
+        .shadow(color: Color.black.opacity(0.22), radius: 8, y: 3)
     }
 }

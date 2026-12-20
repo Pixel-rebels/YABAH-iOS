@@ -33,6 +33,8 @@ struct PlaceSearchPanelView: View {
     let isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))?
     let searchGovernorateCode: String
     let avoidSameCoordinate: CLLocationCoordinate2D?
+    let pinnedPickupLabel: String?
+    let onEditPickup: (() -> Void)?
     let onSelectPoint: (LatLngPoint) -> Void
     let onPickOnMap: () -> Void
 
@@ -47,6 +49,8 @@ struct PlaceSearchPanelView: View {
         isCoordinateAllowed: ((Double, Double) -> (allowed: Bool, governorateNameAr: String?))? = nil,
         searchGovernorateCode: String = "baghdad",
         avoidSameCoordinate: CLLocationCoordinate2D? = nil,
+        pinnedPickupLabel: String? = nil,
+        onEditPickup: (() -> Void)? = nil,
         onSelectPoint: @escaping (LatLngPoint) -> Void,
         onPickOnMap: @escaping () -> Void
     ) {
@@ -60,6 +64,8 @@ struct PlaceSearchPanelView: View {
         self.isCoordinateAllowed = isCoordinateAllowed
         self.searchGovernorateCode = searchGovernorateCode
         self.avoidSameCoordinate = avoidSameCoordinate
+        self.pinnedPickupLabel = pinnedPickupLabel
+        self.onEditPickup = onEditPickup
         self.onSelectPoint = onSelectPoint
         self.onPickOnMap = onPickOnMap
     }
@@ -71,6 +77,7 @@ struct PlaceSearchPanelView: View {
     @State private var searchRequestID = UUID()
     @State private var coverageWarning: String?
     @State private var showMissingPlaceDialog = false
+    @FocusState private var isQueryFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -84,16 +91,82 @@ struct PlaceSearchPanelView: View {
                         }
                     }
 
-                    YabaTextField(
-                        title: "",
-                        placeholder: language.tr(
-                            "اكتب اسم المنطقة، الشارع، أو معلم في بغداد...",
-                            "Search area, street, or Baghdad landmark..."
-                        ),
-                        text: $query,
-                        systemImage: "magnifyingglass",
-                        cornerRadius: YabaMetrics.Radius.input
+                    // Pinned Pickup Reference Chip (`PlaceSearchPanel.kt`) when choosing destination
+                    if target == .dropoff, let pinnedPickupLabel, !pinnedPickupLabel.isEmpty {
+                        HStack(spacing: 8) {
+                            YabaPlaceDot(isPickup: true, size: 8)
+                            Text("\(language.tr("من:", "From:")) \(pinnedPickupLabel)")
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.onSurface)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if let onEditPickup {
+                                Button {
+                                    dismiss()
+                                    onEditPickup()
+                                } label: {
+                                    Text(language.tr("تغيير", "Change"))
+                                        .font(YabaTypography.labelSmallExtraBold)
+                                        .foregroundColor(YabaColors.baghdadGreen)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(palette.subtleBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(palette.outline, lineWidth: 1)
+                        )
+                    }
+
+                    // Elevated White 20pt Search Input Card (`PlaceSearchPanel.kt`)
+                    HStack(spacing: 10) {
+                        YabaPlaceDot(isPickup: target == .pickup)
+                            .padding(.leading, 4)
+
+                        TextField(
+                            language.tr(
+                                "اكتب اسم المنطقة، الشارع، أو معلم...",
+                                "Search area, street, or landmark..."
+                            ),
+                            text: $query
+                        )
+                        .focused($isQueryFocused)
+                        .font(YabaTypography.bodyLargeMedium)
+                        .foregroundColor(palette.onSurface)
+                        .submitLabel(.search)
+
+                        if !query.isEmpty {
+                            Button {
+                                query = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(palette.onSurfaceVariant)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(YabaColors.baghdadGreen)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.searchCard, style: .continuous)
+                            .fill(palette.surface)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.searchCard, style: .continuous)
+                            .stroke(isQueryFocused ? YabaColors.baghdadGreen : YabaColors.baghdadGreen.opacity(0.32), lineWidth: isQueryFocused ? 1.6 : 1.1)
+                    )
+                    .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
 
                     HStack(spacing: 10) {
                         if target == .pickup, let userCoord = userCoordinate {
@@ -110,13 +183,17 @@ struct PlaceSearchPanelView: View {
                                     language.tr("استخدم موقعي الحالي", "Use my location"),
                                     systemImage: "location.fill"
                                 )
-                                .font(YabaTypography.labelMediumBold)
-                                .foregroundColor(palette.accentText)
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(
-                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
-                                        .fill(palette.accentBg)
+                                    Capsule()
+                                        .fill(YabaColors.mintSoft)
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(YabaColors.baghdadGreen.opacity(0.28), lineWidth: 1)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -127,19 +204,19 @@ struct PlaceSearchPanelView: View {
                             onPickOnMap()
                         } label: {
                             Label(
-                                language.tr("اختر من الخريطة", "Choose on map"),
+                                language.tr("تحديد من الخريطة", "Choose on map"),
                                 systemImage: "mappin.and.ellipse"
                             )
-                            .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(palette.onSurface)
+                            .font(YabaTypography.labelMediumExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreenDeep)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
-                                    .fill(palette.surface)
+                                Capsule()
+                                    .fill(YabaColors.sandBeige)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                                Capsule()
                                     .stroke(palette.outline, lineWidth: 1)
                             )
                         }
@@ -188,6 +265,9 @@ struct PlaceSearchPanelView: View {
                     YabaBackButton { dismiss() }
                 }
             }
+            .onAppear {
+                isQueryFocused = true
+            }
         }
         .environment(\.layoutDirection, language.layoutDirection)
         .task(id: query) {
@@ -209,17 +289,17 @@ struct PlaceSearchPanelView: View {
             tripMode = mode
         } label: {
             Text(title)
-                .font(YabaTypography.labelMediumBold)
+                .font(YabaTypography.labelMediumExtraBold)
                 .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurface)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .background(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.badge, style: .continuous)
-                        .fill(selected ? YabaColors.turquoise : palette.surfaceVariant)
+                    Capsule()
+                        .fill(selected ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.badge, style: .continuous)
-                        .stroke(selected ? YabaColors.turquoise : palette.outline, lineWidth: 1)
+                    Capsule()
+                        .stroke(selected ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
