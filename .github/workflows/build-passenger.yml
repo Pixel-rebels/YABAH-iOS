@@ -81,16 +81,6 @@ jobs:
           EOF
           fi
 
-      - name: Cache Swift Package Manager Dependencies (Release)
-        uses: actions/cache@v4
-        with:
-          path: |
-            .spm-cache
-            Packages/YabaCore/.build
-          key: yabah-ios-spm-${{ hashFiles('project.yml', 'Packages/YabaCore/Package.swift') }}
-          restore-keys: |
-            yabah-ios-spm-
-
       - name: Install XcodeGen & Generate YABAH.xcodeproj
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
