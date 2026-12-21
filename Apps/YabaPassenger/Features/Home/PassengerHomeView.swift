@@ -231,8 +231,8 @@ struct PassengerHomeView: View {
                 assignedCaptainColorHex: activeTrip?.captain?.vehicleColorCode,
                 assignedCaptainVehicleClass: activeTrip?.vehicleClass,
                 assignedCaptainColorAr: activeTrip?.captain?.vehicleColorAr,
-                nearbyCaptains: activeTrip == nil ? nearbyCaptains : [],
-                showNearbyCars: activeTrip == nil && showNearbyCars,
+                nearbyCaptains: (activeTrip == nil || activeTrip?.stage == .requested) ? nearbyCaptains : [],
+                showNearbyCars: (activeTrip == nil || activeTrip?.stage == .requested) && showNearbyCars,
                 routeCoordinates: displayedRouteCoordinates,
                 speedIntervals: displayedSpeedIntervals,
                 showTraffic: showTraffic,
@@ -244,44 +244,39 @@ struct PassengerHomeView: View {
                 bottomSafePadding: mapBottomSafePadding,
                 cameraTracker: mapCameraTracker,
                 onDragStateChanged: { dragging in
-                    isMapDragging = dragging
-                    if dragging, let target = mapPickTarget {
-                        mapPickGeocodeTask?.cancel()
-                        mapPickGeocodeTask = nil
-                        mapPickRequestID = UUID()
-                        pendingMapPickPoint = nil
-                        lastReverseGeocodedKey = ""
-                        isResolvingMapPoint = true
-                        if target == .dropoff {
-                            isResolvingDropoff = true
+                    if mapPickTarget != nil {
+                        isMapDragging = dragging
+                        if dragging, let target = mapPickTarget {
+                            mapPickGeocodeTask?.cancel()
+                            mapPickGeocodeTask = nil
+                            mapPickRequestID = UUID()
+                            pendingMapPickPoint = nil
+                            lastReverseGeocodedKey = ""
+                            isResolvingMapPoint = true
+                            if target == .dropoff {
+                                isResolvingDropoff = true
+                            }
                         }
+                    } else if isMapDragging {
+                        isMapDragging = false
                     }
                 },
                 onCameraSettled: { center, userInitiated in
                     handleCameraIdle(at: center, userInitiated: userInitiated)
                 }
             )
-            .id(sessionStore.isMapboxTokenReady)
             .ignoresSafeArea()
 
-            // 2. Centered Crosshair OR Step 5 Radar Pulse Overlay (`YabaSearchingRadarPulse`)
-            // Padded strictly inside the visible map rectangle between top header/safeArea and bottom sheet.
-            ZStack {
-                if let trip = activeTrip,
-                   trip.stage == .requested,
-                   !timedOutSearchTripIds.contains(trip.tripId) {
-                    YabaSearchingRadarPulseOverlay()
-                        .allowsHitTesting(false)
-                } else if shouldShowCenterCrosshair {
-                    centerCrosshairView()
-                        .allowsHitTesting(false)
-                }
+            // 2. Centered Crosshair ONLY during explicit Map-Pick Mode (`mapPickTarget != nil`)
+            if shouldShowCenterCrosshair {
+                centerCrosshairView()
+                    .allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, min(mapTopSafePadding, 140))
+                    .padding(.bottom, min(mapBottomSafePadding, 260))
+                    .ignoresSafeArea()
+                    .zIndex(5)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.top, mapTopSafePadding)
-            .padding(.bottom, mapBottomSafePadding)
-            .ignoresSafeArea()
-            .zIndex(5)
 
             // 3. Top Header Bar (Menu, City Selector, Notifications, Traffic / Status Pills)
             VStack(spacing: 8) {
@@ -461,22 +456,15 @@ struct PassengerHomeView: View {
             sessionStore.hasProtectedActiveTrip = (activeTrip?.stage.isActive == true)
         }
         .onPreferenceChange(YabaTopHeaderMaxYKey.self) { newMaxY in
-            let next = max(84, newMaxY + 8)
+            let next = min(150, max(84, newMaxY + 8))
             if abs(next - mapTopSafePadding) > 2 {
                 mapTopSafePadding = next
             }
         }
         .onPreferenceChange(YabaBottomSheetHeightKey.self) { newHeight in
-            let next = max(140, newHeight + 10)
-            let prev = mapBottomSafePadding
-            if abs(next - prev) > 2 {
+            let next = min(360, max(140, newHeight + 10))
+            if abs(next - mapBottomSafePadding) > 2 {
                 mapBottomSafePadding = next
-                if abs(next - prev) > 16,
-                   !isMapDragging,
-                   mapPickTarget == nil,
-                   ((activeTrip == nil && bookingStep == .plan && dropoffPoint == nil && !hasUserManuallyMovedPickup) || activeTrip?.stage == .requested) {
-                    cameraCommandId += 1
-                }
             }
         }
         .onChange(of: activeTrip?.captain?.captainId) { _ in
@@ -3742,7 +3730,12 @@ struct PassengerHomeView: View {
     }
 
     private func handleCameraIdle(at center: CLLocationCoordinate2D, userInitiated: Bool) {
-        guard center.latitude.isFinite, center.longitude.isFinite else { return }
+        guard CLLocationCoordinate2DIsValid(center),
+              center.latitude.isFinite,
+              center.longitude.isFinite,
+              !(abs(center.latitude) < 0.0001 && abs(center.longitude) < 0.0001) else {
+            return
+        }
         // Keep pickupPoint and dropoffPoint strictly isolated from free camera panning / zoom-out.
         // Only resolve map coordinates when the user explicitly entered interactive Map Pick mode.
         guard let target = mapPickTarget else { return }
@@ -4436,8 +4429,15 @@ struct PassengerHomeView: View {
               focusedSearchingTripId != trip.tripId else {
             return
         }
+        let targetCoord = trip.pickup.coordinate
+        guard CLLocationCoordinate2DIsValid(targetCoord),
+              targetCoord.latitude.isFinite,
+              targetCoord.longitude.isFinite,
+              !(abs(targetCoord.latitude) < 0.0001 && abs(targetCoord.longitude) < 0.0001) else {
+            return
+        }
         focusedSearchingTripId = trip.tripId
-        cameraTarget = trip.pickup.coordinate
+        cameraTarget = targetCoord
         cameraZoom = 15.2
         cameraCommandId += 1
     }
@@ -5374,66 +5374,6 @@ private struct EnforcementAppealSheet: View {
             errorMessage = apiError.localizedMessage(for: language)
         } catch {
             errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
-        }
-    }
-}
-
-// MARK: - Step 5 Radar Pulse Overlay (`YabaSearchingRadarPulse` in `YabaJourneyMapCanvas.kt` vc23)
-
-private struct YabaSearchingRadarPulseOverlay: View {
-    @State private var pulse1 = false
-    @State private var pulse2 = false
-    @State private var orbitAngle: Double = 0
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(YabaColors.baghdadGreen.opacity(pulse1 ? 0.0 : 0.44), lineWidth: 2.5)
-                .frame(width: 224, height: 224)
-                .scaleEffect(pulse1 ? 1.0 : 0.36)
-
-            Circle()
-                .stroke(YabaColors.historicGold.opacity(pulse2 ? 0.0 : 0.38), lineWidth: 2)
-                .frame(width: 224, height: 224)
-                .scaleEffect(pulse2 ? 1.0 : 0.36)
-
-            // 3 Orbiting Car Badges at 0 / 120 / 240 deg
-            ForEach([0.0, 120.0, 240.0], id: \.self) { offset in
-                let rad = (orbitAngle + offset) * .pi / 180.0
-                Circle()
-                    .fill(YabaColors.pureWhite)
-                    .frame(width: 28, height: 28)
-                    .shadow(color: Color.black.opacity(0.18), radius: 4, y: 2)
-                    .overlay(
-                        Image(systemName: "car.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
-                    )
-                    .offset(x: cos(rad) * 78, y: sin(rad) * 78)
-            }
-
-            Circle()
-                .fill(YabaColors.baghdadGreen)
-                .frame(width: 50, height: 50)
-                .overlay(Circle().stroke(YabaColors.pureWhite, lineWidth: 3))
-                .overlay(
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(YabaColors.pureWhite)
-                )
-                .shadow(color: YabaColors.baghdadGreen.opacity(0.35), radius: 8, y: 3)
-        }
-        .frame(width: 224, height: 224)
-        .onAppear {
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) {
-                pulse1 = true
-            }
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false).delay(0.6)) {
-                pulse2 = true
-            }
-            withAnimation(.linear(duration: 5.2).repeatForever(autoreverses: false)) {
-                orbitAngle = 360
-            }
         }
     }
 }

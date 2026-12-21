@@ -564,76 +564,38 @@ struct ActiveTripPanelView: View {
     private func searchingSection() -> some View {
         TimelineView(.periodic(from: .now, by: 1.0)) { context in
             let elapsedSeconds = max(0, Int(context.date.timeIntervalSince(searchStartedAt)))
-            let waitingHeadline: String = {
-                if let count = trip.availableCaptainsCount, count > 0 {
-                    return language.tr(
-                        "يتم إرسال طلبك الآن إلى \(count) كباتن متاحين بالقرب منك…",
-                        "Dispatching your ride to \(count) nearby captains…",
-                        "ئێستا داواکارییەکەت بۆ \(count) کاپتنی بەردەست لە نزیکتەوە دەنێردرێت…"
-                    )
-                } else if elapsedSeconds < 45 {
-                    return language.tr(
-                        "جاري البحث عن أقرب كابتن لك...",
-                        "Searching for the nearest captain for you..."
-                    )
-                } else {
-                    return language.tr(
-                        "البحث مستمر — جاري إيجاد أقرب كابتن متاح...",
-                        "Still searching — finding the nearest available captain..."
-                    )
-                }
-            }()
+            let timerString = String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
             VStack(alignment: .leading, spacing: 12) {
-                // Step 5 Header Row (`SearchingCaptainStepCard` vc23): Title + Tier & Fare Pills
-                HStack(spacing: 8) {
-                    Text(language.tr("جاري البحث عن كابتن قريب", "Searching for a nearby captain"))
-                        .font(YabaTypography.titleMediumExtraBold)
-                        .foregroundColor(palette.onSurface)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .allowsTightening(true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // Header: single clear title on leading (right in RTL) + light timer capsule on trailing (left in RTL)
+                HStack(spacing: 10) {
+                    Text(
+                        language.tr(
+                            "جاري البحث عن كابتن قريب...",
+                            "Searching for a nearby captain...",
+                            "گەڕان بەدوای کاپتنی نزیکدا..."
+                        )
+                    )
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text(displayVehicleClassName(captain: nil))
-                        .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(palette.accentText)
-                        .fixedSize()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(palette.accentBg))
-
-                    Text(language.currency(trip.fareIqd))
+                    Text(timerString)
                         .font(YabaTypography.labelMediumExtraBold)
                         .yabaTabularNumerals()
-                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                        .foregroundColor(YabaColors.turquoiseDeep)
                         .fixedSize()
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(YabaColors.sandBeigeLight))
-                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(YabaColors.turquoise.opacity(0.12)))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(alignment: .top, spacing: 8) {
-                    Text(waitingHeadline)
-                        .font(YabaTypography.bodySmall)
-                        .foregroundColor(palette.onSurfaceVariant)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60))
-                        .font(YabaTypography.labelSmallBold)
-                        .yabaTabularNumerals()
-                        .foregroundColor(YabaColors.baghdadGreen)
-                        .fixedSize()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Thin rounded turquoise indeterminate progress bar (`height: 4`)
+                SearchingGradualProgressLine(startedAt: searchStartedAt)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if searchStartedTripId != trip.tripId {
                 searchStartedTripId = trip.tripId
@@ -648,24 +610,12 @@ struct ActiveTripPanelView: View {
             }
         }
 
-        SearchingGradualProgressLine(startedAt: searchStartedAt)
-
-        // Pixel-aligned Pickup -> Dropoff Summary Strip (`SearchingCaptainStepCard` vc23)
-        VStack(alignment: .leading, spacing: 8) {
+        // Trip summary card: Pickup -> Dropoff + clean RTL label/value rows (no trailing colons)
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(YabaColors.mintSoft)
-                    .frame(width: 22, height: 22)
-                    .overlay(
-                        Circle()
-                            .fill(YabaColors.pureWhite)
-                            .frame(width: 11, height: 11)
-                            .overlay(
-                                Circle()
-                                    .fill(YabaColors.baghdadGreen)
-                                    .frame(width: 7, height: 7)
-                            )
-                    )
+                    .fill(YabaColors.baghdadGreen)
+                    .frame(width: 10, height: 10)
 
                 Text(trip.pickup.addressAr.isEmpty ? trip.pickup.addressEn : trip.pickup.addressAr)
                     .font(YabaTypography.labelMediumBold)
@@ -675,40 +625,41 @@ struct ActiveTripPanelView: View {
                 Spacer(minLength: 0)
             }
 
-            Divider()
-                .background(palette.outline)
-                .padding(.leading, 32)
-
             HStack(spacing: 10) {
                 Circle()
-                    .fill(YabaColors.sandBeigeLight)
-                    .frame(width: 22, height: 22)
-                    .overlay(
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(YabaColors.historicGold)
-                    )
+                    .fill(YabaColors.historicGold)
+                    .frame(width: 10, height: 10)
 
                 Text(trip.dropoff.addressAr.isEmpty ? trip.dropoff.addressEn : trip.dropoff.addressAr)
                     .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.onSurface)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
             }
 
             Divider()
-                .background(palette.outline)
+                .background(palette.outline.opacity(0.6))
 
             HStack {
-                Text("\(language.tr("الفئة المختارة:", "Selected class:")) \(displayVehicleClassName(captain: nil))")
-                    .font(YabaTypography.labelMediumBold)
+                Text(language.tr("الفئة المختارة", "Selected class", "جۆری هەڵبژێردراو"))
+                    .font(YabaTypography.bodySmall)
                     .foregroundColor(palette.onSurfaceVariant)
                 Spacer()
-                Text("\(language.tr("الأجرة التقديرية:", "Est. fare:")) \(language.currency(trip.fareIqd))")
-                    .font(YabaTypography.labelMediumExtraBold)
+                Text(displayVehicleClassName(captain: nil))
+                    .font(YabaTypography.labelLargeExtraBold)
+                    .foregroundColor(palette.onSurface)
+            }
+
+            HStack {
+                Text(language.tr("الأجرة التقديرية", "Estimated fare", "کرێی خەمڵێنراو"))
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                Spacer()
+                Text(language.currency(trip.fareIqd))
+                    .font(YabaTypography.labelLargeExtraBold)
                     .yabaTabularNumerals()
-                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .foregroundColor(YabaColors.turquoiseDeep)
             }
         }
         .padding(.horizontal, 14)
@@ -716,22 +667,23 @@ struct ActiveTripPanelView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.outline, lineWidth: 1))
 
-        // Stay inside / background notification notice (`searching_stay_inside_yaba_notice`)
-        HStack(spacing: 8) {
-            Image(systemName: "bell.badge.fill")
-                .foregroundColor(YabaColors.softGoldDark)
+        // Quiet background notification hint (no yellow box)
+        HStack(spacing: 6) {
+            Image(systemName: "bell")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(palette.onSurfaceVariant)
             Text(
                 language.tr(
-                    "يستمر البحث بالخلفية وسيصلك إشعار فوري بمجرد قبول أقرب كابتن.",
-                    "Search continues in the background; you will be notified once a captain accepts."
+                    "سيصلك إشعار فوري بمجرد قبول أقرب كابتن",
+                    "You will be notified immediately once a captain accepts",
+                    "دەستبەجێ ئاگادار دەکرێیتەوە کاتێک کاپتن داواکارییەکە قبوڵ دەکات"
                 )
             )
             .font(YabaTypography.bodySmall)
-            .foregroundColor(YabaColors.lightWarnFg)
+            .foregroundColor(palette.onSurfaceVariant)
+            .lineLimit(2)
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
 
         cancelTripButton()
     }
@@ -1486,14 +1438,14 @@ struct ActiveTripPanelView: View {
             .font(YabaTypography.titleSmallExtraBold)
             .foregroundColor(YabaColors.dangerRed)
             .frame(maxWidth: .infinity)
-            .frame(height: YabaMetrics.Height.compactButton)
+            .frame(height: 48)
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .fill(YabaColors.dangerSurface.opacity(0.6))
+                    .fill(YabaColors.dangerRed.opacity(0.08))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .stroke(YabaColors.dangerRed.opacity(0.65), lineWidth: 1)
+                    .stroke(YabaColors.dangerRed.opacity(0.45), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -2202,36 +2154,49 @@ private struct CashDisputeSheet: View {
 
 private struct SearchingGradualProgressLine: View {
     let startedAt: Date
-    private let cycleDurationSeconds: TimeInterval = 15.0
+    private let cycleDurationSeconds: TimeInterval = 1.8
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.05)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let elapsed = max(0.0, context.date.timeIntervalSince(startedAt))
-            let cyclePos = elapsed.truncatingRemainder(dividingBy: cycleDurationSeconds) / cycleDurationSeconds
-            let fraction = min(1.0, max(0.06, 0.06 + 0.94 * cyclePos))
+            let t = elapsed.truncatingRemainder(dividingBy: cycleDurationSeconds) / cycleDurationSeconds
+            // Smooth ease-in-out slide across the bar
+            let eased = 0.5 - 0.5 * cos(t * .pi * 2.0)
 
             GeometryReader { geo in
                 let totalWidth = max(0, geo.size.width)
+                let segmentWidth = max(44, totalWidth * 0.34)
+                let travel = max(0, totalWidth - segmentWidth)
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(YabaColors.mintSoft)
+                        .fill(YabaColors.turquoise.opacity(0.14))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [YabaColors.baghdadGreen, YabaColors.turquoise],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                    HStack(spacing: 0) {
+                        Color.clear
+                            .frame(width: travel * eased, height: 4)
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        YabaColors.turquoise.opacity(0.65),
+                                        YabaColors.turquoise,
+                                        YabaColors.turquoise.opacity(0.65)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
                             )
-                        )
-                        .frame(width: max(8, totalWidth * fraction), height: 6)
+                            .frame(width: segmentWidth, height: 4)
+                        Spacer(minLength: 0)
+                    }
                 }
+                .clipped()
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 6)
+            .frame(height: 4)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 6)
+        .frame(height: 4)
     }
 }

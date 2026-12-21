@@ -186,15 +186,74 @@ public struct MapboxMapView: UIViewRepresentable {
     }
 
     #if canImport(MapboxMaps)
-    private static func isMapboxTokenConfigured() -> Bool {
-        let token = MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !token.isEmpty && !token.contains("$(")
+    private static func ensureMapboxTokenConfigured() -> Bool {
+        let current = MapboxOptions.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !current.isEmpty && !current.contains("$(") {
+            return true
+        }
+        let plistToken = (Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let envToken = (ProcessInfo.processInfo.environment["MAPBOX_ACCESS_TOKEN"]
+            ?? ProcessInfo.processInfo.environment["MBXAccessToken"])?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let resolved = [plistToken, envToken]
+            .compactMap({ $0 })
+            .first(where: { !$0.isEmpty && !$0.contains("$(") && !$0.contains("YOUR_") && !$0.contains("REPLACE_WITH") }) {
+            MapboxOptions.accessToken = resolved
+            return true
+        }
+        return false
+    }
+
+    private static func validatedCoordinate(_ coord: CLLocationCoordinate2D?) -> CLLocationCoordinate2D? {
+        guard let coord,
+              CLLocationCoordinate2DIsValid(coord),
+              coord.latitude.isFinite,
+              coord.longitude.isFinite,
+              (-85.0...85.0).contains(coord.latitude),
+              (-180.0...180.0).contains(coord.longitude),
+              !(abs(coord.latitude) < 0.0001 && abs(coord.longitude) < 0.0001) else {
+            return nil
+        }
+        return coord
+    }
+
+    private static func validatedZoom(_ zoom: Double) -> Double {
+        guard zoom.isFinite, zoom > 0 else { return 14.0 }
+        return min(20.0, max(3.0, zoom))
+    }
+
+    private static func clampedInsets(top: CGFloat, bottom: CGFloat, horizontal: CGFloat = 0, height: CGFloat) -> UIEdgeInsets {
+        guard top.isFinite, bottom.isFinite, horizontal.isFinite, height >= 220 else {
+            return .zero
+        }
+        let safeTop = min(max(0, top), height * 0.22)
+        let safeBottom = min(max(0, bottom), height * 0.36)
+        return UIEdgeInsets(top: safeTop, left: horizontal, bottom: safeBottom, right: horizontal)
+    }
+
+    private static func visuallyShiftedCoordinate(
+        _ coord: CLLocationCoordinate2D,
+        zoom: Double,
+        topPadding: CGFloat,
+        bottomPadding: CGFloat,
+        viewportHeight: CGFloat
+    ) -> CLLocationCoordinate2D {
+        guard viewportHeight >= 220, topPadding.isFinite, bottomPadding.isFinite else { return coord }
+        let safeTop = min(max(0, topPadding), viewportHeight * 0.22)
+        let safeBottom = min(max(0, bottomPadding), viewportHeight * 0.42)
+        let shiftPoints = (safeBottom - safeTop) * 0.5
+        guard shiftPoints.isFinite, abs(shiftPoints) > 4 else { return coord }
+        let degPerPoint = (360.0 / (512.0 * pow(2.0, zoom))) * max(0.2, cos(coord.latitude * .pi / 180.0))
+        let shiftedLat = coord.latitude - (Double(shiftPoints) * degPerPoint)
+        guard shiftedLat.isFinite, (-85.0...85.0).contains(shiftedLat) else { return coord }
+        return CLLocationCoordinate2D(latitude: shiftedLat, longitude: coord.longitude)
     }
 
     public func makeUIView(context: Context) -> UIView {
         let isDark = effectiveDark
         // Guard against Mapbox v11 fatal assertion when accessToken is empty/slow to fetch.
-        guard Self.isMapboxTokenConfigured() else {
+        guard Self.ensureMapboxTokenConfigured() else {
             let fallback = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
             fallback.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
             return fallback
@@ -204,14 +263,22 @@ public struct MapboxMapView: UIViewRepresentable {
         let container = SafeMapContainerView(frame: initialFrame)
         container.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
 
-        let pitch: CGFloat = show3dBuildings && cameraZoom >= 14.0 ? 35.0 : 0.0
-        let initialPadding = UIEdgeInsets(top: topSafePadding, left: 0, bottom: bottomSafePadding, right: 0)
-        let initialCamera = CameraOptions(center: cameraTarget, padding: initialPadding, zoom: cameraZoom, pitch: pitch)
+        let safeZoom = Self.validatedZoom(cameraZoom)
+        let safeTarget = Self.validatedCoordinate(cameraTarget) ?? GeoMath.baghdadCenter.coordinate
+        let pitch: CGFloat = show3dBuildings && safeZoom >= 14.0 ? 35.0 : 0.0
+        let initialCenter = showRoutePins
+            ? Self.visuallyShiftedCoordinate(safeTarget, zoom: safeZoom, topPadding: topSafePadding, bottomPadding: bottomSafePadding, viewportHeight: initialFrame.height)
+            : safeTarget
+        let initialPadding: UIEdgeInsets = showRoutePins
+            ? UIEdgeInsets.zero
+            : Self.clampedInsets(top: topSafePadding, bottom: bottomSafePadding, height: initialFrame.height)
+        let initialCamera = CameraOptions(center: initialCenter, padding: initialPadding, zoom: safeZoom, pitch: pitch)
         let initOptions = MapInitOptions(
             cameraOptions: initialCamera,
             styleURI: isDark ? .dark : .streets
         )
         let mapView = MapView(frame: initialFrame, mapInitOptions: initOptions)
+        mapView.backgroundColor = container.backgroundColor
         // Never use `.puck2D()` / `Puck2DConfiguration.makeDefault(...)`, which force-unwraps
         // internal Mapbox bundle images (`PuckType.swift:150`) in Release builds.
         var puckConfig = Puck2DConfiguration()
@@ -242,6 +309,7 @@ public struct MapboxMapView: UIViewRepresentable {
         captainManager.iconAllowOverlap = true
 
         context.coordinator.configure(
+            container: container,
             mapView: mapView,
             routeCasingManager: routeCasingManager,
             routeLineManager: routeLineManager,
@@ -262,6 +330,7 @@ public struct MapboxMapView: UIViewRepresentable {
         context.coordinator.syncCameraIfNeeded(mapView: mapView)
         context.coordinator.syncRouteAndPins(isDark: isDark)
         context.coordinator.syncCars()
+        context.coordinator.syncSearchingPulse()
     }
     #else
     public func makeUIView(context: Context) -> MKMapView {
@@ -302,6 +371,7 @@ public struct MapboxMapView: UIViewRepresentable {
         private var lastSettledUserFlag: Bool = false
 
         #if canImport(MapboxMaps)
+        private weak var containerView: SafeMapContainerView?
         private weak var mapView: MapView?
         private var routeCasingManager: PolylineAnnotationManager?
         private var routeLineManager: PolylineAnnotationManager?
@@ -317,6 +387,7 @@ public struct MapboxMapView: UIViewRepresentable {
 
         @MainActor
         func configure(
+            container: SafeMapContainerView,
             mapView: MapView,
             routeCasingManager: PolylineAnnotationManager,
             routeLineManager: PolylineAnnotationManager,
@@ -325,6 +396,7 @@ public struct MapboxMapView: UIViewRepresentable {
             captainManager: PointAnnotationManager,
             isDark: Bool
         ) {
+            self.containerView = container
             self.mapView = mapView
             self.routeCasingManager = routeCasingManager
             self.routeLineManager = routeLineManager
@@ -339,19 +411,18 @@ public struct MapboxMapView: UIViewRepresentable {
 
             let styleToken = mapView.mapboxMap.onStyleLoaded.observe { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let mv = self?.mapView else { return }
+                    guard let self, let mv = self.mapView else { return }
                     try? mv.mapboxMap.localizeLabels(into: Locale(identifier: "ar"))
+                    self.syncSearchingPulse()
                 }
             }
             cancelables.append(styleToken)
 
+            // Only reposition the UIKit searching pulse on camera changes (zero SwiftUI state writes during drag).
             let cameraToken = mapView.mapboxMap.onCameraChanged.observe { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if !self.isCameraInMotion {
-                        self.isCameraInMotion = true
-                        self.parent.onDragStateChanged(true)
-                    }
+                    guard let self, self.parent.isSearchingCaptain else { return }
+                    self.syncSearchingPulse()
                 }
             }
             cancelables.append(cameraToken)
@@ -363,7 +434,10 @@ public struct MapboxMapView: UIViewRepresentable {
                     let wasUser = self.userInitiatedCameraMove
                     self.userInitiatedCameraMove = false
                     self.isCameraInMotion = false
-                    self.parent.onDragStateChanged(false)
+                    if !self.parent.showRoutePins {
+                        self.parent.onDragStateChanged(false)
+                    }
+                    self.syncSearchingPulse()
                     self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
                 }
             }
@@ -371,36 +445,72 @@ public struct MapboxMapView: UIViewRepresentable {
         }
 
         @MainActor
+        func syncSearchingPulse() {
+            let safePickup = MapboxMapView.validatedCoordinate(parent.pickupCoordinate)
+            containerView?.updateSearchingPulse(
+                isActive: parent.isSearchingCaptain && parent.showRoutePins,
+                pickup: safePickup,
+                mapView: mapView
+            )
+        }
+
+        @MainActor
         private func emitCameraSettledIfNeeded(center: CLLocationCoordinate2D, userInitiated: Bool) {
-            let key = String(format: "%.5f,%.5f", center.latitude, center.longitude)
+            guard let safeCenter = MapboxMapView.validatedCoordinate(center) else { return }
+            let key = String(format: "%.5f,%.5f", safeCenter.latitude, safeCenter.longitude)
             if parent.showRoutePins, lastSettledCenterKey == key, lastSettledUserFlag == userInitiated {
                 return
             }
             lastSettledCenterKey = key
             lastSettledUserFlag = userInitiated
-            parent.onCameraIdle(center)
-            parent.onCameraSettled(center, userInitiated)
+            parent.onCameraIdle(safeCenter)
+            parent.onCameraSettled(safeCenter, userInitiated)
         }
 
         func syncStyleIfNeeded(isDark: Bool, mapView: MapView) {
             guard lastIsDark != isDark else { return }
             lastIsDark = isDark
+            lastRouteOverlayRenderKey = ""
+            lastPinsRenderKey = ""
+            lastCarsRenderKey = ""
             mapView.mapboxMap.loadStyle(isDark ? .dark : .streets)
         }
 
         func syncCameraIfNeeded(mapView: MapView) {
             guard lastCommandId != parent.cameraCommandId else { return }
             lastCommandId = parent.cameraCommandId
+            guard let safeTarget = MapboxMapView.validatedCoordinate(parent.cameraTarget) else { return }
+            let safeZoom = MapboxMapView.validatedZoom(parent.cameraZoom)
             userInitiatedCameraMove = false
-            let pitch: CGFloat = parent.show3dBuildings && parent.cameraZoom >= 14.0 ? 35.0 : 0.0
-            let padding = UIEdgeInsets(top: parent.topSafePadding, left: 0, bottom: parent.bottomSafePadding, right: 0)
-            let options = CameraOptions(center: parent.cameraTarget, padding: padding, zoom: parent.cameraZoom, pitch: pitch)
+            let pitch: CGFloat = parent.show3dBuildings && safeZoom >= 14.0 ? 35.0 : 0.0
+            let mapHeight = mapView.bounds.height >= 220 ? mapView.bounds.height : UIScreen.main.bounds.height
+            let center: CLLocationCoordinate2D
+            let padding: UIEdgeInsets
+            if parent.showRoutePins {
+                center = MapboxMapView.visuallyShiftedCoordinate(
+                    safeTarget,
+                    zoom: safeZoom,
+                    topPadding: parent.topSafePadding,
+                    bottomPadding: parent.bottomSafePadding,
+                    viewportHeight: mapHeight
+                )
+                padding = .zero
+            } else {
+                center = safeTarget
+                padding = MapboxMapView.clampedInsets(
+                    top: parent.topSafePadding,
+                    bottom: parent.bottomSafePadding,
+                    height: mapHeight
+                )
+            }
+            let options = CameraOptions(center: center, padding: padding, zoom: safeZoom, pitch: pitch)
             mapView.camera.ease(to: options, duration: 0.45)
         }
 
         func syncRouteAndPins(isDark: Bool) {
             // 1. Continuous Smooth Route Polyline + Traffic Overlay (`YabaGoogleMapStyles.kt` parity)
-            let routeSignature = Self.routeSignature(for: parent.routeCoordinates)
+            let validRouteCoords = parent.routeCoordinates.compactMap { MapboxMapView.validatedCoordinate($0) }
+            let routeSignature = Self.routeSignature(for: validRouteCoords)
             let speedKey = parent.showTraffic
                 ? parent.speedIntervals.map { "\($0.startIndex)-\($0.endIndex)-\($0.speed)" }.joined(separator: "|")
                 : "notraffic"
@@ -408,28 +518,28 @@ public struct MapboxMapView: UIViewRepresentable {
 
             if lastRouteOverlayRenderKey != routeRenderKey {
                 lastRouteOverlayRenderKey = routeRenderKey
-                if parent.routeCoordinates.count >= 2 {
-                    var casing = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                if validRouteCoords.count >= 2 {
+                    var casing = PolylineAnnotation(lineCoordinates: validRouteCoords)
                     casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
                     casing.lineWidth = 9.0
                     routeCasingManager?.annotations = [casing]
 
                     // Always draw a full continuous base route line first so partial traffic intervals
                     // can never expose white gaps along multi-stop or long routes.
-                    var baseRoute = PolylineAnnotation(lineCoordinates: parent.routeCoordinates)
+                    var baseRoute = PolylineAnnotation(lineCoordinates: validRouteCoords)
                     baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F5E4D))
                     baseRoute.lineWidth = 5.5
 
                     var routeLines: [PolylineAnnotation] = [baseRoute]
                     if parent.showTraffic && !parent.speedIntervals.isEmpty {
                         for interval in parent.speedIntervals {
-                            let upper = parent.routeCoordinates.count - 1
+                            let upper = validRouteCoords.count - 1
                             let startIdx = max(0, min(upper, interval.startIndex))
                             let endIdx = max(0, min(upper, interval.endIndex))
                             guard endIdx > startIdx else { continue }
                             let speedUpper = interval.speed.uppercased()
                             guard speedUpper == "SLOW" || speedUpper == "TRAFFIC_JAM" || speedUpper == "NORMAL" else { continue }
-                            let slice = Array(parent.routeCoordinates[startIdx...endIdx])
+                            let slice = Array(validRouteCoords[startIdx...endIdx])
                             var seg = PolylineAnnotation(lineCoordinates: slice)
                             seg.lineColor = StyleColor(Self.trafficColor(for: speedUpper, isDark: isDark))
                             seg.lineWidth = 5.5
@@ -442,10 +552,12 @@ public struct MapboxMapView: UIViewRepresentable {
                         lastRouteSignature = routeSignature
                         if !parent.isSearchingCaptain {
                             userInitiatedCameraMove = false
+                            let mapHeight = mv.bounds.height >= 220 ? mv.bounds.height : UIScreen.main.bounds.height
                             let fitted = Self.cameraFitting(
-                                coordinates: parent.routeCoordinates,
+                                coordinates: validRouteCoords,
                                 topPadding: parent.topSafePadding,
-                                bottomPadding: parent.bottomSafePadding
+                                bottomPadding: parent.bottomSafePadding,
+                                viewportHeight: mapHeight
                             )
                             mv.camera.ease(to: fitted, duration: 0.5)
                         }
@@ -458,13 +570,17 @@ public struct MapboxMapView: UIViewRepresentable {
             }
 
             // 2. Pickup, First Stop (1), Final Destination (2 / gold square), & Anchor Pins
+            let safeAnchor = MapboxMapView.validatedCoordinate(parent.anchorCoordinate)
+            let safePickup = MapboxMapView.validatedCoordinate(parent.pickupCoordinate)
+            let safeSecondStop = MapboxMapView.validatedCoordinate(parent.secondStopCoordinate)
+            let safeDropoff = MapboxMapView.validatedCoordinate(parent.dropoffCoordinate)
             let pinsKey = Self.pinsSignature(
                 showRoutePins: parent.showRoutePins,
                 isDark: isDark,
-                anchor: parent.anchorCoordinate,
-                pickup: parent.pickupCoordinate,
-                secondStop: parent.secondStopCoordinate,
-                dropoff: parent.dropoffCoordinate
+                anchor: safeAnchor,
+                pickup: safePickup,
+                secondStop: safeSecondStop,
+                dropoff: safeDropoff
             )
             guard lastPinsRenderKey != pinsKey else { return }
             lastPinsRenderKey = pinsKey
@@ -474,30 +590,30 @@ public struct MapboxMapView: UIViewRepresentable {
                 return
             }
 
-            let isTwoStops = (parent.secondStopCoordinate != nil)
+            let isTwoStops = (safeSecondStop != nil)
             var pins: [PointAnnotation] = []
-            if let anchor = parent.anchorCoordinate {
+            if let anchor = safeAnchor {
                 var aPin = PointAnnotation(coordinate: anchor)
                 aPin.image = .init(image: YabaMapMarkerImages.anchorPin(), name: "yaba-anchor")
                 aPin.iconAnchor = .bottom
                 aPin.symbolSortKey = 1.0
                 pins.append(aPin)
             }
-            if let pickup = parent.pickupCoordinate {
+            if let pickup = safePickup {
                 var pPin = PointAnnotation(coordinate: pickup)
                 pPin.image = .init(image: YabaMapMarkerImages.pickupPin(isDark: isDark), name: "yaba-pickup-\(isDark)")
                 pPin.iconAnchor = .bottom
                 pPin.symbolSortKey = 2.0
                 pins.append(pPin)
             }
-            if let firstStop = parent.secondStopCoordinate {
+            if let firstStop = safeSecondStop {
                 var sPin = PointAnnotation(coordinate: firstStop)
                 sPin.image = .init(image: YabaMapMarkerImages.numberedStopPin(number: 1, fillHex: 0xB88A4B, ringHex: 0xFFFDF8), name: "yaba-stop-1")
                 sPin.iconAnchor = .bottom
                 sPin.symbolSortKey = 3.0
                 pins.append(sPin)
             }
-            if let dropoff = parent.dropoffCoordinate {
+            if let dropoff = safeDropoff {
                 var dPin = PointAnnotation(coordinate: dropoff)
                 if isTwoStops {
                     dPin.image = .init(image: YabaMapMarkerImages.numberedStopPin(number: 2, fillHex: 0x0F5E4D, ringHex: 0xFFFDF8), name: "yaba-stop-2")
@@ -657,7 +773,8 @@ public struct MapboxMapView: UIViewRepresentable {
         private static func cameraFitting(
             coordinates: [CLLocationCoordinate2D],
             topPadding: CGFloat,
-            bottomPadding: CGFloat
+            bottomPadding: CGFloat,
+            viewportHeight: CGFloat
         ) -> CameraOptions {
             let lats = coordinates.map(\.latitude)
             let lngs = coordinates.map(\.longitude)
@@ -668,13 +785,19 @@ public struct MapboxMapView: UIViewRepresentable {
 
             let spanLat = max(maxLat - minLat, 0.005)
             let spanLng = max(maxLng - minLng, 0.005)
-            let center = CLLocationCoordinate2D(
+            let rawCenter = CLLocationCoordinate2D(
                 latitude: (minLat + maxLat) / 2.0,
                 longitude: (minLng + maxLng) / 2.0
             )
+            let center = MapboxMapView.validatedCoordinate(rawCenter) ?? GeoMath.baghdadCenter.coordinate
             let paddedSpan = max(spanLat * 1.9, spanLng * 1.45, 0.012)
             let zoom = min(14.8, max(10.5, log2(360.0 / (paddedSpan * 2.0))))
-            let insets = UIEdgeInsets(top: topPadding, left: 40, bottom: bottomPadding, right: 40)
+            let insets = MapboxMapView.clampedInsets(
+                top: topPadding,
+                bottom: bottomPadding,
+                horizontal: 36,
+                height: viewportHeight
+            )
             return CameraOptions(center: center, padding: insets, zoom: zoom)
         }
         #else
@@ -727,13 +850,16 @@ public struct MapboxMapView: UIViewRepresentable {
 }
 
 #if canImport(MapboxMaps)
-/// Protects `MapView` (Metal surface) from Mapbox v11 `size is empty` assertions during zero-frame SwiftUI transitions.
+/// Protects `MapView` (Metal surface) from Mapbox v11 `size is empty` assertions during zero-frame SwiftUI transitions,
+/// and hosts the UIKit-locked searching radar ring directly over the pickup coordinate.
 private final class SafeMapContainerView: UIView {
     private(set) weak var mapView: MapView?
+    private let pulseView = SearchingPulseRingView(frame: CGRect(x: 0, y: 0, width: 156, height: 156))
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
+        pulseView.isHidden = true
     }
 
     @available(*, unavailable)
@@ -743,10 +869,36 @@ private final class SafeMapContainerView: UIView {
 
     func attach(mapView: MapView) {
         self.mapView = mapView
+        mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if bounds.width >= 1, bounds.height >= 1 {
             mapView.frame = bounds
         }
         addSubview(mapView)
+        addSubview(pulseView)
+    }
+
+    func updateSearchingPulse(isActive: Bool, pickup: CLLocationCoordinate2D?, mapView: MapView?) {
+        guard isActive,
+              let pickup,
+              CLLocationCoordinate2DIsValid(pickup),
+              let mapView,
+              bounds.width >= 1,
+              bounds.height >= 1 else {
+            pulseView.isHidden = true
+            pulseView.stopAnimating()
+            return
+        }
+        let pt = mapView.mapboxMap.point(for: pickup)
+        guard pt.x.isFinite, pt.y.isFinite else {
+            pulseView.isHidden = true
+            pulseView.stopAnimating()
+            return
+        }
+        pulseView.center = CGPoint(x: pt.x, y: pt.y - 16)
+        if pulseView.isHidden {
+            pulseView.isHidden = false
+        }
+        pulseView.startAnimatingIfNeeded()
     }
 
     override func layoutSubviews() {
@@ -758,6 +910,83 @@ private final class SafeMapContainerView: UIView {
     }
 }
 
+private final class SearchingPulseRingView: UIView {
+    private let ring1 = CAShapeLayer()
+    private let ring2 = CAShapeLayer()
+    private var isAnimating = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        setupLayers()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    private func setupLayers() {
+        let turquoise = UIColor(hex: 0x1AB3D9)
+        for ring in [ring1, ring2] {
+            ring.frame = bounds
+            ring.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 8, dy: 8)).cgPath
+            ring.fillColor = turquoise.withAlphaComponent(0.10).cgColor
+            ring.strokeColor = turquoise.cgColor
+            ring.lineWidth = 2.0
+            ring.opacity = 0
+            layer.addSublayer(ring)
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(ovalIn: bounds.insetBy(dx: 8, dy: 8)).cgPath
+        for ring in [ring1, ring2] {
+            ring.frame = bounds
+            ring.path = path
+        }
+    }
+
+    func startAnimatingIfNeeded() {
+        guard !isAnimating else { return }
+        isAnimating = true
+        addPulseAnimation(to: ring1, delay: 0.0)
+        addPulseAnimation(to: ring2, delay: 0.9)
+    }
+
+    func stopAnimating() {
+        guard isAnimating else { return }
+        isAnimating = false
+        ring1.removeAllAnimations()
+        ring2.removeAllAnimations()
+        ring1.opacity = 0
+        ring2.opacity = 0
+    }
+
+    private func addPulseAnimation(to target: CAShapeLayer, delay: CFTimeInterval) {
+        target.removeAllAnimations()
+
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.22
+        scale.toValue = 1.0
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.62
+        fade.toValue = 0.0
+
+        let group = CAAnimationGroup()
+        group.animations = [scale, fade]
+        group.duration = 1.9
+        group.repeatCount = .infinity
+        group.beginTime = CACurrentMediaTime() + delay
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        group.isRemovedOnCompletion = false
+        target.add(group, forKey: "yabaRadarPulse")
+    }
+}
+
 extension MapboxMapView.Coordinator: GestureManagerDelegate {
     public nonisolated func gestureManager(_ gestureManager: GestureManager, didBegin gestureType: GestureType) {
         if gestureType != .singleTap {
@@ -766,7 +995,9 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
                 self.userInitiatedCameraMove = true
                 if !self.isCameraInMotion {
                     self.isCameraInMotion = true
-                    self.parent.onDragStateChanged(true)
+                    if !self.parent.showRoutePins {
+                        self.parent.onDragStateChanged(true)
+                    }
                 }
             }
         }
@@ -777,7 +1008,9 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isCameraInMotion = false
-                self.parent.onDragStateChanged(false)
+                if !self.parent.showRoutePins {
+                    self.parent.onDragStateChanged(false)
+                }
                 if let mv = self.mapView {
                     let center = mv.mapboxMap.cameraState.center
                     let wasUser = self.userInitiatedCameraMove
@@ -792,7 +1025,9 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isCameraInMotion = false
-            self.parent.onDragStateChanged(false)
+            if !self.parent.showRoutePins {
+                self.parent.onDragStateChanged(false)
+            }
             if let mv = self.mapView {
                 let center = mv.mapboxMap.cameraState.center
                 let wasUser = self.userInitiatedCameraMove
