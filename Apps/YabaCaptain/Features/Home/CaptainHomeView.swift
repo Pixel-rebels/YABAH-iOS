@@ -1,109 +1,1299 @@
-import MapKit
+import Combine
+import CoreLocation
 import SwiftUI
+import UIKit
 import YabaCore
 
 struct CaptainHomeView: View {
-    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
-    @EnvironmentObject private var sessionStore: CaptainSessionStore
+    @EnvironmentObject private var store: CaptainStore
 
-    @State private var isOnline = false
-    @State private var showDocumentsSheet = false
-    @State private var cameraRegion = MKCoordinateRegion(
-        center: GeoMath.baghdadCenter.coordinate,
-        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-    )
+    @State private var now: Date = Date()
+    @State private var draftSelectedClasses: Set<String> = []
+    @State private var draftSelectAllClasses: Bool = true
+    @State private var showTripChatSheet: Bool = false
+    @State private var showCancelTripSheet: Bool = false
+    @State private var cancelReasonCode: String = "emergency_vehicle"
+    @State private var cancelNote: String = ""
+
+    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        let isArabic = language.isRTL
-
         ZStack(alignment: .bottom) {
-            Map(coordinateRegion: $cameraRegion)
-                .ignoresSafeArea()
-
-            VStack {
-                HStack {
-                    Button {
-                        Task { await sessionStore.signOut() }
-                    } label: {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(palette.onSurface)
-                            .padding(12)
-                            .background(Circle().fill(palette.surface))
-                            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        showDocumentsSheet = true
-                    } label: {
-                        Label(
-                            isArabic ? "المستندات" : "Documents",
-                            systemImage: "doc.text.fill"
-                        )
-                        .font(YabaTypography.labelLarge)
-                        .foregroundColor(palette.onSurface)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(Capsule().fill(palette.surface))
-                        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+            // 1. Live Interactive 2D/3D Day/Night Map (Never triggers white-screen re-renders)
+            CaptainInteractiveMapView(
+                captainCoordinate: store.captainCoordinate,
+                isDarkMap: store.isDarkMap,
+                is3DEnabled: store.is3DMapEnabled,
+                isOnline: store.isOnline,
+                radarRequests: store.isOnline ? store.radarSnapshot.requests : [],
+                selectedRequestId: store.selectedRadarRequestId,
+                hotspots: store.isOnline ? (store.hotspotsSnapshot?.zones ?? []) : [],
+                activeTrip: store.activeTrip,
+                recenterNonce: store.mapRecenterNonce,
+                zoomDeltaNonce: store.mapZoomDeltaNonce,
+                zoomStep: store.mapZoomStep,
+                onSelectRadarRequest: { tripId in
+                    store.selectedRadarRequestId = tripId
+                    store.bottomSheetDetent = .half
+                }
+            )
+            .ignoresSafeArea()
+            .onTapGesture {
+                if store.showMapAppearanceCard {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        store.showMapAppearanceCard = false
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
+            }
+
+            // 2. Top Safe-Area Chrome + Filter Row + Status/Countdown Banner + Map Side Controls
+            VStack(spacing: 10) {
+                topStatusBar
+                quickFiltersRow
+                infoBannerRow
+
+                HStack(alignment: .top) {
+                    Spacer()
+                    // Left Side Map Controls Column (trailing side in RTL)
+                    VStack(alignment: .trailing, spacing: 10) {
+                        HStack(alignment: .top, spacing: 10) {
+                            if store.showMapAppearanceCard {
+                                mapAppearancePopoverCard
+                                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                            }
+                            sideMapButtonsColumn
+                        }
+                    }
+                }
 
                 Spacer()
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
 
-            // Captain Status Card
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(
-                            isOnline
-                                ? (isArabic ? "أنت متصل الآن" : "You are Online")
-                                : (isArabic ? "غير متصل" : "Offline")
+            // 3. Bottom Cockpit: Floating "انطلق" Button + 3-State Bottom Sheet
+            VStack(spacing: 12) {
+                if !store.isOnline && store.activeTrip == nil {
+                    floatingGoOnlineButton
+                        .transition(.scale.combined(with: .opacity))
+                }
+
+                bottomCockpitSheet
+            }
+        }
+        .onReceive(ticker) { date in
+            now = date
+        }
+        .sheet(isPresented: $store.showRadarClassesSheet, onDismiss: {
+            store.showMapAppearanceCard = false
+        }) {
+            radarClassesBottomSheet
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showTripChatSheet) {
+            CaptainTripChatSheet()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showCancelTripSheet) {
+            cancelTripReasonSheet
+                .presentationDetents([.medium])
+        }
+    }
+
+    // MARK: - Top Header Bar (Screens 01, 02, 29, 30)
+
+    private var topStatusBar: some View {
+        let balanceIqd = store.financialSummary?.wallet.balanceIqd ?? store.profileStatus?.walletBalanceIqd ?? 0
+        return HStack(spacing: 10) {
+            // Menu Button (Right side in RTL)
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                withAnimation(DesignSystem.Motion.sheetSpring) {
+                    store.isDrawerOpen = true
+                }
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(CaptainColors.surface.opacity(0.95)))
+                        .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
+                        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+
+                    if store.unreadNotificationCount > 0 {
+                        Circle()
+                            .fill(CaptainColors.redDanger)
+                            .frame(width: 10, height: 10)
+                            .offset(x: 1, y: -1)
+                    }
+                }
+            }
+
+            // Center Status Pill (Offline -> Updating -> Online Green)
+            Button {
+                Task { await store.toggleOnline(!store.isOnline) }
+            } label: {
+                HStack(spacing: 8) {
+                    if store.isTogglingOnline {
+                        ProgressView()
+                            .tint(CaptainColors.textPrimary)
+                            .scaleEffect(0.78)
+                    } else {
+                        Circle()
+                            .fill(store.isOnline ? CaptainColors.textPrimary : CaptainColors.textMuted)
+                            .frame(width: 8, height: 8)
+                    }
+                    Text(
+                        store.isTogglingOnline
+                            ? language.tr("جاري التحديث...", "Updating...")
+                            : (store.isOnline
+                                ? language.tr("متصل", "Online")
+                                : language.tr("غير متصل", "Offline"))
+                    )
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    Capsule()
+                        .fill(store.isOnline ? CaptainColors.greenOnline : CaptainColors.surface.opacity(0.96))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(store.isOnline ? CaptainColors.greenBright.opacity(0.45) : CaptainColors.cardBorder, lineWidth: 1.2)
+                )
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+            }
+            .disabled(store.isTogglingOnline)
+
+            // Balance Capsule (Left side in RTL)
+            Button {
+                store.activeDestination = .wallet
+            } label: {
+                Text(BaghdadPeriodClock.formatIqd(balanceIqd, language: language))
+                    .font(YabaTypography.titleSmallBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .yabaTabularNumerals()
+                    .padding(.horizontal, 14)
+                    .frame(height: 46)
+                    .background(Capsule().fill(CaptainColors.surface.opacity(0.96)))
+                    .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
+                    .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+            }
+        }
+    }
+
+    // MARK: - Horizontal Filters Row (Screens 01-03, 29-32)
+
+    private var quickFiltersRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                CaptainFilterChip(
+                    label: language.tr("الكل", "All"),
+                    selected: store.selectedQuickFilter == "all"
+                ) {
+                    selectQuickFilter("all")
+                }
+
+                CaptainFilterChip(
+                    label: language.tr("أوفر", "Eco"),
+                    selected: store.selectedQuickFilter == "eco"
+                ) {
+                    selectQuickFilter("eco")
+                }
+
+                CaptainFilterChip(
+                    label: language.tr("تكسي", "Taxi"),
+                    selected: store.selectedQuickFilter == "taxi"
+                ) {
+                    selectQuickFilter("taxi")
+                }
+
+                CaptainFilterChip(
+                    label: language.tr("اتجاهي للبيت • \(store.returnHomeUsageCount) / 2", "Toward Home • \(store.returnHomeUsageCount) / 2"),
+                    icon: "house.fill",
+                    selected: store.returnToHomeEnabled
+                ) {
+                    CaptainSoundManager.shared.playInteractiveTap()
+                    store.returnToHomeEnabled.toggle()
+                    store.showToast(
+                        store.returnToHomeEnabled
+                            ? language.tr("تم تفعيل فلتر اتجاهي للبيت", "Toward-Home filter enabled")
+                            : language.tr("تم إيقاف فلتر اتجاهي للبيت", "Toward-Home filter disabled")
+                    )
+                }
+            }
+        }
+    }
+
+    private func selectQuickFilter(_ code: String) {
+        CaptainSoundManager.shared.playInteractiveTap()
+        store.selectedQuickFilter = code
+        if store.isOnline {
+            Task { await store.refreshRadar() }
+        }
+    }
+
+    // MARK: - Year 2027 Countdown or Traffic Clear Banner (Screens 01 & 02)
+
+    @ViewBuilder
+    private var infoBannerRow: some View {
+        if let countdown = year2027CountdownText(), store.showYearCountdownBanner {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(CaptainColors.cream)
+
+                Text(countdown)
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.cream)
+                    .yabaTabularNumerals()
+                    .lineLimit(1)
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        store.showYearCountdownBanner = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(CaptainColors.textMuted)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(CaptainColors.card))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(CaptainColors.surface.opacity(0.95)))
+            .overlay(Capsule().stroke(CaptainColors.cream.opacity(0.35), lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
+        } else {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(CaptainColors.greenBright)
+                    .frame(width: 8, height: 8)
+                Text(
+                    language.tr(
+                        "منطقتك سالكة الآن • آخر تحديث \(store.lastAreaUpdatedTime)",
+                        "Your area is clear • Updated \(store.lastAreaUpdatedTime)"
+                    )
+                )
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(CaptainColors.creamDarkInk)
+                .yabaTabularNumerals()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(CaptainColors.creamSoft.opacity(0.96)))
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        }
+    }
+
+    private func year2027CountdownText() -> String? {
+        var comps = DateComponents()
+        comps.year = 2027
+        comps.month = 1
+        comps.day = 1
+        comps.hour = 0
+        comps.minute = 0
+        comps.second = 0
+        comps.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 10800)
+        guard let target = Calendar(identifier: .gregorian).date(from: comps) else { return nil }
+        let remaining = target.timeIntervalSince(now)
+        guard remaining > 0 else { return nil }
+        let days = Int(remaining / 86_400)
+        let remAfterDays = Int(remaining) % 86_400
+        let hrs = remAfterDays / 3_600
+        let mins = (remAfterDays % 3_600) / 60
+        let secs = remAfterDays % 60
+        let hms = String(format: "%02d:%02d:%02d", hrs, mins, secs)
+        return language.tr("عام 2027 بعد \(days) يوم • \(hms)", "2027 in \(days)d • \(hms)")
+    }
+
+    // MARK: - Side Map Controls & Appearance Popover (Screens 01-06, 30)
+
+    private var sideMapButtonsColumn: some View {
+        VStack(spacing: 10) {
+            // الخريطة Button
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                    store.showMapAppearanceCard.toggle()
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "square.2.layers.3d.top.filled")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(language.tr("الخريطة", "Map"))
+                        .font(YabaTypography.labelSmallBold)
+                }
+                .foregroundColor(store.showMapAppearanceCard ? CaptainColors.creamDarkInk : CaptainColors.textPrimary)
+                .frame(width: 50, height: 50)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(store.showMapAppearanceCard ? CaptainColors.cream : CaptainColors.surface.opacity(0.95))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(store.showMapAppearanceCard ? CaptainColors.cream : CaptainColors.cardBorder, lineWidth: 1.2)
+                )
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            }
+
+            // 3D Toggle Button
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                store.is3DMapEnabled.toggle()
+            } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "view.3d")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("3D")
+                        .font(YabaTypography.labelSmallBold)
+                }
+                .foregroundColor(store.is3DMapEnabled ? CaptainColors.creamDarkInk : CaptainColors.textPrimary)
+                .frame(width: 50, height: 50)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(store.is3DMapEnabled ? CaptainColors.cream : CaptainColors.surface.opacity(0.95))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(CaptainColors.cardBorder, lineWidth: 1.2)
+                )
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            }
+
+            // My Location Button
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                store.recenterMap()
+            } label: {
+                Image(systemName: "scope")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .frame(width: 50, height: 50)
+                    .background(Circle().fill(CaptainColors.surface.opacity(0.95)))
+                    .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
+                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            }
+
+            // Refresh button when Online (Screen 30)
+            if store.isOnline {
+                Button {
+                    CaptainSoundManager.shared.playInteractiveTap()
+                    Task {
+                        async let r: () = store.refreshRadar()
+                        async let h: () = store.loadDemandHotspots()
+                        _ = await (r, h)
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .frame(width: 50, height: 50)
+                        .background(Circle().fill(CaptainColors.surface.opacity(0.95)))
+                        .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
+                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                }
+            }
+        }
+    }
+
+    // Popover Card matching Screens 04, 05, 06
+    private var mapAppearancePopoverCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(language.tr("شكل الخريطة", "Map style"))
+                .font(YabaTypography.labelLargeBold)
+                .foregroundColor(CaptainColors.textMuted)
+                .padding(.horizontal, 4)
+
+            // Night / Day Mode
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                store.isDarkMap.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: store.isDarkMap ? "sun.max.fill" : "moon.fill")
+                        .foregroundColor(store.isDarkMap ? CaptainColors.amberGold : CaptainColors.cream)
+                    Text(
+                        store.isDarkMap
+                            ? language.tr("الوضع النهاري", "Day map")
+                            : language.tr("الوضع الليلي", "Night map")
+                    )
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    Spacer()
+                    Text(store.isDarkMap ? language.tr("ليلي", "Dark") : language.tr("نهاري", "Light"))
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(store.isDarkMap ? CaptainColors.greenBright : CaptainColors.cream)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(store.isDarkMap ? CaptainColors.greenTintBg : CaptainColors.card)
                         )
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(store.isDarkMap ? CaptainColors.greenBorder : CaptainColors.cardBorder, lineWidth: 1)
+                )
+            }
+
+            // 2D / 3D Mode
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                store.is3DMapEnabled.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "view.3d")
+                        .foregroundColor(store.is3DMapEnabled ? CaptainColors.greenBright : CaptainColors.cream)
+                    Text(
+                        store.is3DMapEnabled
+                            ? language.tr("التبديل إلى 2D", "Switch to 2D")
+                            : language.tr("تفعيل عرض 3D", "Enable 3D view")
+                    )
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    Spacer()
+                    Text(store.is3DMapEnabled ? "3D" : "2D")
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(store.is3DMapEnabled ? CaptainColors.greenBright : CaptainColors.cream)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(store.is3DMapEnabled ? CaptainColors.greenTintBg : CaptainColors.card)
+                        )
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(store.is3DMapEnabled ? CaptainColors.greenBorder : CaptainColors.cardBorder, lineWidth: 1)
+                )
+            }
+
+            // Ride Classes
+            Button {
+                CaptainSoundManager.shared.playInteractiveTap()
+                prepareClassesSheetDraft()
+                store.showMapAppearanceCard = false
+                store.showRadarClassesSheet = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundColor(CaptainColors.cream)
+                    Text(language.tr("فئات الطلبات", "Ride classes"))
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.cardBorder, lineWidth: 1))
+            }
+
+            // Zoom + / -
+            HStack(spacing: 8) {
+                Button {
+                    CaptainSoundManager.shared.playInteractiveTap()
+                    store.zoomMap(delta: 1)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                        Text(language.tr("تكبير", "Zoom in"))
+                    }
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                }
+
+                Button {
+                    CaptainSoundManager.shared.playInteractiveTap()
+                    store.zoomMap(delta: -1)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "minus")
+                        Text(language.tr("تصغير", "Zoom out"))
+                    }
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 244)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(CaptainColors.bgDeep.opacity(0.97))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(CaptainColors.cardBorder, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.38), radius: 14, y: 6)
+    }
+
+    // MARK: - Floating Go Online Double Ring Button (Screens 01-03, 29)
+
+    private var floatingGoOnlineButton: some View {
+        Button {
+            Task { await store.toggleOnline(true) }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(CaptainColors.textMuted.opacity(0.28))
+                    .frame(width: 96, height: 96)
+                Circle()
+                    .stroke(CaptainColors.textMuted.opacity(0.65), lineWidth: 1.5)
+                    .frame(width: 96, height: 96)
+                Circle()
+                    .fill(CaptainColors.bgDeep)
+                    .frame(width: 80, height: 80)
+                Circle()
+                    .stroke(CaptainColors.cream.opacity(0.85), lineWidth: 1.5)
+                    .frame(width: 80, height: 80)
+
+                if store.isTogglingOnline {
+                    ProgressView()
+                        .tint(CaptainColors.cream)
+                } else {
+                    Text(language.tr("انطلق", "Go"))
                         .font(YabaTypography.headlineSmall)
-                        .foregroundColor(palette.onSurface)
+                        .foregroundColor(CaptainColors.cream)
+                }
+            }
+        }
+        .disabled(store.isTogglingOnline)
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+    }
 
-                        Text(
-                            isOnline
-                                ? (isArabic ? "جاهز لاستقبال طلبات الركاب القريبة" : "Ready to receive nearby ride requests")
-                                : (isArabic ? "فعّل الاتصال للبدء باستقبال الطلبات" : "Go online to start receiving requests")
-                        )
-                        .font(YabaTypography.bodyMedium)
-                        .foregroundColor(palette.onSurfaceVariant)
+    // MARK: - Collapsible Bottom Cockpit Sheet (Screens 01-03, 29-32)
+
+    private var bottomCockpitSheet: some View {
+        let captainName = store.profileStatus?.fullName ?? store.currentSession?.fullName ?? language.tr("كابتن يابه", "YABA Captain")
+        let todayTrips = store.financialSummary?.today.completedTrips ?? 0
+        let todayNet = store.financialSummary?.today.netAfterRecordedFeesIqd ?? store.financialSummary?.today.grossTripRevenueIqd ?? 0
+        let acceptPct = store.profileStatus?.acceptanceRatePct ?? 100
+
+        return VStack(alignment: .leading, spacing: 14) {
+            // Drag Handle + Sheet Header
+            VStack(spacing: 10) {
+                Capsule()
+                    .fill(CaptainColors.textMuted.opacity(0.45))
+                    .frame(width: 40, height: 4)
+                    .padding(.top, 8)
+                    .onTapGesture {
+                        withAnimation(DesignSystem.Motion.sheetSpring) {
+                            store.bottomSheetDetent = store.bottomSheetDetent == .collapsed ? .half : .collapsed
+                        }
+                    }
+
+                HStack {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(store.isOnline ? CaptainColors.greenBright : CaptainColors.cream)
+                            .frame(width: 9, height: 9)
+                        Text(captainName)
+                            .font(YabaTypography.titleLargeExtraBold)
+                            .foregroundColor(CaptainColors.textPrimary)
                     }
 
                     Spacer()
 
-                    Circle()
-                        .fill(isOnline ? YabaColors.successGreen : YabaColors.mutedSlate)
-                        .frame(width: 14, height: 14)
-                }
-
-                YabaPrimaryButton(
-                    isOnline
-                        ? (isArabic ? "إيقاف استقبال الطلبات" : "Go Offline")
-                        : (isArabic ? "البدء بالعمل (متصل)" : "Go Online"),
-                    backgroundColor: isOnline ? YabaColors.dangerRed : YabaColors.turquoise
-                ) {
-                    isOnline.toggle()
+                    Button {
+                        withAnimation(DesignSystem.Motion.sheetSpring) {
+                            store.bottomSheetDetent = store.bottomSheetDetent == .collapsed ? .half : .collapsed
+                        }
+                    } label: {
+                        Image(systemName: store.bottomSheetDetent == .collapsed ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(CaptainColors.surfaceElevated))
+                            .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                    }
                 }
             }
-            .padding(20)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(palette.surface)
-                    .ignoresSafeArea(edges: .bottom)
+
+            if store.bottomSheetDetent == .half {
+                // 3 KPI Tiles Row (Screens 01, 02, 29, 30, 31)
+                HStack(spacing: 10) {
+                    sheetKpiCard(
+                        value: "\(todayTrips)",
+                        label: language.tr("رحلات اليوم", "Today trips"),
+                        valueColor: CaptainColors.textPrimary
+                    )
+                    sheetKpiCard(
+                        value: BaghdadPeriodClock.formatIqd(todayNet, language: language),
+                        label: language.tr("صافي اليوم", "Today net"),
+                        valueColor: CaptainColors.textPrimary
+                    )
+                    sheetKpiCard(
+                        value: "\(acceptPct)%",
+                        label: language.tr("نسبة القبول", "Acceptance"),
+                        valueColor: store.isOnline ? CaptainColors.greenBright : CaptainColors.textPrimary
+                    )
+                }
+
+                if let activeTrip = store.activeTrip {
+                    activeTripPanel(activeTrip)
+                } else if !store.isOnline {
+                    // Offline Action Card (Screen 01, 02, 29)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(language.tr("أنت غير متصل", "You are offline"))
+                                .font(YabaTypography.titleMediumExtraBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                            Text(language.tr("انطلق لبدء استقبال الطلبات القريبة", "Go online to receive nearby requests"))
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(CaptainColors.textMuted)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Button {
+                            Task { await store.toggleOnline(true) }
+                        } label: {
+                            Text(language.tr("انطلق الآن", "Go online"))
+                                .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(CaptainColors.creamDarkInk)
+                                .padding(.horizontal, 18)
+                                .frame(height: 44)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(store.isTogglingOnline ? CaptainColors.card : CaptainColors.cream)
+                                )
+                        }
+                        .disabled(store.isTogglingOnline)
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(CaptainColors.surfaceElevated))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 12) {
+                            if !store.radarSnapshot.requests.isEmpty {
+                                incomingRadarRequestsSection
+                            } else {
+                                // Waiting strip with radar icon (Screens 30, 31)
+                                HStack(spacing: 10) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .foregroundColor(CaptainColors.textMuted)
+                                    Text(language.tr("بانتظار طلبات قريبة...", "Waiting for nearby requests..."))
+                                        .font(YabaTypography.titleSmallBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                            }
+
+                            // Live Demand Hotspots Card (Screen 31)
+                            demandHotspotsCard
+                        }
+                    }
+                    .frame(maxHeight: 270)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(
+            CaptainTopRoundedShape(radius: 24)
+                .fill(CaptainColors.bgDeep.opacity(0.98))
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .overlay(
+            CaptainTopRoundedShape(radius: 24)
+                .stroke(CaptainColors.cardBorder, lineWidth: 1)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    private func sheetKpiCard(value: String, label: String, valueColor: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(YabaTypography.titleMediumExtraBold)
+                .foregroundColor(valueColor)
+                .yabaTabularNumerals()
+                .lineLimit(1)
+            Text(label)
+                .font(YabaTypography.labelSmall)
+                .foregroundColor(CaptainColors.textMuted)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1))
+    }
+
+    // MARK: - Demand Hotspots Card (Screen 31)
+
+    private var demandHotspotsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(CaptainColors.greenBright)
+                            .frame(width: 8, height: 8)
+                        Text(language.tr("مناطق الطلب المباشر (أعلى 3)", "Live Demand Hotspots (Top 3)"))
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                    }
+                    Text(language.tr("الطلب الحالي المباشر", "Live current demand"))
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(CaptainColors.greenBright)
+                }
+                Spacer()
+                Button {
+                    CaptainSoundManager.shared.playInteractiveTap()
+                    Task { await store.loadDemandHotspots() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .frame(width: 34, height: 34)
+                }
+            }
+
+            // Mode switcher: الأكثر طلباً | الأنسب إليّ
+            HStack(spacing: 8) {
+                ForEach(HotspotMode.allCases, id: \.self) { mode in
+                    let selected = store.hotspotsMode == mode
+                    Button {
+                        CaptainSoundManager.shared.playInteractiveTap()
+                        store.hotspotsMode = mode
+                        Task { await store.loadDemandHotspots() }
+                    } label: {
+                        Text(mode.title(for: language))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(selected ? CaptainColors.textPrimary : CaptainColors.textMuted)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(selected ? CaptainColors.surfaceElevated : CaptainColors.bgDeep)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(selected ? CaptainColors.cream : CaptainColors.cardBorder, lineWidth: 1.2)
+                            )
+                    }
+                }
+            }
+
+            // Service Filter Chips: الكل | تكسي
+            HStack(spacing: 8) {
+                ForEach([HotspotServiceFilter.all, HotspotServiceFilter.taxi], id: \.self) { filter in
+                    let selected = store.hotspotsServiceFilter == filter
+                    Button {
+                        CaptainSoundManager.shared.playInteractiveTap()
+                        store.hotspotsServiceFilter = filter
+                        Task { await store.loadDemandHotspots() }
+                    } label: {
+                        Text(filter.title(for: language))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(selected ? CaptainColors.textPrimary : CaptainColors.textMuted)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(selected ? CaptainColors.surfaceElevated : CaptainColors.bgDeep)
+                            )
+                            .overlay(
+                                Capsule().stroke(selected ? CaptainColors.cream : CaptainColors.cardBorder, lineWidth: 1)
+                            )
+                    }
+                }
+                Spacer()
+            }
+
+            if store.isLoadingHotspots {
+                HStack {
+                    Spacer()
+                    ProgressView().tint(CaptainColors.cream)
+                    Spacer()
+                }
+                .padding(.vertical, 12)
+            } else if let err = store.hotspotsError, !err.isEmpty {
+                HStack {
+                    Text(language.tr("تعذر تحميل مناطق الطلب حالياً.", "Unable to load hotspots right now."))
+                        .font(YabaTypography.bodySmall)
+                        .foregroundColor(CaptainColors.redSoftInk)
+                    Spacer()
+                    Button(language.tr("إعادة المحاولة", "Retry")) {
+                        Task { await store.loadDemandHotspots() }
+                    }
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.cream)
+                }
+            } else if let snapshot = store.hotspotsSnapshot, !snapshot.zones.isEmpty {
+                ForEach(snapshot.zones) { zone in
+                    HStack(spacing: 10) {
+                        Text("\(zone.rank)")
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(CaptainColors.amberGold))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(zone.zoneNameAr)
+                                .font(YabaTypography.titleSmallBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                                .lineLimit(1)
+                            Text(
+                                language.tr(
+                                    "\(zone.waitingRequestsCount) طلب بانتظار كابتن",
+                                    "\(zone.waitingRequestsCount) live requests"
+                                )
+                            )
+                            .font(YabaTypography.labelSmall)
+                            .foregroundColor(CaptainColors.greenBright)
+                        }
+                        Spacer()
+                        Button {
+                            openExternalNavigation(lat: zone.lat, lng: zone.lng)
+                        } label: {
+                            Text(language.tr("افتح الطريق", "Navigate"))
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(CaptainColors.creamDarkInk)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(CaptainColors.cream))
+                        }
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
+                }
+            } else {
+                Text(language.tr("لا توجد مناطق مزدحمة كافية حالياً في محافظتك.", "No hotspot zones right now in your area."))
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(CaptainColors.textMuted)
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CaptainColors.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1))
+    }
+
+    // MARK: - Live Radar Requests & Active Trip Panels
+
+    private var incomingRadarRequestsSection: some View {
+        VStack(spacing: 10) {
+            ForEach(store.radarSnapshot.requests.prefix(3)) { req in
+                CaptainDarkCard(background: CaptainColors.surfaceElevated, cornerRadius: 16, padding: 14) {
+                    HStack {
+                        Text(req.classNameAr)
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(CaptainColors.cream))
+                        Spacer()
+                        if let fare = req.fareIqd {
+                            Text(BaghdadPeriodClock.formatIqd(fare, language: language))
+                                .font(YabaTypography.titleMediumExtraBold)
+                                .foregroundColor(CaptainColors.greenBright)
+                                .yabaTabularNumerals()
+                        }
+                    }
+
+                    Text(req.pickupArea ?? language.tr("نقطة انطلاق قريبة", "Nearby pickup"))
+                        .font(YabaTypography.titleSmallBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .lineLimit(1)
+
+                    if let drop = req.dropoffArea, !drop.isEmpty {
+                        Text(language.tr("إلى: \(drop)", "To: \(drop)"))
+                            .font(YabaTypography.bodySmall)
+                            .foregroundColor(CaptainColors.textMuted)
+                            .lineLimit(1)
+                    }
+
+                    Button {
+                        Task { await store.acceptRadarTrip(req.tripId) }
+                    } label: {
+                        HStack {
+                            if store.isAcceptingTripId == req.tripId {
+                                ProgressView().tint(CaptainColors.creamDarkInk)
+                            } else {
+                                Text(language.tr("قبول الطلب", "Accept Request"))
+                                    .font(YabaTypography.titleSmallExtraBold)
+                            }
+                        }
+                        .foregroundColor(CaptainColors.creamDarkInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                    }
+                    .disabled(store.isAcceptingTripId != nil)
+                }
+            }
+        }
+    }
+
+    private func activeTripPanel(_ trip: ActiveTripSummary) -> some View {
+        let pickupLabel = language == .english && !trip.pickup.addressEn.isEmpty
+            ? trip.pickup.addressEn
+            : trip.pickup.addressAr
+        let dropoffLabel = language == .english && !trip.dropoff.addressEn.isEmpty
+            ? trip.dropoff.addressEn
+            : trip.dropoff.addressAr
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(trip.stage.localizedTitle(for: language))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(CaptainColors.greenBright)
+                Spacer()
+                Text(BaghdadPeriodClock.formatIqd(trip.fareIqd, language: language))
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(CaptainColors.cream)
+                    .yabaTabularNumerals()
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(language.tr("من: \(pickupLabel)", "From: \(pickupLabel)"))
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .lineLimit(1)
+                Text(language.tr("إلى: \(dropoffLabel)", "To: \(dropoffLabel)"))
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(CaptainColors.textMuted)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
+                    if target.lat != 0 || target.lng != 0 {
+                        openExternalNavigation(lat: target.lat, lng: target.lng)
+                    }
+                } label: {
+                    Label(language.tr("الملاحة", "Navigate"), systemImage: "location.fill")
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                }
+
+                Button {
+                    Task { await store.loadTripChatMessages() }
+                    showTripChatSheet = true
+                } label: {
+                    Label(language.tr("المحادثة", "Chat"), systemImage: "message.fill")
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                }
+
+                Button {
+                    showCancelTripSheet = true
+                } label: {
+                    Text(language.tr("إلغاء", "Cancel"))
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(CaptainColors.redSoftInk)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                }
+            }
+
+            // Next Stage CTA
+            let actionSpec: (action: String, label: String)? = {
+                switch trip.stage {
+                case .accepted:
+                    return ("arrive", language.tr("وصلت لنقطة الانطلاق", "Arrived at Pickup"))
+                case .arrived:
+                    return ("start", language.tr("بدء الرحلة", "Start Trip"))
+                case .inProgress:
+                    return ("complete", language.tr("إنهاء الرحلة", "Complete Trip"))
+                default:
+                    return nil
+                }
+            }()
+
+            if let spec = actionSpec {
+                Button {
+                    Task { await store.transitionActiveTrip(action: spec.action) }
+                } label: {
+                    Text(spec.label)
+                        .font(YabaTypography.titleMediumExtraBold)
+                        .foregroundColor(CaptainColors.creamDarkInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 16).fill(CaptainColors.surfaceElevated))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(CaptainColors.greenBorder, lineWidth: 1))
+    }
+
+    // MARK: - Ride Categories Sheet (Screen 07)
+
+    private var radarClassesBottomSheet: some View {
+        let classes = store.radarClasses.classes
+        let vehicleLabel = store.radarClasses.vehicleLabel ?? language.tr("مركبة معتمدة", "Approved vehicle")
+        let seats = store.radarClasses.seatCount ?? 4
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(language.tr("فئات الطلبات", "Ride classes"))
+                .font(YabaTypography.headlineSmall)
+                .foregroundColor(CaptainColors.textPrimary)
+
+            Text(
+                language.tr(
+                    "المركبة: \(seats) مقاعد • \(vehicleLabel)\nتظهر هنا فقط الفئات التي اعتمدتها الإدارة لمركبتك.",
+                    "Vehicle: \(seats) seats • \(vehicleLabel)\nOnly admin-approved classes for your vehicle are shown."
+                )
             )
-            .shadow(color: .black.opacity(0.12), radius: 16, y: -4)
+            .font(YabaTypography.bodyMedium)
+            .foregroundColor(CaptainColors.textMuted)
+
+            Button {
+                draftSelectAllClasses.toggle()
+                if draftSelectAllClasses {
+                    draftSelectedClasses = Set(classes.map(\.code))
+                }
+            } label: {
+                HStack {
+                    Text(language.tr("كل الفئات المعتمدة", "All approved classes"))
+                        .font(YabaTypography.titleMedium)
+                        .foregroundColor(CaptainColors.textPrimary)
+                    Spacer()
+                    Image(systemName: draftSelectAllClasses ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 20))
+                        .foregroundColor(draftSelectAllClasses ? CaptainColors.cream : CaptainColors.textMuted)
+                }
+                .padding(.vertical, 6)
+            }
+
+            Divider().background(CaptainColors.cardBorder)
+
+            ForEach(classes) { option in
+                let isSelected = draftSelectAllClasses || draftSelectedClasses.contains(option.code)
+                Button {
+                    if draftSelectAllClasses {
+                        draftSelectAllClasses = false
+                        draftSelectedClasses = Set(classes.map(\.code).filter { $0 != option.code })
+                    } else if draftSelectedClasses.contains(option.code) {
+                        draftSelectedClasses.remove(option.code)
+                    } else {
+                        draftSelectedClasses.insert(option.code)
+                        if draftSelectedClasses.count == classes.count {
+                            draftSelectAllClasses = true
+                        }
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(language.tr(option.nameAr, option.nameEn))
+                                .font(YabaTypography.titleSmallBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                            Text(language.tr("حتى \(option.maxPassengers) ركاب", "Up to \(option.maxPassengers) passengers"))
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(CaptainColors.textMuted)
+                        }
+                        Spacer()
+                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 20))
+                            .foregroundColor(isSelected ? CaptainColors.cream : CaptainColors.textMuted)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                Task {
+                    let payload: [String]? = draftSelectAllClasses ? nil : Array(draftSelectedClasses)
+                    await store.saveRadarClasses(selectedCodes: payload)
+                }
+            } label: {
+                HStack {
+                    if store.isSavingRadarClasses {
+                        ProgressView().tint(CaptainColors.creamDarkInk)
+                    } else {
+                        Text(language.tr("تم", "Done"))
+                            .font(YabaTypography.titleMediumExtraBold)
+                    }
+                }
+                .foregroundColor(CaptainColors.creamDarkInk)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.cream))
+            }
+            .disabled(store.isSavingRadarClasses)
         }
-        .sheet(isPresented: $showDocumentsSheet) {
-            CaptainDocumentsPlaceholderView()
+        .padding(20)
+        .background(CaptainColors.surface.ignoresSafeArea())
+        .environment(\.layoutDirection, language.layoutDirection)
+    }
+
+    private var cancelTripReasonSheet: some View {
+        let reasons: [(code: String, ar: String, en: String)] = [
+            ("emergency_vehicle", "عطل مفاجئ في المركبة", "Vehicle issue"),
+            ("passenger_no_show", "لم يظهر الراكب في نقطة الالتقاء", "Passenger no-show"),
+            ("passenger_asked", "الراكب طلب الإلغاء", "Passenger asked to cancel"),
+            ("other", "سبب آخر", "Other reason")
+        ]
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(language.tr("إلغاء الرحلة", "Cancel Trip"))
+                .font(YabaTypography.headlineSmall)
+                .foregroundColor(CaptainColors.textPrimary)
+
+            ForEach(reasons, id: \.code) { r in
+                Button {
+                    cancelReasonCode = r.code
+                } label: {
+                    HStack {
+                        Image(systemName: cancelReasonCode == r.code ? "largecircle.fill.circle" : "circle")
+                            .foregroundColor(cancelReasonCode == r.code ? CaptainColors.cream : CaptainColors.textMuted)
+                        Text(language.tr(r.ar, r.en))
+                            .font(YabaTypography.bodyMediumBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.card))
+                }
+            }
+
+            TextField(language.tr("ملاحظة اختيارية...", "Optional note..."), text: $cancelNote)
+                .font(YabaTypography.bodyMedium)
+                .foregroundColor(CaptainColors.textPrimary)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
+
+            Button {
+                showCancelTripSheet = false
+                Task {
+                    await store.transitionActiveTrip(action: "cancel", reason: cancelNote.isEmpty ? cancelReasonCode : cancelNote)
+                    cancelNote = ""
+                }
+            } label: {
+                Text(language.tr("تأكيد الإلغاء", "Confirm Cancellation"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redDanger))
+            }
         }
+        .padding(20)
+        .background(CaptainColors.surface.ignoresSafeArea())
+        .environment(\.layoutDirection, language.layoutDirection)
+    }
+
+    private func prepareClassesSheetDraft() {
+        draftSelectAllClasses = store.radarClasses.allSelected
+        draftSelectedClasses = Set(store.radarClasses.selectedCodes)
+    }
+
+    private func openExternalNavigation(lat: Double, lng: Double) {
+        if let url = URL(string: "http://maps.apple.com/?daddr=\(lat),\(lng)&dirflg=d") {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+private struct CaptainTopRoundedShape: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let bezier = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: [.topLeft, .topRight],
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(bezier.cgPath)
+    }
+}
+
+private struct CaptainTripChatSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.yabaLanguage) private var language
+    @EnvironmentObject private var store: CaptainStore
+    @State private var draft = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(store.tripChatMessages) { msg in
+                            let isMe = msg.senderId == store.currentSession?.userId
+                            HStack {
+                                if isMe { Spacer(minLength: 40) }
+                                Text(msg.body)
+                                    .font(YabaTypography.bodyMedium)
+                                    .foregroundColor(isMe ? CaptainColors.creamDarkInk : CaptainColors.textPrimary)
+                                    .padding(12)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 14)
+                                            .fill(isMe ? CaptainColors.cream : CaptainColors.card)
+                                    )
+                                if !isMe { Spacer(minLength: 40) }
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+
+                HStack(spacing: 8) {
+                    TextField(language.tr("اكتب رسالة للراكب...", "Message passenger..."), text: $draft)
+                        .font(YabaTypography.bodyMedium)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
+
+                    Button {
+                        let text = draft
+                        draft = ""
+                        Task { await store.sendTripChatMessage(text) }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(CaptainColors.cream))
+                    }
+                    .disabled(store.isSendingTripChat || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(12)
+                .background(CaptainColors.surface)
+            }
+            .background(CaptainColors.bgDeep.ignoresSafeArea())
+            .navigationTitle(language.tr("محادثة الرحلة", "Trip Chat"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.tr("إغلاق", "Close")) { dismiss() }
+                }
+            }
+        }
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }

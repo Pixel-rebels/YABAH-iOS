@@ -1,0 +1,417 @@
+import CoreLocation
+import MapKit
+import SwiftUI
+import UIKit
+import YabaCore
+
+/// Stable MKMapView wrapper for YabaCaptain supporting:
+/// - Day/Night map style (`overrideUserInterfaceStyle` + optional Mapbox tile overlay when token exists)
+/// - 2D / 3D camera pitch (`0°` vs `58°` with buildings)
+/// - Zoom in / out deltas & explicit recenter without recreating map or causing white-screen flashes during drag
+/// - Custom double-ring Captain Car pin + nearby radar pins + active trip markers
+struct CaptainInteractiveMapView: UIViewRepresentable {
+    let captainCoordinate: CLLocationCoordinate2D
+    let isDarkMap: Bool
+    let is3DEnabled: Bool
+    let isOnline: Bool
+    let radarRequests: [RadarRequestItem]
+    let selectedRequestId: String?
+    let hotspots: [DemandHotspotZone]
+    let activeTrip: ActiveTripSummary?
+    let recenterNonce: Int
+    let zoomDeltaNonce: Int
+    let zoomStep: Double
+    let onSelectRadarRequest: (String) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelectRadarRequest: onSelectRadarRequest)
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.delegate = context.coordinator
+        map.showsUserLocation = false
+        map.showsCompass = false
+        map.showsScale = false
+        map.showsBuildings = true
+        map.isPitchEnabled = true
+        map.isRotateEnabled = true
+        map.overrideUserInterfaceStyle = isDarkMap ? .dark : .light
+
+        let safeCoord = validatedCoord(captainCoordinate)
+        let camera = MKMapCamera(
+            lookingAtCenter: safeCoord,
+            fromDistance: is3DEnabled ? 850 : 1400,
+            pitch: is3DEnabled ? 58 : 0,
+            heading: 0
+        )
+        map.setCamera(camera, animated: false)
+        context.coordinator.applyAppearance(on: map, isDark: isDarkMap, is3D: is3DEnabled, animated: false)
+        context.coordinator.syncAnnotations(
+            on: map,
+            captainCoordinate: safeCoord,
+            requests: radarRequests,
+            hotspots: hotspots,
+            activeTrip: activeTrip
+        )
+        context.coordinator.lastRecenterNonce = recenterNonce
+        context.coordinator.lastZoomDeltaNonce = zoomDeltaNonce
+        return map
+    }
+
+    func updateUIView(_ mapView: MKMapView, context: Context) {
+        let coord = context.coordinator
+        coord.onSelectRadarRequest = onSelectRadarRequest
+
+        // Never reset camera during user pan/drag; apply style & camera changes ONLY when explicit controls change.
+        if coord.lastIsDark != isDarkMap || coord.lastIs3D != is3DEnabled {
+            coord.applyAppearance(on: mapView, isDark: isDarkMap, is3D: is3DEnabled, animated: true)
+        }
+
+        let safeCoord = validatedCoord(captainCoordinate)
+        if coord.lastRecenterNonce != recenterNonce {
+            coord.lastRecenterNonce = recenterNonce
+            let currentDist = max(350, min(8000, mapView.camera.centerCoordinateDistance))
+            let cam = MKMapCamera(
+                lookingAtCenter: safeCoord,
+                fromDistance: currentDist,
+                pitch: is3DEnabled ? 58 : 0,
+                heading: mapView.camera.heading
+            )
+            mapView.setCamera(cam, animated: true)
+        }
+
+        if coord.lastZoomDeltaNonce != zoomDeltaNonce {
+            coord.lastZoomDeltaNonce = zoomDeltaNonce
+            let current = mapView.camera.copy() as? MKMapCamera ?? MKMapCamera()
+            let factor = zoomStep > 0 ? 0.68 : 1.45
+            current.centerCoordinateDistance = max(250, min(40_000, current.centerCoordinateDistance * factor))
+            mapView.setCamera(current, animated: true)
+        }
+
+        coord.syncAnnotations(
+            on: mapView,
+            captainCoordinate: safeCoord,
+            requests: radarRequests,
+            hotspots: hotspots,
+            activeTrip: activeTrip
+        )
+    }
+
+    private func validatedCoord(_ raw: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        guard CLLocationCoordinate2DIsValid(raw),
+              raw.latitude.isFinite, raw.longitude.isFinite,
+              abs(raw.latitude) > 0.001 || abs(raw.longitude) > 0.001 else {
+            return GeoMath.baghdadCenter.coordinate
+        }
+        return raw
+    }
+
+    // MARK: - Coordinator
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var onSelectRadarRequest: (String) -> Void
+        var lastIsDark: Bool?
+        var lastIs3D: Bool?
+        var lastRecenterNonce: Int = 0
+        var lastZoomDeltaNonce: Int = 0
+
+        private var captainAnnotation: CaptainVehicleAnnotation?
+        private var currentRequestIds: [String] = []
+        private var currentHotspotIds: [String] = []
+        private var currentTripId: String?
+        private var activeTileOverlay: MKTileOverlay?
+
+        init(onSelectRadarRequest: @escaping (String) -> Void) {
+            self.onSelectRadarRequest = onSelectRadarRequest
+        }
+
+        func applyAppearance(on mapView: MKMapView, isDark: Bool, is3D: Bool, animated: Bool) {
+            let darkChanged = (lastIsDark != isDark)
+            let pitchChanged = (lastIs3D != is3D)
+            lastIsDark = isDark
+            lastIs3D = is3D
+
+            mapView.overrideUserInterfaceStyle = isDark ? .dark : .light
+            let config = MKStandardMapConfiguration(elevationStyle: is3D ? .realistic : .flat)
+            config.showsTraffic = true
+            mapView.preferredConfiguration = config
+            mapView.showsBuildings = true
+
+            if darkChanged {
+                if let existing = activeTileOverlay {
+                    mapView.removeOverlay(existing)
+                    activeTileOverlay = nil
+                }
+                if let token = Self.resolvedMapboxToken() {
+                    let styleId = isDark ? "mapbox/dark-v11" : "mapbox/streets-v12"
+                    let template = "https://api.mapbox.com/styles/v1/\(styleId)/tiles/256/{z}/{x}/{y}@2x?access_token=\(token)"
+                    let overlay = MKTileOverlay(urlTemplate: template)
+                    overlay.canReplaceMapContent = true
+                    overlay.maximumZ = 20
+                    mapView.addOverlay(overlay, level: .aboveLabels)
+                    activeTileOverlay = overlay
+                }
+            }
+
+            if pitchChanged {
+                let cam = mapView.camera.copy() as? MKMapCamera ?? MKMapCamera()
+                cam.pitch = is3D ? 58 : 0
+                if is3D && cam.centerCoordinateDistance > 1600 {
+                    cam.centerCoordinateDistance = 900
+                }
+                mapView.setCamera(cam, animated: animated)
+            }
+        }
+
+        func syncAnnotations(
+            on mapView: MKMapView,
+            captainCoordinate: CLLocationCoordinate2D,
+            requests: [RadarRequestItem],
+            hotspots: [DemandHotspotZone],
+            activeTrip: ActiveTripSummary?
+        ) {
+            if let existingCap = captainAnnotation {
+                if abs(existingCap.coordinate.latitude - captainCoordinate.latitude) > 0.00001
+                    || abs(existingCap.coordinate.longitude - captainCoordinate.longitude) > 0.00001 {
+                    existingCap.coordinate = captainCoordinate
+                }
+            } else {
+                let cap = CaptainVehicleAnnotation(coordinate: captainCoordinate)
+                captainAnnotation = cap
+                mapView.addAnnotation(cap)
+            }
+
+            let newReqIds = requests.map(\.tripId)
+            let newHotIds = hotspots.map(\.zoneId)
+            let newTripId = activeTrip?.tripId
+
+            if newReqIds != currentRequestIds || newHotIds != currentHotspotIds || newTripId != currentTripId {
+                currentRequestIds = newReqIds
+                currentHotspotIds = newHotIds
+                currentTripId = newTripId
+
+                let toRemove = mapView.annotations.filter { !($0 is CaptainVehicleAnnotation) }
+                mapView.removeAnnotations(toRemove)
+                let routeOverlays = mapView.overlays.filter { $0 is MKPolyline }
+                mapView.removeOverlays(routeOverlays)
+
+                if let trip = activeTrip {
+                    let pLat = trip.pickup.lat
+                    let pLng = trip.pickup.lng
+                    if pLat != 0 || pLng != 0 {
+                        let pick = CaptainMarkerAnnotation(
+                            coordinate: CLLocationCoordinate2D(latitude: pLat, longitude: pLng),
+                            title: trip.pickup.addressAr,
+                            kind: .pickup
+                        )
+                        mapView.addAnnotation(pick)
+                        let dLat = trip.dropoff.lat
+                        let dLng = trip.dropoff.lng
+                        if dLat != 0 || dLng != 0 {
+                            let drop = CaptainMarkerAnnotation(
+                                coordinate: CLLocationCoordinate2D(latitude: dLat, longitude: dLng),
+                                title: trip.dropoff.addressAr,
+                                kind: .dropoff
+                            )
+                            mapView.addAnnotation(drop)
+                            let coords = [
+                                CLLocationCoordinate2D(latitude: pLat, longitude: pLng),
+                                CLLocationCoordinate2D(latitude: dLat, longitude: dLng)
+                            ]
+                            let line = MKPolyline(coordinates: coords, count: 2)
+                            mapView.addOverlay(line, level: .aboveRoads)
+                        }
+                    }
+                } else {
+                    for req in requests {
+                        let ann = CaptainMarkerAnnotation(
+                            coordinate: CLLocationCoordinate2D(latitude: req.approxLat, longitude: req.approxLng),
+                            title: req.pickupArea ?? req.classNameAr,
+                            kind: .radarRequest(tripId: req.tripId)
+                        )
+                        mapView.addAnnotation(ann)
+                    }
+                    for zone in hotspots {
+                        let ann = CaptainMarkerAnnotation(
+                            coordinate: CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng),
+                            title: "\(zone.zoneNameAr) (\(zone.waitingRequestsCount))",
+                            kind: .hotspot(rank: zone.rank)
+                        )
+                        mapView.addAnnotation(ann)
+                    }
+                }
+            }
+        }
+
+        private static func resolvedMapboxToken() -> String? {
+            guard let raw = Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String else {
+                return nil
+            }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  trimmed.hasPrefix("pk.") || trimmed.hasPrefix("sk."),
+                  !trimmed.contains("YOUR_") else {
+                return nil
+            }
+            return trimmed
+        }
+
+        // MARK: - MKMapViewDelegate
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let tile = overlay as? MKTileOverlay {
+                return MKTileOverlayRenderer(tileOverlay: tile)
+            }
+            if let polyline = overlay as? MKPolyline {
+                let renderer = MKPolylineRenderer(polyline: polyline)
+                renderer.strokeColor = UIColor(red: 0.08, green: 0.52, blue: 0.35, alpha: 0.92)
+                renderer.lineWidth = 5
+                renderer.lineCap = .round
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is CaptainVehicleAnnotation {
+                let id = "captain_vehicle_puck"
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
+                    ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = annotation
+                view.image = Self.makeCaptainCarPuckImage()
+                view.canShowCallout = false
+                view.centerOffset = .zero
+                return view
+            }
+
+            if let marker = annotation as? CaptainMarkerAnnotation {
+                let id = "captain_pin_marker"
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
+                    ?? MKAnnotationView(annotation: marker, reuseIdentifier: id)
+                view.annotation = marker
+                view.canShowCallout = true
+                view.image = Self.makePinImage(kind: marker.kind)
+                view.centerOffset = CGPoint(x: 0, y: -14)
+                return view
+            }
+            return nil
+        }
+
+        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            if let marker = view.annotation as? CaptainMarkerAnnotation,
+               case .radarRequest(let tripId) = marker.kind {
+                onSelectRadarRequest(tripId)
+            }
+        }
+
+        private static func makeCaptainCarPuckImage() -> UIImage {
+            let size = CGSize(width: 68, height: 68)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            return renderer.image { ctx in
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+
+                // Soft outer translucent champagne halo
+                UIColor(red: 0.95, green: 0.90, blue: 0.82, alpha: 0.28).setFill()
+                UIBezierPath(ovalIn: CGRect(x: 4, y: 4, width: 60, height: 60)).fill()
+
+                UIColor(red: 0.85, green: 0.77, blue: 0.61, alpha: 0.75).setStroke()
+                let ring = UIBezierPath(ovalIn: CGRect(x: 4, y: 4, width: 60, height: 60))
+                ring.lineWidth = 1.6
+                ring.stroke()
+
+                // Blue GPS core dot
+                UIColor(red: 0.11, green: 0.45, blue: 0.96, alpha: 0.9).setFill()
+                UIBezierPath(ovalIn: CGRect(x: 16, y: 16, width: 36, height: 36)).fill()
+
+                // White stylized top-down car chassis
+                let carRect = CGRect(x: center.x - 10, y: center.y - 16, width: 20, height: 32)
+                let carBody = UIBezierPath(roundedRect: carRect, cornerRadius: 6)
+                UIColor.white.setFill()
+                carBody.fill()
+                UIColor(red: 0.15, green: 0.15, blue: 0.16, alpha: 1.0).setStroke()
+                carBody.lineWidth = 1.2
+                carBody.stroke()
+
+                // Windshield + rear glass
+                UIColor(red: 0.16, green: 0.22, blue: 0.26, alpha: 1.0).setFill()
+                UIBezierPath(roundedRect: CGRect(x: center.x - 7, y: center.y - 9, width: 14, height: 7), cornerRadius: 2).fill()
+                UIBezierPath(roundedRect: CGRect(x: center.x - 6, y: center.y + 4, width: 12, height: 5), cornerRadius: 2).fill()
+
+                // Tail lights
+                UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0).setFill()
+                UIBezierPath(roundedRect: CGRect(x: center.x - 8, y: center.y + 13, width: 5, height: 2.5), cornerRadius: 1).fill()
+                UIBezierPath(roundedRect: CGRect(x: center.x + 3, y: center.y + 13, width: 5, height: 2.5), cornerRadius: 1).fill()
+
+                _ = ctx
+            }
+        }
+
+        private static func makePinImage(kind: CaptainMarkerAnnotation.Kind) -> UIImage {
+            let size = CGSize(width: 34, height: 34)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            return renderer.image { _ in
+                let fill: UIColor
+                let label: String
+                switch kind {
+                case .radarRequest:
+                    fill = UIColor(red: 0.95, green: 0.90, blue: 0.82, alpha: 1.0)
+                    label = "•"
+                case .hotspot(let rank):
+                    fill = UIColor(red: 0.98, green: 0.75, blue: 0.14, alpha: 1.0)
+                    label = "\(rank)"
+                case .pickup:
+                    fill = UIColor(red: 0.08, green: 0.52, blue: 0.35, alpha: 1.0)
+                    label = "P"
+                case .dropoff:
+                    fill = UIColor(red: 0.72, green: 0.54, blue: 0.29, alpha: 1.0)
+                    label = "D"
+                }
+
+                UIColor(white: 0.08, alpha: 1.0).setStroke()
+                let circle = UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 28, height: 28))
+                fill.setFill()
+                circle.fill()
+                circle.lineWidth = 2.2
+                circle.stroke()
+
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.boldSystemFont(ofSize: 13),
+                    .foregroundColor: UIColor(white: 0.08, alpha: 1.0)
+                ]
+                let ns = label as NSString
+                let textSize = ns.size(withAttributes: attrs)
+                ns.draw(
+                    at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2),
+                    withAttributes: attrs
+                )
+            }
+        }
+    }
+}
+
+final class CaptainVehicleAnnotation: NSObject, MKAnnotation {
+    dynamic var coordinate: CLLocationCoordinate2D
+    init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+    }
+}
+
+final class CaptainMarkerAnnotation: NSObject, MKAnnotation {
+    enum Kind {
+        case radarRequest(tripId: String)
+        case hotspot(rank: Int)
+        case pickup
+        case dropoff
+    }
+
+    let coordinate: CLLocationCoordinate2D
+    let title: String?
+    let kind: Kind
+
+    init(coordinate: CLLocationCoordinate2D, title: String?, kind: Kind) {
+        self.coordinate = coordinate
+        self.title = title
+        self.kind = kind
+    }
+}

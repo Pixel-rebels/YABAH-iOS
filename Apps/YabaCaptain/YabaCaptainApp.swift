@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 import YabaCore
 
 @main
 struct YabaCaptainApp: App {
-    @StateObject private var sessionStore = CaptainSessionStore()
+    @StateObject private var store = CaptainStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         YabaTypography.registerBundledFontsIfNeeded()
@@ -11,55 +13,161 @@ struct YabaCaptainApp: App {
 
     var body: some Scene {
         WindowGroup {
-            YabaTheme(language: sessionStore.language) {
-                Group {
-                    if sessionStore.currentSession != nil {
-                        CaptainHomeView()
-                            .environmentObject(sessionStore)
-                    } else {
-                        CaptainAuthView()
-                            .environmentObject(sessionStore)
+            YabaTheme(language: store.language, colorScheme: .dark) {
+                ZStack {
+                    rootContent
+
+                    if case .authenticated = store.rootGate, store.isDrawerOpen {
+                        Color.black.opacity(0.55)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(DesignSystem.Motion.sheetSpring) {
+                                    store.isDrawerOpen = false
+                                }
+                            }
+                            .transition(.opacity)
+
+                        HStack(spacing: 0) {
+                            CaptainNavigationDrawerView()
+                                .environmentObject(store)
+                                .frame(width: min(320, UIScreen.main.bounds.width * 0.82))
+                            Spacer(minLength: 0)
+                        }
+                        .transition(.move(edge: store.language.isRTL ? .leading : .trailing))
+                        .zIndex(20)
+                    }
+
+                    if let toast = store.toastMessage {
+                        VStack {
+                            Spacer()
+                            CaptainBannerToast(message: toast, isError: store.toastIsError) {
+                                store.toastMessage = nil
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 22)
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .zIndex(30)
                     }
                 }
+                .animation(DesignSystem.Motion.sheetSpring, value: store.isDrawerOpen)
                 .task {
-                    await sessionStore.restoreSession()
+                    await store.bootstrap()
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active, case .authenticated = store.rootGate {
+                        Task { await store.refreshCaptainStatus() }
+                    }
                 }
             }
         }
     }
-}
 
-@MainActor
-final class CaptainSessionStore: ObservableObject {
-    @Published var currentSession: UserSession?
-    @Published var language: YabaAppLanguage = .arabic
+    @ViewBuilder
+    private var rootContent: some View {
+        switch store.rootGate {
+        case .splash:
+            CaptainSplashScreen()
 
-    let config: YabaConfig
-    let apiClient: ApiClient
-    let realtimeClient: PhoenixWebSocketClient
+        case .unauthenticated:
+            CaptainAuthView()
+                .environmentObject(store)
 
-    init() {
-        let cfg = YabaConfig(
-            environment: .dev,
-            appTarget: .captain,
-            bundleIdentifier: "Captain.Yaba.Taxi"
-        )
-        let client = ApiClient(config: cfg)
-        self.config = cfg
-        self.apiClient = client
-        self.realtimeClient = PhoenixWebSocketClient(
-            config: cfg,
-            authInterceptor: client.authInterceptor
-        )
+        case .maintenance(let titleAr, let messageAr):
+            CaptainGateActionScreen(
+                icon: "wrench.and.screwdriver.fill",
+                iconColor: CaptainColors.amberGold,
+                title: titleAr,
+                message: messageAr,
+                primaryTitle: store.language.tr("إعادة التحقق", "Retry")
+            ) {
+                Task { await store.bootstrap() }
+            }
+
+        case .forceUpdate(let messageAr, let storeUrl):
+            CaptainGateActionScreen(
+                icon: "arrow.down.circle.fill",
+                iconColor: CaptainColors.cream,
+                title: store.language.tr("تحديث مطلوب للتطبيق", "Update Required"),
+                message: messageAr,
+                primaryTitle: store.language.tr("تحديث الآن", "Update Now")
+            ) {
+                if let raw = storeUrl, let url = URL(string: raw) {
+                    UIApplication.shared.open(url)
+                }
+            }
+
+        case .banned(let phone, let reasonAr):
+            CaptainGateActionScreen(
+                icon: "hand.raised.fill",
+                iconColor: CaptainColors.redDanger,
+                title: store.language.tr("تم حظر رقمك من الدخول إلى يابه", "Account Banned"),
+                message: phone,
+                detail: reasonAr,
+                primaryTitle: store.language.tr("العودة لتسجيل الدخول برقم آخر", "Sign in with another number")
+            ) {
+                store.rootGate = .unauthenticated
+            }
+
+        case .pendingDeletion(let remainingDays, _):
+            CaptainGateActionScreen(
+                icon: "clock.arrow.2.circlepath",
+                iconColor: CaptainColors.amberGold,
+                title: store.language.tr("حسابك مجدول للحذف", "Account Scheduled for Deletion"),
+                message: store.language.tr(
+                    "متبقي \(remainingDays) يوماً قبل الحذف النهائي. يمكنك استرجاع حسابك الآن.",
+                    "\(remainingDays) days remaining before permanent deletion. You can restore your account now."
+                ),
+                primaryTitle: store.language.tr("استرجاع حسابي الآن", "Restore My Account Now"),
+                primaryAction: { Task { await store.restorePendingDeletionAccount() } },
+                secondaryTitle: store.language.tr("إبقاء الحساب محذوفاً وتسجيل الخروج", "Keep Deleted & Sign Out"),
+                secondaryAction: { Task { await store.signOut() } }
+            )
+
+        case .offline(let reasonAr):
+            CaptainGateActionScreen(
+                icon: "wifi.slash",
+                iconColor: CaptainColors.redSoftInk,
+                title: store.language.tr("تعذّر الاتصال بالإنترنت", "No Internet Connection"),
+                message: reasonAr,
+                primaryTitle: store.language.tr("إعادة المحاولة", "Retry")
+            ) {
+                Task { await store.bootstrap() }
+            }
+
+        case .authenticated:
+            authenticatedDestinationView
+                .environmentObject(store)
+        }
     }
 
-    func restoreSession() async {
-        currentSession = await apiClient.currentSession()
-    }
-
-    func signOut() async {
-        try? await apiClient.signOut()
-        await realtimeClient.stop()
-        currentSession = nil
+    @ViewBuilder
+    private var authenticatedDestinationView: some View {
+        switch store.activeDestination {
+        case .homeRadar:
+            CaptainHomeView()
+        case .earnings:
+            CaptainEarningsAndCalendarView()
+        case .tripHistory:
+            CaptainTripHistoryView()
+        case .portalAndDocs:
+            CaptainPortalView()
+        case .subscriptions:
+            CaptainSubscriptionView()
+        case .profileAndSettings:
+            CaptainProfileSettingsView()
+        case .wallet:
+            CaptainWalletView()
+        case .challengesAndDemand:
+            CaptainChallengesAndDemandView()
+        case .notifications:
+            CaptainNotificationsView()
+        case .vehicleAndProfile:
+            CaptainVehicleAndProfileView()
+        case .violations:
+            CaptainViolationsView()
+        case .support:
+            CaptainSupportView()
+        }
     }
 }
