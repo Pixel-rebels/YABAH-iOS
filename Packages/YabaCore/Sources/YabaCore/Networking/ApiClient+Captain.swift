@@ -15,7 +15,8 @@ public extension ApiClient {
         let session = await currentSession()
         let obj = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]) ?? [:]
         if (obj["ok"] as? Bool) == false, let err = obj["error"] as? String {
-            throw ApiError.backendCode(statusCode: 400, code: err, messageAr: nil, messageEn: err)
+            let msgAr = (obj["message_ar"] as? String) ?? err
+            throw ApiError.backendCode(statusCode: 400, code: err, messageAr: msgAr, messageEn: err)
         }
         let root = (obj["status"] as? [String: Any]) ?? (obj["captain"] as? [String: Any]) ?? obj
         let appObj = root["application"] as? [String: Any]
@@ -561,7 +562,8 @@ public extension ApiClient {
         )
         let root = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if (root["ok"] as? Bool) == false, let err = root["error"] as? String {
-            throw ApiError.backendCode(statusCode: 400, code: err, messageAr: root["message_ar"] as? String, messageEn: err)
+            let msgAr = (root["message_ar"] as? String) ?? err
+            throw ApiError.backendCode(statusCode: 400, code: err, messageAr: msgAr, messageEn: err)
         }
         let govAr = (root["governorate_name_ar"] as? String)
             ?? (root["governorate_ar"] as? String)
@@ -940,9 +942,6 @@ public extension ApiClient {
         body: RequestBody? = nil,
         requireUserToken: Bool = true
     ) async throws -> Data {
-        struct AnyDataWrapper: Decodable {
-            let data: Data
-        }
         // Perform authenticated HTTP request using sendRawJSON helper on ApiClient
         let box: RawJsonBox = try await send(
             path: path,
@@ -952,6 +951,10 @@ public extension ApiClient {
         )
         return box.rawData
     }
+}
+
+private struct AnyDataWrapper: Decodable {
+    let data: Data
 }
 
 /// Decodes arbitrary valid JSON response preserving exact UTF-8 bytes for flexible Captain parsers.

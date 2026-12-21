@@ -395,6 +395,14 @@ public struct CaptainSubscriptionInfo: Codable, Sendable, Equatable {
         self.planId = c.decodeNonBlankStringIfPresent(forKey: .planId)
         self.planNameAr = c.decodeNonBlankStringIfPresent(forKey: .planNameAr)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(endsAtIso, forKey: .endsAt)
+        try c.encodeIfPresent(planId, forKey: .planId)
+        try c.encodeIfPresent(planNameAr, forKey: .planNameAr)
+    }
 }
 
 public struct CaptainTrialInfo: Codable, Sendable, Equatable {
@@ -433,6 +441,15 @@ public struct CaptainTrialInfo: Codable, Sendable, Equatable {
         self.days = max(1, c.decodeFlexibleIntIfPresent(forKey: .days) ?? 14)
         self.serverDaysLeft = max(0, c.decodeFlexibleIntIfPresent(forKey: .daysLeft) ?? 0)
         self.isRunning = c.decodeFlexibleBoolIfPresent(forKey: .isRunning) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(startedAtIso, forKey: .startedAt)
+        try c.encodeIfPresent(endsAtIso, forKey: .endsAt)
+        try c.encode(days, forKey: .days)
+        try c.encode(serverDaysLeft, forKey: .daysLeft)
+        try c.encode(isRunning, forKey: .isRunning)
     }
 }
 
@@ -2156,6 +2173,18 @@ public struct CaptainNotificationItem: Codable, Sendable, Equatable, Identifiabl
         let readAtVal = c.decodeNonBlankStringIfPresent(forKey: .readAt)
         self.isRead = c.decodeFlexibleBoolIfPresent(forKey: .isRead) ?? (readAtVal != nil)
         self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(tripId, forKey: .tripId)
+        try c.encode(notificationType, forKey: .notificationType)
+        try c.encode(category, forKey: .category)
+        try c.encode(titleAr, forKey: .titleAr)
+        try c.encode(bodyAr, forKey: .bodyAr)
+        try c.encode(isRead, forKey: .isRead)
+        try c.encode(createdAt, forKey: .createdAt)
     }
 }
 
