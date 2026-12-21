@@ -215,7 +215,7 @@ public enum BaghdadPeriodClock {
 
     public static func compactIqd(_ amount: Int) -> String {
         if abs(amount) >= 1_000_000 {
-            return String(format: Locale(identifier: "en_US_POSIX"), "%.1fM", Double(amount) / 1_000_000.0)
+            return String(format: "%.1fM", locale: Locale(identifier: "en_US_POSIX"), Double(amount) / 1_000_000.0)
         }
         if abs(amount) >= 1_000 {
             let k = amount / 1_000
