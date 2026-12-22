@@ -386,7 +386,7 @@ public struct MapboxMapView: UIViewRepresentable {
         }
 
         @MainActor
-        func configure(
+        fileprivate func configure(
             container: SafeMapContainerView,
             mapView: MapView,
             routeCasingManager: PolylineAnnotationManager,
@@ -852,7 +852,7 @@ public struct MapboxMapView: UIViewRepresentable {
 #if canImport(MapboxMaps)
 /// Protects `MapView` (Metal surface) from Mapbox v11 `size is empty` assertions during zero-frame SwiftUI transitions,
 /// and hosts the UIKit-locked searching radar ring directly over the pickup coordinate.
-private final class SafeMapContainerView: UIView {
+fileprivate final class SafeMapContainerView: UIView {
     private(set) weak var mapView: MapView?
     private let pulseView = SearchingPulseRingView(frame: CGRect(x: 0, y: 0, width: 156, height: 156))
 
