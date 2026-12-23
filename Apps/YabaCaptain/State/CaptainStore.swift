@@ -1,7 +1,28 @@
 @preconcurrency import CoreLocation
 import Foundation
+import os
 import SwiftUI
+import UIKit
 import YabaCore
+
+private let captainStoreLogger = Logger(subsystem: "Captain.Yaba.Taxi", category: "Store")
+
+struct CaptainLocalDocInfo: Equatable {
+    let fileName: String
+    let sizeBytes: Int
+    let previewData: Data?
+}
+
+enum CaptainDocumentNoticeAction: Equatable {
+    case goToProfile
+    case goToVehicle
+    case enterExpiry
+}
+
+struct CaptainDocumentNotice: Equatable {
+    let message: String
+    let action: CaptainDocumentNoticeAction?
+}
 
 @MainActor
 final class CaptainStore: NSObject, ObservableObject {
@@ -128,9 +149,31 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var isLoadingWallet: Bool = false
     @Published var tierStatus: CaptainTierStatusResponse = CaptainTierStatusResponse()
 
-    // Documents & Application Onboarding
+    // Documents & Application Onboarding (Persisted in Store so camera/gallery dismissal never resets step/fields)
+    @Published var seenWelcomeIntro: Bool = UserDefaults.standard.bool(forKey: "yaba_captain_seen_welcome") {
+        didSet { UserDefaults.standard.set(seenWelcomeIntro, forKey: "yaba_captain_seen_welcome") }
+    }
+    @Published var captainOnboardingStep: Int = 1
+    @Published var captainProfileDraft: CaptainProfileDraft = CaptainProfileDraft()
+    @Published var savedCaptainProfileDraft: CaptainProfileDraft?
+    @Published var captainVehicleDraft: CaptainVehicleDraft = CaptainVehicleDraft()
+    @Published var savedCaptainVehicleDraft: CaptainVehicleDraft?
+    @Published var captainFormProblems: [String] = []
+    @Published var documentExpiryDates: [String: String] = [:]
     @Published var documentsByType: [String: CaptainDocumentRecord] = [:]
+    @Published var documentStageByType: [String: CaptainDocumentUploadStatus] = [:]
+    @Published var documentFileInfoByType: [String: CaptainLocalDocInfo] = [:]
+    @Published var documentErrorByType: [String: String] = [:]
+    @Published var documentNoticeByType: [String: CaptainDocumentNotice] = [:]
+    @Published var unregisteredPathByType: [String: String] = [:]
+    @Published var keptDocumentBytesByType: [String: Data] = [:]
+    @Published var awaitingExpiryDocTypes: Set<String> = []
+    @Published var activePickerDocType: String?
+    @Published var showOnboardingWizardSheet: Bool = false
+    @Published var pendingNewCaptainOnboarding: Bool = false
     @Published var isLoadingDocuments: Bool = false
+    @Published var isSavingProfile: Bool = false
+    @Published var isSavingVehicle: Bool = false
     @Published var uploadingDocType: String?
     @Published var isSubmittingApplication: Bool = false
 
@@ -172,14 +215,17 @@ final class CaptainStore: NSObject, ObservableObject {
     let apiClient: ApiClient
     let realtimeClient: PhoenixWebSocketClient
 
-    private let locationManager = CLLocationManager()
+    private var locationManager: CLLocationManager?
     private var radarPollingTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var tripRealtimeTask: Task<Void, Never>?
+    private var isBootstrapping = false
+    private var isUpdatingLocation = false
+    private var lastStatusRefreshAt: Date?
 
     override init() {
         let cfg = YabaConfig(
-            environment: .dev,
+            environment: YabaConfig.resolvedEnvironment(default: .dev),
             appTarget: .captain,
             bundleIdentifier: "Captain.Yaba.Taxi"
         )
@@ -191,17 +237,33 @@ final class CaptainStore: NSObject, ObservableObject {
             authInterceptor: client.authInterceptor
         )
         super.init()
-        locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
-        locationManager.distanceFilter = 8
+    }
+
+    private func ensureLocationManager() -> CLLocationManager {
+        if let existing = locationManager {
+            return existing
+        }
+        let manager = CLLocationManager()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        manager.distanceFilter = 8
+        locationManager = manager
+        return manager
     }
 
     // MARK: - Startup & Session Lifecycle
 
     func bootstrap() async {
+        guard !isBootstrapping else { return }
+        isBootstrapping = true
+        defer { isBootstrapping = false }
         rootGate = .splash
 
-        if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode) {
+        async let maintTask: AppMaintenanceStatus? = try? apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode)
+        async let outcomeTask: SessionRestoreOutcome = apiClient.restoreOrVerifySession()
+
+        let (maint, outcome) = await (maintTask, outcomeTask)
+        if let maint {
             if maint.isActive {
                 let localizedMsg = language == .english
                     ? (maint.messageEn.isEmpty ? "We are performing maintenance and updates for YABA Captain." : maint.messageEn)
@@ -224,7 +286,6 @@ final class CaptainStore: NSObject, ObservableObject {
             }
         }
 
-        let outcome = await apiClient.restoreOrVerifySession()
         switch outcome {
         case .unauthenticated:
             rootGate = .unauthenticated
@@ -243,13 +304,46 @@ final class CaptainStore: NSObject, ObservableObject {
         }
     }
 
+    func prepareNewCaptainOnboarding(fullName: String) {
+        let trimmed = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            captainProfileDraft.legalName = trimmed
+        }
+        captainOnboardingStep = 1
+        pendingNewCaptainOnboarding = true
+    }
+
     func activateAuthenticatedSession(_ session: UserSession) async {
         currentSession = session
+        let statusLower = session.accountStatus.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if statusLower == "banned" || statusLower == "suspended" {
+            try? await apiClient.signOut()
+            currentSession = nil
+            pendingNewCaptainOnboarding = false
+            rootGate = .banned(
+                phone: session.phoneE164,
+                reasonAr: language.tr("مخالفة سياسات وشروط استخدام تطبيق يابه.", "Violation of YABA terms and policies.")
+            )
+            return
+        }
+        if statusLower == "pending_deletion" {
+            pendingNewCaptainOnboarding = false
+            rootGate = .pendingDeletion(remainingDays: 30, scheduledFor: nil)
+            return
+        }
         rootGate = .authenticated
         requestLocationUpdates()
         startPresenceHeartbeatLoop()
         await refreshAllCoreData()
         startRadarLoop()
+
+        if pendingNewCaptainOnboarding {
+            pendingNewCaptainOnboarding = false
+            await loadDocuments()
+            activeDestination = .portalAndDocs
+            captainOnboardingStep = 1
+            showOnboardingWizardSheet = true
+        }
     }
 
     func restorePendingDeletionAccount() async {
@@ -265,6 +359,8 @@ final class CaptainStore: NSObject, ObservableObject {
 
     func signOut() async {
         stopBackgroundLoops()
+        locationManager?.stopUpdatingLocation()
+        isUpdatingLocation = false
         await apiClient.sendPresenceDisconnect(reason: "sign_out", loggedOut: true)
         try? await apiClient.signOut()
         await realtimeClient.stop()
@@ -274,6 +370,24 @@ final class CaptainStore: NSObject, ObservableObject {
         isOnline = false
         activeDestination = .homeRadar
         isDrawerOpen = false
+        captainOnboardingStep = 1
+        captainProfileDraft = CaptainProfileDraft()
+        savedCaptainProfileDraft = nil
+        captainVehicleDraft = CaptainVehicleDraft()
+        savedCaptainVehicleDraft = nil
+        captainFormProblems = []
+        documentExpiryDates = [:]
+        documentsByType = [:]
+        documentStageByType = [:]
+        documentFileInfoByType = [:]
+        documentErrorByType = [:]
+        documentNoticeByType = [:]
+        unregisteredPathByType = [:]
+        keptDocumentBytesByType = [:]
+        awaitingExpiryDocTypes = []
+        activePickerDocType = nil
+        showOnboardingWizardSheet = false
+        pendingNewCaptainOnboarding = false
         rootGate = .unauthenticated
     }
 
@@ -305,8 +419,16 @@ final class CaptainStore: NSObject, ObservableObject {
         _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, summaryTask)
     }
 
+    func refreshCaptainStatusIfStale(minInterval: TimeInterval = 8) async {
+        if let last = lastStatusRefreshAt, Date().timeIntervalSince(last) < minInterval {
+            return
+        }
+        await refreshCaptainStatus()
+    }
+
     func refreshCaptainStatus() async {
         isLoadingStatus = true
+        lastStatusRefreshAt = Date()
         defer { isLoadingStatus = false }
         do {
             let status = try await apiClient.fetchCaptainStatus()
@@ -318,7 +440,7 @@ final class CaptainStore: NSObject, ObservableObject {
                 isOnline = false
             }
         } catch {
-            // Keep existing profile status on transient network hiccup
+            captainStoreLogger.error("refreshCaptainStatus failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -610,39 +732,377 @@ final class CaptainStore: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Documents, Application & Subscriptions
+    // MARK: - Documents, Onboarding Wizard, Application & Subscriptions
 
     func loadDocuments() async {
         isLoadingDocuments = true
         defer { isLoadingDocuments = false }
-        if let list = try? await apiClient.fetchCaptainDocuments() {
+        do {
+            async let draftsTask = apiClient.fetchCaptainOnboardingDraft()
+            async let docsTask = apiClient.fetchCaptainDocuments()
+            let ((remoteProfile, remoteVehicle), list) = try await (draftsTask, docsTask)
+
+            if let remoteProfile {
+                savedCaptainProfileDraft = remoteProfile
+                captainProfileDraft = remoteProfile
+            }
+            if let remoteVehicle {
+                savedCaptainVehicleDraft = remoteVehicle
+                captainVehicleDraft = remoteVehicle
+            }
+
             var dict: [String: CaptainDocumentRecord] = [:]
             for item in list {
                 if dict[item.docType] == nil {
                     dict[item.docType] = item
                 }
+                if let exp = item.expiresAt, !exp.isEmpty,
+                   (documentExpiryDates[item.docType]?.isEmpty ?? true) {
+                    documentExpiryDates[item.docType] = exp
+                }
             }
             documentsByType = dict
+        } catch let apiError as ApiError {
+            captainStoreLogger.error("loadDocuments API error: \(apiError.localizedDescription, privacy: .public)")
+        } catch {
+            captainStoreLogger.error("loadDocuments unexpected error: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    func uploadDocument(docType: String, data: Data, fileExtension: String, contentType: String) async {
-        uploadingDocType = docType
-        defer { uploadingDocType = nil }
+    func setOnboardingStep(_ step: Int) {
+        captainOnboardingStep = min(4, max(1, step))
+    }
+
+    func onDocumentExpiryChanged(docType: String, isoDate: String) {
+        guard CaptainDocumentContract.definition(code: docType)?.needsExpiry == true else { return }
+        let trimmed = String(isoDate.prefix(10))
+        documentExpiryDates[docType] = trimmed
+        if awaitingExpiryDocTypes.contains(docType),
+           let kept = keptDocumentBytesByType[docType],
+           CaptainDocumentContract.validExpiry(docType: docType, expiresAt: trimmed) {
+            awaitingExpiryDocTypes.remove(docType)
+            documentNoticeByType[docType] = nil
+            Task {
+                await executeDocumentUpload(docType: docType, data: kept, expiresAt: trimmed, retryObjectPath: nil)
+            }
+        }
+    }
+
+    func precheckDocumentPick(docType: String) -> Bool {
+        if savedCaptainProfileDraft == nil {
+            documentNoticeByType[docType] = CaptainDocumentNotice(
+                message: language.tr("أكمل بياناتك في الخطوة 1 واحفظها أولاً، ثم ارفع المستند.", "Save your details in step 1 first, then upload this document."),
+                action: .goToProfile
+            )
+            return false
+        }
+        let def = CaptainDocumentContract.definition(code: docType)
+        if def?.isVehicle == true && savedCaptainVehicleDraft == nil {
+            documentNoticeByType[docType] = CaptainDocumentNotice(
+                message: language.tr("أضف معلومات المركبة في الخطوة 2 أولاً قبل رفع صورها.", "Add your vehicle details in step 2 before uploading vehicle photos."),
+                action: .goToVehicle
+            )
+            return false
+        }
+        let status = documentStatus(for: docType)
+        if status.isBusy {
+            return false
+        }
+        if status == .pendingReview {
+            documentNoticeByType[docType] = CaptainDocumentNotice(
+                message: language.tr("الملف مسجّل بالفعل وينتظر المراجعة.", "This document is already registered and waiting for review."),
+                action: nil
+            )
+            return false
+        }
+        if status == .approved {
+            documentNoticeByType[docType] = CaptainDocumentNotice(
+                message: language.tr("هذا المستند معتمد ولا يحتاج رفعاً جديداً.", "This document is approved; no new upload is needed."),
+                action: nil
+            )
+            return false
+        }
+        documentNoticeByType[docType] = nil
+        activePickerDocType = docType
+        return true
+    }
+
+    func documentStatus(for docType: String) -> CaptainDocumentUploadStatus {
+        if let stage = documentStageByType[docType] {
+            return stage
+        }
+        return documentsByType[docType]?.status ?? .notUploaded
+    }
+
+    func saveCaptainProfileDraft() async {
+        guard !isSavingProfile else { return }
+        var draftToSave = captainProfileDraft
+        if draftToSave.cityId <= 0 { draftToSave.cityId = 1 }
+        let problems = CaptainOnboardingRules.profileProblems(draftToSave)
+        if !problems.isEmpty {
+            captainFormProblems = problems
+            let msg = CaptainOnboardingRules.message(for: problems[0], language: language)
+            showToast(msg, isError: true)
+            return
+        }
+        isSavingProfile = true
+        captainFormProblems = []
+        defer { isSavingProfile = false }
         do {
-            _ = try await apiClient.uploadCaptainDocument(
+            let saved = try await apiClient.saveCaptainProfile(draftToSave)
+            savedCaptainProfileDraft = saved
+            captainProfileDraft = saved
+            for key in Array(documentNoticeByType.keys) where documentNoticeByType[key]?.action == .goToProfile {
+                documentNoticeByType[key] = nil
+            }
+            captainOnboardingStep = 2
+            showToast(language.tr("تم حفظ بيانات الكابتن بنجاح ✓", "Captain details saved ✓"))
+        } catch let apiError as ApiError {
+            captainStoreLogger.error("saveCaptainProfileDraft failed: \(apiError.localizedDescription, privacy: .public)")
+            showToast(apiError.localizedMessage(for: language), isError: true)
+        } catch {
+            captainStoreLogger.error("saveCaptainProfileDraft error: \(error.localizedDescription, privacy: .public)")
+            showToast(language.tr("تعذر حفظ بيانات الكابتن.", "Could not save captain details."), isError: true)
+        }
+    }
+
+    func saveCaptainVehicleDraft() async {
+        guard !isSavingVehicle else { return }
+        guard savedCaptainProfileDraft != nil else {
+            captainOnboardingStep = 1
+            showToast(language.tr("احفظ بياناتك في الخطوة 1 أولاً.", "Save your details in step 1 first."), isError: true)
+            return
+        }
+        let problems = CaptainOnboardingRules.vehicleProblems(captainVehicleDraft)
+        if !problems.isEmpty {
+            captainFormProblems = problems
+            let msg = CaptainOnboardingRules.message(for: problems[0], language: language)
+            showToast(msg, isError: true)
+            return
+        }
+        isSavingVehicle = true
+        captainFormProblems = []
+        defer { isSavingVehicle = false }
+        do {
+            let saved = try await apiClient.saveCaptainVehicle(captainVehicleDraft)
+            savedCaptainVehicleDraft = saved
+            captainVehicleDraft = saved
+            for key in Array(documentNoticeByType.keys) where documentNoticeByType[key]?.action == .goToVehicle {
+                documentNoticeByType[key] = nil
+            }
+            captainOnboardingStep = 3
+            showToast(language.tr("تم حفظ معلومات المركبة بنجاح ✓", "Vehicle details saved ✓"))
+        } catch let apiError as ApiError {
+            captainStoreLogger.error("saveCaptainVehicleDraft failed: \(apiError.localizedDescription, privacy: .public)")
+            showToast(apiError.localizedMessage(for: language), isError: true)
+        } catch {
+            captainStoreLogger.error("saveCaptainVehicleDraft error: \(error.localizedDescription, privacy: .public)")
+            showToast(language.tr("تعذر حفظ معلومات المركبة.", "Could not save vehicle details."), isError: true)
+        }
+    }
+
+    func handlePickedImage(_ image: UIImage, docType: String, fileName: String = "photo.jpg") async {
+        guard !documentStatus(for: docType).isBusy else { return }
+        documentStageByType[docType] = .validating
+        documentErrorByType[docType] = nil
+        documentNoticeByType[docType] = nil
+
+        let compressed = await Self.compressImageForUpload(image)
+        guard let compressed else {
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = language.tr("تعذر ضغط الصورة المختارة. جرّب صورة أخرى.", "Could not process selected image. Try another photo.")
+            showToast(language.tr("تعذر قراءة الصورة المختارة.", "Could not read selected image."), isError: true)
+            return
+        }
+        await processPreparedDocumentBytes(
+            docType: docType,
+            fileName: fileName,
+            bytes: compressed.uploadData,
+            previewData: compressed.previewData
+        )
+    }
+
+    func handlePickedFileData(_ rawData: Data, docType: String, fileName: String, isPdfOrUnknown: Bool) async {
+        guard !documentStatus(for: docType).isBusy else { return }
+        documentStageByType[docType] = .validating
+        documentErrorByType[docType] = nil
+        documentNoticeByType[docType] = nil
+
+        if !isPdfOrUnknown {
+            let prepared: (isImage: Bool, uiImage: UIImage?, previewData: Data?) = await Task.detached(priority: .userInitiated) {
+                if let fmt = CaptainDocumentContract.detectFileFormat(rawData), fmt.ext != "pdf" {
+                    if rawData.count > 1_500_000, let img = UIImage(data: rawData) {
+                        return (true, img, nil)
+                    }
+                    let preview = await Self.makeThumbnailData(from: rawData)
+                    return (true, nil, preview)
+                }
+                return (false, nil, nil)
+            }.value
+
+            if prepared.isImage {
+                if let uiImage = prepared.uiImage {
+                    await handlePickedImage(uiImage, docType: docType, fileName: fileName)
+                    return
+                }
+                await processPreparedDocumentBytes(docType: docType, fileName: fileName, bytes: rawData, previewData: prepared.previewData)
+                return
+            }
+        }
+
+        await processPreparedDocumentBytes(docType: docType, fileName: fileName, bytes: rawData, previewData: nil)
+    }
+
+    private func processPreparedDocumentBytes(
+        docType: String,
+        fileName: String,
+        bytes: Data,
+        previewData: Data?
+    ) async {
+        documentFileInfoByType[docType] = CaptainLocalDocInfo(
+            fileName: fileName,
+            sizeBytes: bytes.count,
+            previewData: previewData
+        )
+
+        guard !bytes.isEmpty else {
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = language.tr("الملف المحدد فارغ.", "The selected file is empty.")
+            showToast(language.tr("الملف المحدد فارغ.", "The selected file is empty."), isError: true)
+            return
+        }
+        guard bytes.count <= CaptainDocumentContract.maxBytes else {
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = language.tr("حجم المستند يتجاوز الحد المسموح (10 ميجابايت).", "The selected document exceeds the 10 MB limit.")
+            showToast(language.tr("حجم المستند أكبر من 10 ميجابايت.", "Document exceeds 10 MB."), isError: true)
+            return
+        }
+        guard CaptainDocumentContract.detectFileFormat(bytes) != nil else {
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = language.tr("صيغة غير مدعومة. اختر JPG أو PNG أو WEBP أو PDF.", "Unsupported format. Choose JPG, PNG, WEBP, or PDF.")
+            showToast(language.tr("صيغة الملف غير مدعومة.", "Unsupported file format."), isError: true)
+            return
+        }
+
+        keptDocumentBytesByType[docType] = bytes
+        let expiry = documentExpiryDates[docType]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CaptainDocumentContract.validExpiry(docType: docType, expiresAt: expiry) else {
+            documentStageByType[docType] = nil
+            awaitingExpiryDocTypes.insert(docType)
+            let msg = (expiry?.isEmpty ?? true)
+                ? language.tr("أدخل تاريخ انتهاء الوثيقة، وسيبدأ الرفع تلقائياً.", "Enter the document expiry date; upload will start automatically.")
+                : language.tr("تاريخ انتهاء الوثيقة غير صحيح. اختر تاريخ اليوم أو بعده.", "Invalid expiry date. Choose today or a later date.")
+            documentNoticeByType[docType] = CaptainDocumentNotice(message: msg, action: .enterExpiry)
+            return
+        }
+
+        awaitingExpiryDocTypes.remove(docType)
+        await executeDocumentUpload(docType: docType, data: bytes, expiresAt: expiry, retryObjectPath: nil)
+    }
+
+    private func executeDocumentUpload(
+        docType: String,
+        data: Data,
+        expiresAt: String?,
+        retryObjectPath: String?
+    ) async {
+        uploadingDocType = docType
+        documentStageByType[docType] = .validating
+        documentErrorByType[docType] = nil
+        documentNoticeByType[docType] = nil
+        defer {
+            if uploadingDocType == docType { uploadingDocType = nil }
+        }
+
+        do {
+            let outcome = try await apiClient.uploadCaptainDocumentStaged(
                 docType: docType,
                 data: data,
-                fileExtension: fileExtension,
-                contentType: contentType
-            )
-            await loadDocuments()
-            showToast(language.tr("تم رفع المستند وإرساله للمراجعة ✓", "Document uploaded for review ✓"))
+                expiresAt: expiresAt,
+                retryObjectPath: retryObjectPath
+            ) { [weak self] stage in
+                Task { @MainActor [weak self] in
+                    self?.documentStageByType[docType] = stage
+                }
+            }
+            if let record = outcome.record {
+                keptDocumentBytesByType.removeValue(forKey: docType)
+                unregisteredPathByType.removeValue(forKey: docType)
+                documentStageByType.removeValue(forKey: docType)
+                documentsByType[docType] = record
+                let title = CaptainDocumentContract.definition(code: docType).map { language.tr($0.titleAr, $0.titleEn, $0.titleKu) } ?? docType
+                showToast(language.tr("تم تسجيل \(title) وهو بانتظار المراجعة ✓", "\(title) registered and waiting for review ✓"))
+            }
         } catch let apiError as ApiError {
-            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+            captainStoreLogger.error("executeDocumentUpload API error type=\(docType, privacy: .public): \(apiError.localizedDescription, privacy: .public)")
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = apiError.localizedMessage(for: language)
+            showToast(apiError.localizedMessage(for: language), isError: true)
         } catch {
+            captainStoreLogger.error("executeDocumentUpload error type=\(docType, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            documentStageByType[docType] = .failed
+            documentErrorByType[docType] = language.tr("فشل رفع المستند. اضغط إعادة المحاولة.", "Upload failed. Tap Retry.")
             showToast(language.tr("فشل رفع المستند.", "Failed to upload document."), isError: true)
         }
+    }
+
+    func retryDocumentUpload(docType: String) async {
+        guard !documentStatus(for: docType).isBusy else { return }
+        let expiry = documentExpiryDates[docType]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let pendingPath = unregisteredPathByType[docType], !pendingPath.isEmpty {
+            await executeDocumentUpload(docType: docType, data: Data(), expiresAt: expiry, retryObjectPath: pendingPath)
+            return
+        }
+        if let kept = keptDocumentBytesByType[docType],
+           CaptainDocumentContract.validExpiry(docType: docType, expiresAt: expiry) {
+            await executeDocumentUpload(docType: docType, data: kept, expiresAt: expiry, retryObjectPath: nil)
+            return
+        }
+        documentStageByType.removeValue(forKey: docType)
+        documentErrorByType.removeValue(forKey: docType)
+    }
+
+    func uploadDocument(docType: String, data: Data, fileExtension: String, contentType: String) async {
+        await handlePickedFileData(data, docType: docType, fileName: "\(docType).\(fileExtension)", isPdfOrUnknown: fileExtension.lowercased() == "pdf")
+    }
+
+    func submitCaptainApplicationFromWizard() async {
+        guard !isSubmittingApplication else { return }
+        guard let profile = savedCaptainProfileDraft else {
+            captainOnboardingStep = 1
+            showToast(language.tr("احفظ بيانات الكابتن في الخطوة 1 أولاً.", "Save captain details in step 1 first."), isError: true)
+            return
+        }
+        guard let vehicle = savedCaptainVehicleDraft else {
+            captainOnboardingStep = 2
+            showToast(language.tr("احفظ معلومات المركبة في الخطوة 2 أولاً.", "Save vehicle details in step 2 first."), isError: true)
+            return
+        }
+        let requiredDocs = CaptainDocumentContract.types.filter(\.isRequired)
+        let missing = requiredDocs.filter { !(documentsByType[$0.docType]?.status.isRegistered ?? false) }
+        if !missing.isEmpty {
+            let uploadedCount = requiredDocs.count - missing.count
+            let missingNames = missing.map { language.tr($0.titleAr, $0.titleEn, $0.titleKu) }.joined(separator: "، ")
+            captainOnboardingStep = 3
+            showToast(
+                language.tr(
+                    "يجب رفع جميع المستندات المطلوبة أولاً (\(uploadedCount) من \(requiredDocs.count)). المتبقي: \(missingNames)",
+                    "Upload all required documents first (\(uploadedCount) of \(requiredDocs.count))."
+                ),
+                isError: true
+            )
+            return
+        }
+
+        await submitCaptainApplication(
+            fullName: profile.legalName,
+            phone: currentSession?.phoneE164 ?? profileStatus?.phone ?? "",
+            vehicleMake: vehicle.make,
+            vehicleModel: vehicle.model,
+            vehicleYear: Int(vehicle.manufactureYear) ?? 2020,
+            plateNumber: vehicle.plateNumber,
+            vehicleClass: vehicle.vehicleType
+        )
     }
 
     func submitCaptainApplication(
@@ -666,13 +1126,81 @@ final class CaptainStore: NSObject, ObservableObject {
                 plateNumber: plateNumber,
                 vehicleClass: vehicleClass
             )
+            savedCaptainProfileDraft?.applicationStatus = "submitted"
+            captainProfileDraft.applicationStatus = "submitted"
             await refreshCaptainStatus()
-            showToast(language.tr("تم إرسال طلب الكابتن للمراجعة بنجاح ✓", "Captain application submitted ✓"))
+            await loadDocuments()
+            showOnboardingWizardSheet = false
+            showToast(language.tr("تم إرسال طلب الكابتن للمراجعة الإدارية بنجاح ✓", "Captain application submitted for review ✓"))
         } catch let apiError as ApiError {
-            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+            captainStoreLogger.error("submitCaptainApplication failed: \(apiError.localizedDescription, privacy: .public)")
+            showToast(apiError.localizedMessage(for: language), isError: true)
         } catch {
+            captainStoreLogger.error("submitCaptainApplication error: \(error.localizedDescription, privacy: .public)")
             showToast(language.tr("تعذر إرسال طلب الانضمام.", "Could not submit application."), isError: true)
         }
+    }
+
+    // Background-only image resizing & compression (`Task.detached`, never blocks Main Thread)
+    private static func compressImageForUpload(
+        _ image: UIImage,
+        maxDimension: CGFloat = 1600
+    ) async -> (uploadData: Data, previewData: Data?)? {
+        await Task.detached(priority: .userInitiated) {
+            let size = image.size
+            guard size.width > 0, size.height > 0 else { return nil }
+            let longest = max(size.width, size.height)
+            let scaleFactor = longest > maxDimension ? (maxDimension / longest) : 1.0
+            let targetSize = CGSize(
+                width: max(1, floor(size.width * scaleFactor)),
+                height: max(1, floor(size.height * scaleFactor))
+            )
+
+            let renderer = UIGraphicsImageRenderer(size: targetSize)
+            let normalizedImage = renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: targetSize))
+            }
+
+            var finalData: Data?
+            for quality in [0.82, 0.68, 0.52, 0.38] as [CGFloat] {
+                if let jpeg = normalizedImage.jpegData(compressionQuality: quality),
+                   jpeg.count <= CaptainDocumentContract.maxBytes {
+                    finalData = jpeg
+                    break
+                }
+            }
+            guard let uploadData = finalData else { return nil }
+
+            let thumbLongest: CGFloat = 320
+            let thumbScale = min(1.0, thumbLongest / max(targetSize.width, targetSize.height))
+            let thumbSize = CGSize(
+                width: max(1, floor(targetSize.width * thumbScale)),
+                height: max(1, floor(targetSize.height * thumbScale))
+            )
+            let thumbRenderer = UIGraphicsImageRenderer(size: thumbSize)
+            let thumbImg = thumbRenderer.image { _ in
+                normalizedImage.draw(in: CGRect(origin: .zero, size: thumbSize))
+            }
+            return (uploadData, thumbImg.jpegData(compressionQuality: 0.65))
+        }.value
+    }
+
+    private static func makeThumbnailData(from rawData: Data) async -> Data? {
+        await Task.detached(priority: .utility) {
+            guard let image = UIImage(data: rawData),
+                  image.size.width > 0, image.size.height > 0 else { return nil }
+            let longest = max(image.size.width, image.size.height)
+            let scale = min(1.0, 320.0 / longest)
+            let targetSize = CGSize(
+                width: max(1, floor(image.size.width * scale)),
+                height: max(1, floor(image.size.height * scale))
+            )
+            let renderer = UIGraphicsImageRenderer(size: targetSize)
+            let thumb = renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: targetSize))
+            }
+            return thumb.jpegData(compressionQuality: 0.65)
+        }.value
     }
 
     func loadSubscriptionData() async {
@@ -909,15 +1437,20 @@ final class CaptainStore: NSObject, ObservableObject {
     }
 
     func requestLocationUpdates() {
-        let status = locationManager.authorizationStatus
+        let manager = ensureLocationManager()
+        let status = manager.authorizationStatus
         switch status {
         case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
+            manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
             locationAuthorized = true
-            locationManager.startUpdatingLocation()
+            if !isUpdatingLocation {
+                isUpdatingLocation = true
+                manager.startUpdatingLocation()
+            }
         default:
             locationAuthorized = false
+            isUpdatingLocation = false
         }
     }
 
@@ -960,8 +1493,17 @@ extension CaptainStore: CLLocationManagerDelegate {
         }
         let coord = loc.coordinate
         Task { @MainActor [weak self] in
-            self?.captainCoordinate = coord
-            self?.hasGpsFix = true
+            guard let self else { return }
+            if !self.hasGpsFix {
+                self.hasGpsFix = true
+                self.captainCoordinate = coord
+                return
+            }
+            let prev = CLLocation(latitude: self.captainCoordinate.latitude, longitude: self.captainCoordinate.longitude)
+            let next = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+            if next.distance(from: prev) >= 3.0 {
+                self.captainCoordinate = coord
+            }
         }
     }
 
@@ -969,10 +1511,18 @@ extension CaptainStore: CLLocationManagerDelegate {
         let status = manager.authorizationStatus
         let authorized = (status == .authorizedWhenInUse || status == .authorizedAlways)
         Task { @MainActor [weak self] in
-            self?.locationAuthorized = authorized
-            if authorized {
-                self?.locationManager.startUpdatingLocation()
+            guard let self else { return }
+            self.locationAuthorized = authorized
+            if authorized, !self.isUpdatingLocation {
+                self.isUpdatingLocation = true
+                self.ensureLocationManager().startUpdatingLocation()
+            } else if !authorized {
+                self.isUpdatingLocation = false
             }
         }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        captainStoreLogger.warning("CLLocationManager didFailWithError: \(error.localizedDescription, privacy: .public)")
     }
 }

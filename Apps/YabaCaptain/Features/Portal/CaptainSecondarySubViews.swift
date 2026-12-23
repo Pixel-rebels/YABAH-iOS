@@ -248,8 +248,6 @@ struct CaptainVehicleAndProfileView: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
 
-    @State private var showDocsSheet = false
-
     var body: some View {
         let profile = store.profileStatus ?? CaptainProfileStatus()
         let v = profile.activeVehicle
@@ -304,21 +302,21 @@ struct CaptainVehicleAndProfileView: View {
                     }
 
                     Button {
-                        showDocsSheet = true
+                        store.showOnboardingWizardSheet = true
                     } label: {
-                        Text(language.tr("إدارة ورفع المستندات الرسمية", "Manage & Upload Official Documents"))
+                        Text(language.tr("إدارة ورفع المستندات والبيانات (4 خطوات)", "Manage Onboarding, Vehicle & Documents"))
                             .font(YabaTypography.titleSmallExtraBold)
-                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .foregroundColor(YabaColors.pureWhite)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                            .frame(height: 50)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen))
                     }
                 }
                 .padding(16)
             }
         }
         .background(CaptainColors.bgDeep.ignoresSafeArea())
-        .sheet(isPresented: $showDocsSheet) {
+        .sheet(isPresented: $store.showOnboardingWizardSheet) {
             CaptainDocumentsUploadSheet().environmentObject(store)
         }
     }

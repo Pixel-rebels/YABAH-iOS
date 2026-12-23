@@ -295,13 +295,18 @@ struct CaptainSubscriptionView: View {
         }
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
             if case .success(let url) = result {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url) {
-                    store.selectedReceiptData = data
-                    store.selectedReceiptExt = "pdf"
-                    store.selectedReceiptMime = "application/pdf"
-                    store.selectedReceiptFileName = url.lastPathComponent
+                Task {
+                    let data: Data? = await Task.detached(priority: .userInitiated) {
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                        return try? Data(contentsOf: url)
+                    }.value
+                    if let data {
+                        store.selectedReceiptData = data
+                        store.selectedReceiptExt = "pdf"
+                        store.selectedReceiptMime = "application/pdf"
+                        store.selectedReceiptFileName = url.lastPathComponent
+                    }
                 }
             }
         }

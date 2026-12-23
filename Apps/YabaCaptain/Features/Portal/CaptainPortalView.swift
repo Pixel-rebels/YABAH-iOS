@@ -7,7 +7,6 @@ struct CaptainPortalView: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
 
-    @State private var showDocumentsSheet = false
     @State private var showLostItemsSheet = false
 
     var body: some View {
@@ -54,11 +53,17 @@ struct CaptainPortalView: View {
                                 .foregroundColor(CaptainColors.textMuted)
                         }
                         Spacer()
-                        Text(language.isRTL ? "يابه" : "YABA")
-                            .font(YabaTypography.font(size: 24, weight: .bold))
-                            .foregroundColor(CaptainColors.cream)
+                        YabaBrandWordmark(
+                            lightOnDark: true,
+                            isEnglish: language == .english,
+                            width: 78,
+                            height: 36
+                        )
                     }
                     .padding(.top, 4)
+
+                    // Android-Parity Application & 4-Step Onboarding Wizard Banner
+                    onboardingApplicationSummaryCard
 
                     // Captain Main Card + Shift Readiness (Screen 16)
                     CaptainDarkCard {
@@ -398,7 +403,8 @@ struct CaptainPortalView: View {
                                 .foregroundColor(CaptainColors.textMuted)
                             Spacer()
                             Button(language.tr("تحديث / رفع", "Manage / Upload")) {
-                                showDocumentsSheet = true
+                                store.setOnboardingStep(3)
+                                store.showOnboardingWizardSheet = true
                             }
                             .font(YabaTypography.labelMediumBold)
                             .foregroundColor(CaptainColors.cream)
@@ -406,9 +412,10 @@ struct CaptainPortalView: View {
 
                         ForEach(CaptainDocumentRequirement.baghdadSchema.filter(\.showInPortalSummary)) { req in
                             let rec = store.documentsByType[req.docType]
-                            let status = rec?.status ?? .notUploaded
+                            let status = store.documentStageByType[req.docType] ?? rec?.status ?? .notUploaded
                             Button {
-                                showDocumentsSheet = true
+                                store.setOnboardingStep(3)
+                                store.showOnboardingWizardSheet = true
                             } label: {
                                 HStack {
                                     Text(language.tr(req.titleAr, req.titleEn, req.titleKu))
@@ -535,7 +542,7 @@ struct CaptainPortalView: View {
         .task {
             await store.loadDocuments()
         }
-        .sheet(isPresented: $showDocumentsSheet) {
+        .sheet(isPresented: $store.showOnboardingWizardSheet) {
             CaptainDocumentsUploadSheet()
                 .environmentObject(store)
         }
@@ -545,10 +552,97 @@ struct CaptainPortalView: View {
         }
     }
 
+    @ViewBuilder
+    private var onboardingApplicationSummaryCard: some View {
+        let requiredDocs = CaptainDocumentContract.types.filter(\.isRequired)
+        let registeredCount = requiredDocs.filter { store.documentStatus(for: $0.docType).isRegistered }.count
+        let rejectedCount = requiredDocs.filter { store.documentStatus(for: $0.docType) == .rejected }.count
+        let waitingCount = requiredDocs.filter { store.documentStatus(for: $0.docType) == .pendingReview }.count
+        let resolvedStatus = (store.profileStatus?.approvalStatus ?? store.savedCaptainProfileDraft?.applicationStatus ?? "incomplete")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let alreadySubmitted = ["submitted", "under_review", "approved", "suspended"].contains(resolvedStatus)
+
+        if !(resolvedStatus == "approved" && waitingCount == 0 && rejectedCount == 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: rejectedCount > 0 ? "exclamationmark.triangle.fill" : "checklist")
+                            .foregroundColor(rejectedCount > 0 ? Color(hex: 0xFCA5A5) : YabaColors.softGold)
+                        Text(
+                            rejectedCount > 0
+                                ? language.tr("مستندات تحتاج إعادة رفع (\(rejectedCount))", "Rejected documents (\(rejectedCount))")
+                                : (alreadySubmitted
+                                    ? language.tr("طلب الانضمام قيد المتابعة", "Captain Application Status")
+                                    : language.tr("إكمال طلب انضمام الكابتن (4 خطوات)", "Complete Captain Onboarding (4 Steps)"))
+                        )
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(YabaColors.pureWhite)
+                    }
+                    Spacer()
+                    Text("\(registeredCount) / \(requiredDocs.count)")
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(registeredCount == requiredDocs.count ? Color(hex: 0x4ADE80) : YabaColors.softGold)
+                        .yabaTabularNumerals()
+                }
+
+                Text(
+                    language.tr(
+                        "المستندات المسجلة: \(registeredCount) من \(requiredDocs.count)",
+                        "Registered documents: \(registeredCount) of \(requiredDocs.count)"
+                    )
+                    + (waitingCount > 0 ? language.tr(" · بانتظار المراجعة: \(waitingCount)", " · pending: \(waitingCount)") : "")
+                    + (rejectedCount > 0 ? language.tr(" · مرفوضة: \(rejectedCount)", " · rejected: \(rejectedCount)") : "")
+                )
+                .font(YabaTypography.bodySmall)
+                .foregroundColor(rejectedCount > 0 ? Color(hex: 0xFCA5A5) : YabaColors.warmIvory.opacity(0.88))
+
+                Button {
+                    if rejectedCount > 0 {
+                        store.setOnboardingStep(3)
+                    } else if store.savedCaptainProfileDraft == nil {
+                        store.setOnboardingStep(1)
+                    } else if store.savedCaptainVehicleDraft == nil {
+                        store.setOnboardingStep(2)
+                    } else if registeredCount < requiredDocs.count {
+                        store.setOnboardingStep(3)
+                    } else {
+                        store.setOnboardingStep(4)
+                    }
+                    store.showOnboardingWizardSheet = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: rejectedCount > 0 ? "arrow.up.doc.fill" : "slider.horizontal.3")
+                        Text(
+                            rejectedCount > 0
+                                ? language.tr("تحديث المستندات المرفوضة الآن", "Update Rejected Documents")
+                                : (resolvedStatus == "requires_correction" || resolvedStatus == "rejected"
+                                    ? language.tr("تعديل طلب الانضمام", "Update Application")
+                                    : language.tr("فتح معالج التسجيل ورفع الوثائق", "Open 4-Step Onboarding Wizard"))
+                        )
+                        .font(YabaTypography.labelLargeBold)
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen))
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(YabaColors.navyCard))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(rejectedCount > 0 ? YabaColors.dangerRed : YabaColors.baghdadGreenBright, lineWidth: 1.2)
+            )
+        }
+    }
+
     private func documentStatusLabel(_ status: CaptainDocumentUploadStatus) -> String {
         switch status {
         case .approved: return language.tr("معتمدة ✓", "Approved ✓")
         case .pendingReview: return language.tr("قيد المراجعة", "Pending Review")
+        case .validating, .uploadingStorage, .registeringDatabase, .verifying:
+            return language.tr("جارٍ الرفع…", "Uploading…")
         case .rejected: return language.tr("مرفوضة", "Rejected")
         case .failed: return language.tr("فشل الرفع", "Failed")
         case .notUploaded: return language.tr("بانتظار الرفع", "Pending upload")
@@ -559,6 +653,7 @@ struct CaptainPortalView: View {
         switch status {
         case .approved: return CaptainColors.greenBright
         case .pendingReview: return CaptainColors.cream
+        case .validating, .uploadingStorage, .registeringDatabase, .verifying: return YabaColors.softGold
         case .rejected, .failed: return CaptainColors.redSoftInk
         case .notUploaded: return CaptainColors.amberGold
         }
@@ -570,101 +665,35 @@ struct CaptainDocumentsUploadSheet: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
 
-    @State private var activeDocType: String?
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var showPdfImporter = false
-
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ForEach(CaptainDocumentRequirement.baghdadSchema) { req in
-                        let rec = store.documentsByType[req.docType]
-                        let status = rec?.status ?? .notUploaded
-                        CaptainDarkCard {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(language.tr(req.titleAr, req.titleEn, req.titleKu))
-                                        .font(YabaTypography.titleSmallExtraBold)
-                                        .foregroundColor(CaptainColors.textPrimary)
-                                    Text(
-                                        status == .approved ? language.tr("معتمدة ✓", "Approved ✓")
-                                        : (status == .pendingReview ? language.tr("قيد المراجعة", "Pending review")
-                                        : (status == .rejected ? language.tr("مرفوضة — أعد الرفع", "Rejected — Re-upload")
-                                        : language.tr("بانتظار الرفع", "Pending upload")))
-                                    )
-                                    .font(YabaTypography.labelSmallBold)
-                                    .foregroundColor(status == .approved ? CaptainColors.greenBright : CaptainColors.amberGold)
-                                }
-                                Spacer()
-                                if store.uploadingDocType == req.docType {
-                                    ProgressView().tint(CaptainColors.cream)
-                                }
-                            }
-
-                            HStack(spacing: 8) {
-                                PhotosPicker(
-                                    selection: Binding(
-                                        get: { activeDocType == req.docType ? selectedPhotoItem : nil },
-                                        set: { item in
-                                            activeDocType = req.docType
-                                            selectedPhotoItem = item
-                                        }
-                                    ),
-                                    matching: .images
-                                ) {
-                                    Label(language.tr("رفع صورة", "Upload Photo"), systemImage: "photo")
-                                        .font(YabaTypography.labelLargeBold)
-                                        .foregroundColor(CaptainColors.creamDarkInk)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 40)
-                                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.cream))
-                                }
-
-                                Button {
-                                    activeDocType = req.docType
-                                    showPdfImporter = true
-                                } label: {
-                                    Label("PDF", systemImage: "doc.fill")
-                                        .font(YabaTypography.labelLargeBold)
-                                        .foregroundColor(CaptainColors.textPrimary)
-                                        .frame(width: 90, height: 40)
-                                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
-                                }
-                            }
-                        }
-                    }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    CaptainOnboardingWizardView()
+                        .environmentObject(store)
                 }
                 .padding(16)
             }
-            .background(CaptainColors.bgDeep.ignoresSafeArea())
-            .navigationTitle(language.tr("مستندات الكابتن", "Captain Documents"))
+            .background(YabaColors.baghdadGreenDeep.ignoresSafeArea())
+            .navigationTitle(language.tr("طلب انضمام الكابتن والوثائق", "Captain Onboarding & Docs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(language.tr("إغلاق", "Close")) { dismiss() }
+                        .foregroundColor(YabaColors.sandBeige)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await store.loadDocuments() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundColor(YabaColors.sandBeige)
+                    }
                 }
             }
         }
-        .onChange(of: selectedPhotoItem) { newItem in
-            guard let item = newItem, let docType = activeDocType else { return }
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    await store.uploadDocument(docType: docType, data: data, fileExtension: "jpg", contentType: "image/jpeg")
-                }
-                selectedPhotoItem = nil
-            }
-        }
-        .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
-            guard let docType = activeDocType,
-                  case .success(let url) = result else { return }
-            Task {
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url) {
-                    await store.uploadDocument(docType: docType, data: data, fileExtension: "pdf", contentType: "application/pdf")
-                }
-            }
+        .task {
+            await store.loadDocuments()
         }
         .environment(\.layoutDirection, language.layoutDirection)
     }

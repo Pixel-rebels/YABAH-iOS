@@ -1,14 +1,33 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 import YabaCore
+
+final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .badge]
+    }
+}
 
 @main
 struct YabaCaptainApp: App {
+    @UIApplicationDelegateAdaptor(YabaCaptainAppDelegate.self) private var appDelegate
     @StateObject private var store = CaptainStore()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        YabaTypography.registerBundledFontsIfNeeded()
+        YabaTypography.prewarmFontsInBackground()
     }
 
     var body: some Scene {
@@ -56,7 +75,7 @@ struct YabaCaptainApp: App {
                 }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active, case .authenticated = store.rootGate {
-                        Task { await store.refreshCaptainStatus() }
+                        Task { await store.refreshCaptainStatusIfStale() }
                     }
                 }
             }

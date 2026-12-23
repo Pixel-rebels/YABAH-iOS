@@ -11,6 +11,7 @@ public actor AuthInterceptor {
     private let urlSession: URLSession
 
     private var cachedSession: UserSession?
+    private var hasLoadedInitialSession = false
     private var activeRefreshTask: Task<UserSession?, Never>?
 
     private static let installIdKey = "yaba_trusted_installation_id"
@@ -18,6 +19,12 @@ public actor AuthInterceptor {
     private static let keychainInstallAccount = "yaba.trusted.installation_id"
     private static let keychainDeviceAccount = "yaba.trusted.device_id"
     private static let metadataKeychain = KeychainManager()
+
+    private final class TrustedMetadataCache: @unchecked Sendable {
+        let lock = NSLock()
+        var cachedByKey: [String: TrustedDeviceMetadata] = [:]
+    }
+    private static let metadataCache = TrustedMetadataCache()
 
     public init(
         config: YabaConfig,
@@ -27,13 +34,13 @@ public actor AuthInterceptor {
         self.config = config
         self.keychain = keychain
         self.urlSession = urlSession
-        self.cachedSession = try? keychain.loadSession()
     }
 
     public func currentSession() -> UserSession? {
-        if let cachedSession {
+        if hasLoadedInitialSession {
             return cachedSession
         }
+        hasLoadedInitialSession = true
         let loaded = try? keychain.loadSession()
         cachedSession = loaded
         return loaded
@@ -42,11 +49,13 @@ public actor AuthInterceptor {
     public func saveSession(_ session: UserSession) throws {
         try keychain.saveSession(session)
         cachedSession = session
+        hasLoadedInitialSession = true
     }
 
     public func clearSession() throws {
         try keychain.clearSession()
         cachedSession = nil
+        hasLoadedInitialSession = true
     }
 
     /// Returns a valid access token, refreshing silently if expired, empty, or within 60 seconds of expiry.
@@ -322,6 +331,14 @@ public actor AuthInterceptor {
     }
 
     public static func trustedDeviceMetadata(config: YabaConfig) async -> TrustedDeviceMetadata {
+        let cacheKey = "\(config.appTarget.rawValue):\(config.versionCode)"
+        metadataCache.lock.lock()
+        if let cached = metadataCache.cachedByKey[cacheKey] {
+            metadataCache.lock.unlock()
+            return cached
+        }
+        metadataCache.lock.unlock()
+
         let uiFields = await readUIDeviceFields()
 
         let installId = loadOrPersistKeychainId(
@@ -346,7 +363,7 @@ public actor AuthInterceptor {
             appVersion = resolvedShort
         }
 
-        return TrustedDeviceMetadata(
+        let built = TrustedDeviceMetadata(
             installationId: installId,
             deviceId: deviceId,
             platform: "ios",
@@ -354,6 +371,10 @@ public actor AuthInterceptor {
             osVersion: uiFields.osVersion,
             appVersion: appVersion
         )
+        metadataCache.lock.lock()
+        metadataCache.cachedByKey[cacheKey] = built
+        metadataCache.lock.unlock()
+        return built
     }
 
     private static func applyStandardHeaders(

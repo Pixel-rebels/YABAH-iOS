@@ -8,15 +8,12 @@ struct CaptainHomeView: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
 
-    @State private var now: Date = Date()
     @State private var draftSelectedClasses: Set<String> = []
     @State private var draftSelectAllClasses: Bool = true
     @State private var showTripChatSheet: Bool = false
     @State private var showCancelTripSheet: Bool = false
     @State private var cancelReasonCode: String = "emergency_vehicle"
     @State private var cancelNote: String = ""
-
-    private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -81,9 +78,6 @@ struct CaptainHomeView: View {
 
                 bottomCockpitSheet
             }
-        }
-        .onReceive(ticker) { date in
-            now = date
         }
         .sheet(isPresented: $store.showRadarClassesSheet, onDismiss: {
             store.showMapAppearanceCard = false
@@ -242,35 +236,12 @@ struct CaptainHomeView: View {
 
     @ViewBuilder
     private var infoBannerRow: some View {
-        if let countdown = year2027CountdownText(), store.showYearCountdownBanner {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(CaptainColors.cream)
-
-                Text(countdown)
-                    .font(YabaTypography.labelLargeBold)
-                    .foregroundColor(CaptainColors.cream)
-                    .yabaTabularNumerals()
-                    .lineLimit(1)
-
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        store.showYearCountdownBanner = false
-                    }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(CaptainColors.textMuted)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(CaptainColors.card))
+        if store.showYearCountdownBanner && CaptainYearCountdownBanner.isBefore2027() {
+            CaptainYearCountdownBanner {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    store.showYearCountdownBanner = false
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(CaptainColors.surface.opacity(0.95)))
-            .overlay(Capsule().stroke(CaptainColors.cream.opacity(0.35), lineWidth: 1))
-            .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
         } else {
             HStack(spacing: 8) {
                 Circle()
@@ -291,27 +262,6 @@ struct CaptainHomeView: View {
             .background(Capsule().fill(CaptainColors.creamSoft.opacity(0.96)))
             .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         }
-    }
-
-    private func year2027CountdownText() -> String? {
-        var comps = DateComponents()
-        comps.year = 2027
-        comps.month = 1
-        comps.day = 1
-        comps.hour = 0
-        comps.minute = 0
-        comps.second = 0
-        comps.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 10800)
-        guard let target = Calendar(identifier: .gregorian).date(from: comps) else { return nil }
-        let remaining = target.timeIntervalSince(now)
-        guard remaining > 0 else { return nil }
-        let days = Int(remaining / 86_400)
-        let remAfterDays = Int(remaining) % 86_400
-        let hrs = remAfterDays / 3_600
-        let mins = (remAfterDays % 3_600) / 60
-        let secs = remAfterDays % 60
-        let hms = String(format: "%02d:%02d:%02d", hrs, mins, secs)
-        return language.tr("عام 2027 بعد \(days) يوم • \(hms)", "2027 in \(days)d • \(hms)")
     }
 
     // MARK: - Side Map Controls & Appearance Popover (Screens 01-06, 30)
@@ -1214,8 +1164,69 @@ struct CaptainHomeView: View {
     }
 
     private func openExternalNavigation(lat: Double, lng: Double) {
-        if let url = URL(string: "http://maps.apple.com/?daddr=\(lat),\(lng)&dirflg=d") {
+        if let url = URL(string: "https://maps.apple.com/?daddr=\(lat),\(lng)&dirflg=d") {
             UIApplication.shared.open(url)
+        }
+    }
+}
+
+private struct CaptainYearCountdownBanner: View {
+    @Environment(\.yabaLanguage) private var language
+    @Environment(\.scenePhase) private var scenePhase
+    let onDismiss: () -> Void
+
+    private static let target2027Date: Date? = {
+        var comps = DateComponents()
+        comps.year = 2027
+        comps.month = 1
+        comps.day = 1
+        comps.hour = 0
+        comps.minute = 0
+        comps.second = 0
+        comps.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 10800)
+        return Calendar(identifier: .gregorian).date(from: comps)
+    }()
+
+    static func isBefore2027(now: Date = Date()) -> Bool {
+        guard let target = target2027Date else { return false }
+        return target.timeIntervalSince(now) > 0
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let now = scenePhase == .active ? context.date : Date()
+            let remaining = max(0, (Self.target2027Date ?? now).timeIntervalSince(now))
+            let days = Int(remaining / 86_400)
+            let remAfterDays = Int(remaining) % 86_400
+            let hrs = remAfterDays / 3_600
+            let mins = (remAfterDays % 3_600) / 60
+            let secs = remAfterDays % 60
+            let hms = String(format: "%02d:%02d:%02d", hrs, mins, secs)
+
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(CaptainColors.cream)
+
+                Text(language.tr("عام 2027 بعد \(days) يوم • \(hms)", "2027 in \(days)d • \(hms)"))
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.cream)
+                    .yabaTabularNumerals()
+                    .lineLimit(1)
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(CaptainColors.textMuted)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(CaptainColors.card))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(CaptainColors.surface.opacity(0.95)))
+            .overlay(Capsule().stroke(CaptainColors.cream.opacity(0.35), lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
         }
     }
 }

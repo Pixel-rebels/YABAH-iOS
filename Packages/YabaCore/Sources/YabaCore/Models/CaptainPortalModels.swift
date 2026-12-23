@@ -110,12 +110,29 @@ public enum BaghdadPeriodClock {
         return fmt.string(from: date)
     }
 
+    private final class FormatterCache: @unchecked Sendable {
+        let lock = NSLock()
+        let iqdNumberFormatter: NumberFormatter = {
+            let f = NumberFormatter()
+            f.numberStyle = .decimal
+            f.locale = Locale(identifier: "en_US_POSIX")
+            return f
+        }()
+        let timeHHMMFormatter: DateFormatter = {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600) ?? .current
+            f.dateFormat = "HH:mm"
+            return f
+        }()
+    }
+
+    private static let cache = FormatterCache()
+
     public static func currentTimeHHMM(now: Date = Date()) -> String {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = baghdadTimeZone
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: now)
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        return cache.timeHHMMFormatter.string(from: now)
     }
 
     public static func currentYearMonth(now: Date = Date()) -> (year: Int, month: Int) {
@@ -206,10 +223,9 @@ public enum BaghdadPeriodClock {
     }
 
     public static func formatIqd(_ amount: Int, language: YabaAppLanguage) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        let digits = formatter.string(from: NSNumber(value: amount)) ?? "\(amount)"
+        cache.lock.lock()
+        let digits = cache.iqdNumberFormatter.string(from: NSNumber(value: amount)) ?? "\(amount)"
+        cache.lock.unlock()
         return language == .english ? "\(digits) IQD" : "\(digits) د.ع"
     }
 
@@ -2024,10 +2040,37 @@ public struct CaptainProInsights: Sendable, Equatable {
 
 public enum CaptainDocumentUploadStatus: String, Sendable, Equatable {
     case notUploaded = "not_uploaded"
+    case validating = "validating"
+    case uploadingStorage = "uploading_storage"
+    case registeringDatabase = "registering_database"
+    case verifying = "verifying"
     case pendingReview = "pending_review"
     case approved = "approved"
     case rejected = "rejected"
     case failed = "failed"
+
+    public var isBusy: Bool {
+        switch self {
+        case .validating, .uploadingStorage, .registeringDatabase, .verifying:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var isRegistered: Bool {
+        self == .pendingReview || self == .approved
+    }
+
+    public static func fromReviewStatus(_ raw: String?) -> CaptainDocumentUploadStatus {
+        switch raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "" {
+        case "approved", "verified": return .approved
+        case "pending", "pending_review", "under_review", "submitted": return .pendingReview
+        case "rejected": return .rejected
+        case "failed": return .failed
+        default: return .notUploaded
+        }
+    }
 }
 
 public struct CaptainDocumentRequirement: Sendable, Equatable, Identifiable {
@@ -2036,7 +2079,9 @@ public struct CaptainDocumentRequirement: Sendable, Equatable, Identifiable {
     public let titleAr: String
     public let titleEn: String
     public let titleKu: String
+    public let isVehicle: Bool
     public let isRequired: Bool
+    public let needsExpiry: Bool
     public let showInPortalSummary: Bool
 
     public init(
@@ -2044,59 +2089,513 @@ public struct CaptainDocumentRequirement: Sendable, Equatable, Identifiable {
         titleAr: String,
         titleEn: String,
         titleKu: String,
+        isVehicle: Bool = false,
         isRequired: Bool = true,
+        needsExpiry: Bool = false,
         showInPortalSummary: Bool = true
     ) {
         self.docType = docType
         self.titleAr = titleAr
         self.titleEn = titleEn
         self.titleKu = titleKu
+        self.isVehicle = isVehicle
         self.isRequired = isRequired
+        self.needsExpiry = needsExpiry
         self.showInPortalSummary = showInPortalSummary
     }
 
-    public static let baghdadSchema: [CaptainDocumentRequirement] = [
+    /// 1:1 parity with Android `CaptainDocumentContract.types` & `BaghdadCatalog.REQUIRED_CAPTAIN_DOCUMENTS_SCHEMA`.
+    public static let baghdadSchema: [CaptainDocumentRequirement] = CaptainDocumentContract.types
+}
+
+/// Native upload contract matching Android `CaptainDocumentContract.kt`, private Supabase `captain-documents` bucket & RLS policies.
+public enum CaptainDocumentContract {
+    public static let maxBytes: Int = 10 * 1024 * 1024
+
+    public static let types: [CaptainDocumentRequirement] = [
         CaptainDocumentRequirement(
-            docType: "national_id",
-            titleAr: "البطاقة الوطنية الموحّدة",
-            titleEn: "Unified National ID",
-            titleKu: "کارتی نیشتمانی یەکگرتوو",
+            docType: "captain_photo",
+            titleAr: "الصورة الشخصية للكابتن",
+            titleEn: "Captain portrait",
+            titleKu: "وێنەی کەسی شۆفێر",
+            isVehicle: false,
             isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "national_id_front",
+            titleAr: "البطاقة الوطنية - الوجه",
+            titleEn: "National ID front",
+            titleKu: "کارتی نیشتمانی - پێشەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: true,
             showInPortalSummary: true
         ),
         CaptainDocumentRequirement(
-            docType: "driver_license",
-            titleAr: "إجازة السوق",
-            titleEn: "Driver License",
-            titleKu: "مۆڵەتی شۆفێری",
+            docType: "national_id_back",
+            titleAr: "البطاقة الوطنية - الظهر",
+            titleEn: "National ID back",
+            titleKu: "کارتی نیشتمانی - پشتەوە",
+            isVehicle: false,
             isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "driver_license_front",
+            titleAr: "إجازة السوق - الوجه",
+            titleEn: "Driving licence front",
+            titleKu: "مۆڵەتی شۆفێری - پێشەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: true,
             showInPortalSummary: true
+        ),
+        CaptainDocumentRequirement(
+            docType: "driver_license_back",
+            titleAr: "إجازة السوق - الظهر",
+            titleEn: "Driving licence back",
+            titleKu: "مۆڵەتی شۆفێری - پشتەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
         ),
         CaptainDocumentRequirement(
             docType: "vehicle_registration",
-            titleAr: "سنوية المركبة",
-            titleEn: "Vehicle Registration",
+            titleAr: "سنوية السيارة",
+            titleEn: "Vehicle registration",
             titleKu: "ساڵیانەی ئۆتۆمبێل",
+            isVehicle: true,
             isRequired: true,
+            needsExpiry: true,
             showInPortalSummary: true
         ),
         CaptainDocumentRequirement(
-            docType: "vehicle_photo",
-            titleAr: "صورة المركبة",
-            titleEn: "Vehicle Photo",
-            titleKu: "وێنەی ئۆتۆمبێل",
+            docType: "vehicle_front",
+            titleAr: "صورة السيارة من الأمام",
+            titleEn: "Vehicle front photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە پێشەوە",
+            isVehicle: true,
             isRequired: true,
+            needsExpiry: false,
             showInPortalSummary: false
         ),
         CaptainDocumentRequirement(
-            docType: "captain_photo",
-            titleAr: "صورة الكابتن الشخصية",
-            titleEn: "Captain Profile Photo",
-            titleKu: "وێنەی کەسی شۆفێر",
+            docType: "vehicle_back",
+            titleAr: "صورة السيارة من الخلف",
+            titleEn: "Vehicle rear photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە پشتەوە",
+            isVehicle: true,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_side",
+            titleAr: "صورة السيارة من الجانب",
+            titleEn: "Vehicle side photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە لاوە",
+            isVehicle: true,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_ownership",
+            titleAr: "عقد الملكية أو التخويل (اختياري)",
+            titleEn: "Vehicle ownership (optional)",
+            titleKu: "گرێبەستی خاوەندارێتی (ئارەزوومەندانە)",
+            isVehicle: true,
             isRequired: false,
+            needsExpiry: false,
             showInPortalSummary: false
         )
     ]
+
+    public static func definition(code: String) -> CaptainDocumentRequirement? {
+        types.first(where: { $0.codeMatches(code) })
+    }
+
+    public static func validExpiry(docType: String, expiresAt: String?, referenceDate: Date = Date()) -> Bool {
+        guard let def = definition(code: docType) else { return false }
+        let trimmed = expiresAt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty {
+            return !def.needsExpiry
+        }
+        guard let expDate = CaptainOnboardingRules.parseIsoDay(trimmed),
+              let todayStart = CaptainOnboardingRules.startOfDay(referenceDate) else {
+            return false
+        }
+        return expDate >= todayStart
+    }
+
+    public static func detectFileFormat(_ data: Data) -> (mime: String, ext: String)? {
+        let count = data.count
+        if count >= 3 {
+            let b0 = data[0], b1 = data[1], b2 = data[2]
+            if b0 == 0xFF, b1 == 0xD8, b2 == 0xFF {
+                return ("image/jpeg", "jpg")
+            }
+        }
+        if count >= 8 {
+            let pngSig: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+            if Array(data.prefix(8)) == pngSig {
+                return ("image/png", "png")
+            }
+        }
+        if count >= 12 {
+            if String(bytes: data.prefix(4), encoding: .ascii) == "RIFF",
+               String(bytes: data[8..<12], encoding: .ascii) == "WEBP" {
+                return ("image/webp", "webp")
+            }
+        }
+        if count >= 5 {
+            if String(bytes: data.prefix(5), encoding: .ascii) == "%PDF-" {
+                return ("application/pdf", "pdf")
+            }
+        }
+        return nil
+    }
+
+    public static func pathMatches(
+        _ path: String,
+        captainId: String,
+        documentType: String,
+        vehicleId: String?
+    ) -> Bool {
+        guard let def = definition(code: documentType) else { return false }
+        let parts = path.split(separator: "/").map(String.init)
+        if def.isVehicle {
+            return parts.count == 5 &&
+                parts[0] == captainId &&
+                parts[1] == "vehicle" &&
+                parts[2] == vehicleId &&
+                parts[3] == documentType
+        } else {
+            return parts.count == 4 &&
+                parts[0] == captainId &&
+                parts[1] == "captain" &&
+                parts[2] == documentType
+        }
+    }
+
+    public static func objectPath(
+        captainId: String,
+        documentType: String,
+        vehicleId: String?,
+        key: String = UUID().uuidString.lowercased(),
+        ext: String
+    ) -> String? {
+        guard let def = definition(code: documentType) else { return nil }
+        guard ["jpg", "png", "webp", "pdf"].contains(ext.lowercased()) else { return nil }
+        let cleanCaptain = captainId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanCaptain.isEmpty, !cleanKey.isEmpty else { return nil }
+        if def.isVehicle {
+            guard let vid = vehicleId?.trimmingCharacters(in: .whitespacesAndNewlines), !vid.isEmpty else {
+                return nil
+            }
+            return "\(cleanCaptain)/vehicle/\(vid)/\(documentType)/\(cleanKey).\(ext.lowercased())"
+        } else {
+            return "\(cleanCaptain)/captain/\(documentType)/\(cleanKey).\(ext.lowercased())"
+        }
+    }
+}
+
+private extension CaptainDocumentRequirement {
+    func codeMatches(_ code: String) -> Bool {
+        docType == code
+    }
+}
+
+public struct CaptainProfileDraft: Codable, Sendable, Equatable {
+    public var legalName: String
+    public var licenseNumber: String
+    public var licenseExpiryDate: String
+    public var dateOfBirth: String
+    public var nationalIdLast4: String
+    public var address: String
+    public var cityId: Int
+    public var applicationStatus: String?
+    public var gender: String
+
+    public init(
+        legalName: String = "",
+        licenseNumber: String = "",
+        licenseExpiryDate: String = "",
+        dateOfBirth: String = "",
+        nationalIdLast4: String = "",
+        address: String = "",
+        cityId: Int = 1,
+        applicationStatus: String? = nil,
+        gender: String = "unverified"
+    ) {
+        self.legalName = legalName
+        self.licenseNumber = licenseNumber
+        self.licenseExpiryDate = licenseExpiryDate
+        self.dateOfBirth = dateOfBirth
+        self.nationalIdLast4 = nationalIdLast4
+        self.address = address
+        self.cityId = cityId
+        self.applicationStatus = applicationStatus
+        self.gender = gender
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case legalName = "legal_name"
+        case licenseNumber = "license_number"
+        case licenseExpiryDate = "license_expiry_date"
+        case dateOfBirth = "date_of_birth"
+        case nationalIdLast4 = "national_id_last4"
+        case address
+        case cityId = "city_id"
+        case applicationStatus = "application_status"
+        case gender = "captain_classification"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.legalName = c.decodeNonBlankStringIfPresent(forKey: .legalName) ?? ""
+        self.licenseNumber = c.decodeNonBlankStringIfPresent(forKey: .licenseNumber) ?? ""
+        self.licenseExpiryDate = String((c.decodeNonBlankStringIfPresent(forKey: .licenseExpiryDate) ?? "").prefix(10))
+        self.dateOfBirth = String((c.decodeNonBlankStringIfPresent(forKey: .dateOfBirth) ?? "").prefix(10))
+        self.nationalIdLast4 = c.decodeNonBlankStringIfPresent(forKey: .nationalIdLast4) ?? ""
+        self.address = c.decodeNonBlankStringIfPresent(forKey: .address) ?? ""
+        self.cityId = c.decodeFlexibleIntIfPresent(forKey: .cityId) ?? 1
+        self.applicationStatus = c.decodeNonBlankStringIfPresent(forKey: .applicationStatus)
+        let cls = c.decodeNonBlankStringIfPresent(forKey: .gender)
+        if cls == "male" || cls == "female" || cls == "unverified" {
+            self.gender = cls ?? "unverified"
+        } else {
+            self.gender = "unverified"
+        }
+    }
+}
+
+public struct CaptainVehicleDraft: Codable, Sendable, Equatable {
+    public var id: String?
+    public var vehicleType: String
+    public var make: String
+    public var model: String
+    public var manufactureYear: String
+    public var color: String
+    public var plateNumber: String
+    public var seatCount: String
+    public var registrationExpiryDate: String
+    public var approvalStatus: String?
+
+    public init(
+        id: String? = nil,
+        vehicleType: String = "sedan",
+        make: String = "",
+        model: String = "",
+        manufactureYear: String = "",
+        color: String = "",
+        plateNumber: String = "",
+        seatCount: String = "4",
+        registrationExpiryDate: String = "",
+        approvalStatus: String? = nil
+    ) {
+        self.id = id
+        self.vehicleType = vehicleType
+        self.make = make
+        self.model = model
+        self.manufactureYear = manufactureYear
+        self.color = color
+        self.plateNumber = plateNumber
+        self.seatCount = seatCount
+        self.registrationExpiryDate = registrationExpiryDate
+        self.approvalStatus = approvalStatus
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case vehicleType = "vehicle_type"
+        case make
+        case model
+        case manufactureYear = "manufacture_year"
+        case color
+        case plateNumber = "plate_number"
+        case seatCount = "seat_count"
+        case registrationExpiryDate = "registration_expiry_date"
+        case approvalStatus = "approval_status"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id)
+        self.vehicleType = c.decodeNonBlankStringIfPresent(forKey: .vehicleType) ?? "sedan"
+        self.make = c.decodeNonBlankStringIfPresent(forKey: .make) ?? ""
+        self.model = c.decodeNonBlankStringIfPresent(forKey: .model) ?? ""
+        if let yr = c.decodeFlexibleIntIfPresent(forKey: .manufactureYear) {
+            self.manufactureYear = String(yr)
+        } else {
+            self.manufactureYear = c.decodeNonBlankStringIfPresent(forKey: .manufactureYear) ?? ""
+        }
+        self.color = c.decodeNonBlankStringIfPresent(forKey: .color) ?? ""
+        self.plateNumber = c.decodeNonBlankStringIfPresent(forKey: .plateNumber) ?? ""
+        if let seats = c.decodeFlexibleIntIfPresent(forKey: .seatCount) {
+            self.seatCount = String(seats)
+        } else {
+            self.seatCount = c.decodeNonBlankStringIfPresent(forKey: .seatCount) ?? "4"
+        }
+        self.registrationExpiryDate = String((c.decodeNonBlankStringIfPresent(forKey: .registrationExpiryDate) ?? "").prefix(10))
+        self.approvalStatus = c.decodeNonBlankStringIfPresent(forKey: .approvalStatus)
+    }
+}
+
+public enum CaptainOnboardingRules {
+    public static let vehicleTypes: [String] = ["sedan", "suv", "van", "tuktuk", "other"]
+
+    private static func dayFormatter() -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.calendar = Calendar(identifier: .gregorian)
+        f.isLenient = false
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }
+
+    public static func formatIsoDay(_ date: Date) -> String {
+        let f = dayFormatter()
+        f.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
+        return f.string(from: date)
+    }
+
+    public static func parseIsoDay(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count == 10,
+              trimmed.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return dayFormatter().date(from: trimmed)
+    }
+
+    public static func startOfDay(_ date: Date) -> Date? {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        guard let y = comps.year, let m = comps.month, let d = comps.day else { return nil }
+        let iso = String(format: "%04d-%02d-%02d", y, m, d)
+        return dayFormatter().date(from: iso)
+    }
+
+    public static func profileProblems(_ d: CaptainProfileDraft, referenceDate: Date = Date()) -> [String] {
+        var out: [String] = []
+        if d.legalName.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 {
+            out.append("legal_name")
+        }
+        if d.licenseNumber.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 {
+            out.append("license_number")
+        }
+        let today = startOfDay(referenceDate) ?? referenceDate
+        if let exp = parseIsoDay(d.licenseExpiryDate) {
+            if exp < today { out.append("license_expiry_date") }
+        } else {
+            out.append("license_expiry_date")
+        }
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let adultLimit = utcCal.date(byAdding: .year, value: -18, to: today) ?? today
+        if let dob = parseIsoDay(d.dateOfBirth) {
+            if dob > adultLimit { out.append("date_of_birth") }
+        } else {
+            out.append("date_of_birth")
+        }
+
+        let id4 = d.nationalIdLast4.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !id4.isEmpty && id4.range(of: #"^\d{4}$"#, options: .regularExpression) == nil {
+            out.append("national_id_last4")
+        }
+        let addr = d.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !addr.isEmpty && !(3...500).contains(addr.count) {
+            out.append("address")
+        }
+        return out
+    }
+
+    public static func vehicleProblems(_ v: CaptainVehicleDraft, referenceDate: Date = Date()) -> [String] {
+        var out: [String] = []
+        if !vehicleTypes.contains(v.vehicleType) {
+            out.append("vehicle_type")
+        }
+        if v.make.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            out.append("make")
+        }
+        if v.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            out.append("model")
+        }
+        let currentYear = Calendar(identifier: .gregorian).component(.year, from: referenceDate)
+        let maxYear = currentYear + 1
+        if let yr = Int(v.manufactureYear.trimmingCharacters(in: .whitespacesAndNewlines)),
+           (1980...maxYear).contains(yr) {
+            // valid
+        } else {
+            out.append("manufacture_year")
+        }
+        if v.color.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            out.append("color")
+        }
+        if v.plateNumber.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+            out.append("plate_number")
+        }
+        if let seats = Int(v.seatCount.trimmingCharacters(in: .whitespacesAndNewlines)),
+           (1...20).contains(seats) {
+            // valid
+        } else {
+            out.append("seat_count")
+        }
+        let regExp = v.registrationExpiryDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !regExp.isEmpty {
+            let today = startOfDay(referenceDate) ?? referenceDate
+            if let exp = parseIsoDay(regExp) {
+                if exp < today { out.append("registration_expiry_date") }
+            } else {
+                out.append("registration_expiry_date")
+            }
+        }
+        return out
+    }
+
+    public static func message(for field: String, language: YabaAppLanguage) -> String {
+        switch field {
+        case "legal_name":
+            return language.tr("أدخل الاسم الكامل كما في الهوية (3 أحرف على الأقل).", "Enter your full legal name (at least 3 characters).", "ناوی تەواو بنووسە وەک ناسنامە (لانی کەم ٣ پیت).")
+        case "license_number":
+            return language.tr("أدخل رقم إجازة السوق.", "Enter your driving licence number.", "ژمارەی مۆڵەتی شۆفێری بنووسە.")
+        case "license_expiry_date":
+            return language.tr("تاريخ انتهاء الإجازة مطلوب ويجب أن يكون اليوم أو بعده (YYYY-MM-DD).", "Licence expiry is required and must be today or later (YYYY-MM-DD).", "ڕێکەوتی بەسەرچوونی مۆڵەت پێویستە و دەبێت ئەمڕۆ یان داهاتوو بێت.")
+        case "date_of_birth":
+            return language.tr("أدخل تاريخ الميلاد (YYYY-MM-DD). يجب أن يكون عمرك 18 سنة أو أكثر.", "Enter your date of birth (YYYY-MM-DD). You must be 18 or older.", "ڕێکەوتی لەدایکبوون بنووسە (١٨ ساڵ یان سەرووتر).")
+        case "national_id_last4":
+            return language.tr("آخر 4 أرقام من الهوية يجب أن تكون 4 أرقام.", "The last 4 ID digits must be 4 numbers.", "٤ ژمارەی کۆتایی ناسنامە دەبێت ٤ ژمارە بێت.")
+        case "address":
+            return language.tr("العنوان يجب أن يكون من 3 إلى 500 حرف.", "Address must be 3–500 characters.", "ناونیشان دەبێت لە ٣ بۆ ٥٠٠ پیت بێت.")
+        case "vehicle_type":
+            return language.tr("اختر نوع المركبة.", "Choose the vehicle type.", "جۆری ئۆتۆمبێل هەڵبژێرە.")
+        case "make":
+            return language.tr("أدخل الشركة المصنعة للمركبة.", "Enter the vehicle make.", "کۆمپانیای دروستکەری ئۆتۆمبێل بنووسە.")
+        case "model":
+            return language.tr("أدخل موديل المركبة.", "Enter the vehicle model.", "مۆدێلی ئۆتۆمبێل بنووسە.")
+        case "manufacture_year":
+            return language.tr("أدخل سنة صنع صحيحة.", "Enter a valid manufacture year.", "ساڵی دروستکردنی دروست بنووسە.")
+        case "color":
+            return language.tr("أدخل لون المركبة.", "Enter the vehicle colour.", "ڕەنگی ئۆتۆمبێل بنووسە.")
+        case "plate_number":
+            return language.tr("أدخل رقم اللوحة.", "Enter the plate number.", "ژمارەی تابلۆ بنووسە.")
+        case "seat_count":
+            return language.tr("عدد المقاعد من 1 إلى 20.", "Seats must be between 1 and 20.", "ژمارەی کورسی دەبێت لە ١ بۆ ٢٠ بێت.")
+        case "registration_expiry_date":
+            return language.tr("تاريخ انتهاء السنوية يجب أن يكون اليوم أو بعده (YYYY-MM-DD).", "Registration expiry must be today or later (YYYY-MM-DD).", "ڕێکەوتی بەسەرچوونی ساڵیانە دەبێت ئەمڕۆ یان داهاتوو بێت.")
+        default:
+            return language.tr("تحقق من البيانات المدخلة.", "Check the entered details.", "زانیارییە تۆمارکراوەکان بپشکنە.")
+        }
+    }
 }
 
 public struct CaptainDocumentRecord: Codable, Sendable, Equatable, Identifiable {
@@ -2107,15 +2606,14 @@ public struct CaptainDocumentRecord: Codable, Sendable, Equatable, Identifiable 
     public let uploadedAt: String?
     public let rejectionReason: String?
     public let expiresAt: String?
+    public let vehicleId: String?
 
     public var status: CaptainDocumentUploadStatus {
-        switch reviewStatus.lowercased() {
-        case "approved", "verified": return .approved
-        case "pending", "pending_review", "under_review", "submitted": return .pendingReview
-        case "rejected": return .rejected
-        case "failed": return .failed
-        default: return (objectPath?.isEmpty == false) ? .pendingReview : .notUploaded
+        let resolved = CaptainDocumentUploadStatus.fromReviewStatus(reviewStatus)
+        if resolved != .notUploaded {
+            return resolved
         }
+        return (objectPath?.isEmpty == false) ? .pendingReview : .notUploaded
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2125,6 +2623,25 @@ public struct CaptainDocumentRecord: Codable, Sendable, Equatable, Identifiable 
         case uploadedAt = "uploaded_at"
         case rejectionReason = "rejection_reason"
         case expiresAt = "expires_at"
+        case vehicleId = "vehicle_id"
+    }
+
+    public init(
+        docType: String,
+        objectPath: String?,
+        reviewStatus: String,
+        uploadedAt: String?,
+        rejectionReason: String? = nil,
+        expiresAt: String? = nil,
+        vehicleId: String? = nil
+    ) {
+        self.docType = docType
+        self.objectPath = objectPath
+        self.reviewStatus = reviewStatus
+        self.uploadedAt = uploadedAt
+        self.rejectionReason = rejectionReason
+        self.expiresAt = expiresAt
+        self.vehicleId = vehicleId
     }
 
     public init(from decoder: Decoder) throws {
@@ -2134,7 +2651,20 @@ public struct CaptainDocumentRecord: Codable, Sendable, Equatable, Identifiable 
         self.reviewStatus = c.decodeNonBlankStringIfPresent(forKey: .reviewStatus) ?? "not_uploaded"
         self.uploadedAt = c.decodeNonBlankStringIfPresent(forKey: .uploadedAt)
         self.rejectionReason = c.decodeNonBlankStringIfPresent(forKey: .rejectionReason)
-        self.expiresAt = c.decodeNonBlankStringIfPresent(forKey: .expiresAt)
+        self.expiresAt = c.decodeNonBlankStringIfPresent(forKey: .expiresAt).map { String($0.prefix(10)) }
+        self.vehicleId = c.decodeNonBlankStringIfPresent(forKey: .vehicleId)
+    }
+}
+
+public struct CaptainDocumentUploadOutcome: Sendable, Equatable {
+    public let record: CaptainDocumentRecord?
+    public let objectPath: String?
+    public let storageDone: Bool
+
+    public init(record: CaptainDocumentRecord? = nil, objectPath: String? = nil, storageDone: Bool = false) {
+        self.record = record
+        self.objectPath = objectPath
+        self.storageDone = storageDone
     }
 }
 

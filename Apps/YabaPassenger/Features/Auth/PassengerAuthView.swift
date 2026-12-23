@@ -3,7 +3,13 @@ import SwiftUI
 import UIKit
 import YabaCore
 
-/// 1:1 SwiftUI parity with `YabaAuthFlowScreen` (`AuthFlowScreens.kt`) + `AlternateDeviceLostItemDialog`.
+private enum PassengerAuthStep: Equatable {
+    case phoneEntry
+    case signUpDetails
+    case otpVerification
+}
+
+/// 1:1 SwiftUI parity with `YabaAuthFlowScreen` (`AuthFlowScreens.kt`) + pre-auth phone check.
 struct PassengerAuthView: View {
     @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
@@ -11,11 +17,11 @@ struct PassengerAuthView: View {
 
     @State private var phoneInput: String = ""
     @State private var fullNameInput: String = ""
-    @State private var isSignUpMode: Bool = false
+    @State private var authStep: PassengerAuthStep = .phoneEntry
+    @State private var detectedNextStep: PhoneNextStep = .login
     @State private var acceptedTerms: Bool = true
     @State private var showTermsSheet: Bool = false
     @State private var showPhoneConfirmAlert: Bool = false
-    @State private var awaitingOtp: Bool = false
     @State private var otpLength: Int = 6
     @State private var otpCode: String = ""
     @State private var isOtpFieldFocused: Bool = false
@@ -26,9 +32,18 @@ struct PassengerAuthView: View {
     @State private var showLostItemSheet: Bool = false
     @State private var capabilities: AuthCapabilities?
     @FocusState private var isPhoneFieldFocused: Bool
+    @FocusState private var isNameFieldFocused: Bool
+
+    private var normalizedIraqiPhone: String? {
+        guard let normalized = GeoMath.normalizeIraqiPhone(phoneInput),
+              GeoMath.isValidNormalizedIraqiPhone(normalized) else {
+            return nil
+        }
+        return normalized
+    }
 
     private var isPhoneValid: Bool {
-        GeoMath.normalizeIraqiPhone(phoneInput) != nil
+        normalizedIraqiPhone != nil
     }
 
     private var cleanOtpCode: String {
@@ -50,9 +65,12 @@ struct PassengerAuthView: View {
             )
             .ignoresSafeArea()
 
-            if !awaitingOtp {
+            switch authStep {
+            case .phoneEntry:
                 welcomeLoginView(isRTL: isRTL)
-            } else {
+            case .signUpDetails:
+                signUpOnboardingView(isRTL: isRTL)
+            case .otpVerification:
                 otpVerificationView(isRTL: isRTL)
             }
 
@@ -61,12 +79,12 @@ struct PassengerAuthView: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
-        .task(id: awaitingOtp) {
-            guard awaitingOtp else { return }
+        .task(id: authStep) {
+            guard authStep == .otpVerification else { return }
             timerNow = Date()
-            while awaitingOtp && !Task.isCancelled {
+            while authStep == .otpVerification && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled || !awaitingOtp { break }
+                if Task.isCancelled || authStep != .otpVerification { break }
                 timerNow = Date()
             }
         }
@@ -166,46 +184,6 @@ struct PassengerAuthView: View {
 
                     iraqiPhoneOutlinedField(isRTL: isRTL)
 
-                    if isSignUpMode {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(language.tr("الاسم الكامل", "Full name"))
-                                .font(YabaTypography.labelMediumBold)
-                                .foregroundColor(palette.onSurface)
-
-                            HStack(spacing: 10) {
-                                Image(systemName: "person.fill")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundColor(YabaColors.historicGold)
-
-                                TextField(
-                                    language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
-                                    text: Binding(
-                                        get: { fullNameInput },
-                                        set: { fullNameInput = Self.sanitizePersonNameInput($0) }
-                                    )
-                                )
-                                .textContentType(.name)
-                                .font(YabaTypography.bodyLargeMedium)
-                                .foregroundColor(palette.onSurface)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(height: 54)
-                            .background(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                    .fill(palette.subtleBg)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                    .stroke(palette.outline, lineWidth: 1)
-                            )
-
-                            Text(language.tr("حروف عربية أو إنكليزية أو كردية فقط", "Arabic, English, or Kurdish letters only"))
-                                .font(YabaTypography.labelSmall)
-                                .foregroundColor(palette.onSurfaceVariant)
-                                .padding(.horizontal, 4)
-                        }
-                    }
-
                     // Terms & Privacy Consent Row matching `WelcomeLoginView`
                     HStack(spacing: 8) {
                         Button {
@@ -255,33 +233,12 @@ struct PassengerAuthView: View {
                     }
 
                     YabaPrimaryButton(
-                        language.tr("استمرار", "Continue"),
+                        language.tr("متابعة", "Continue"),
                         isLoading: isLoading,
                         height: YabaMetrics.Height.primaryButton
                     ) {
                         Task { await handleContinue() }
                     }
-
-                    Button {
-                        errorMessage = nil
-                        isSignUpMode.toggle()
-                    } label: {
-                        Text(
-                            isSignUpMode
-                                ? language.tr("لدي حساب بالفعل", "Already have an account")
-                                : language.tr("إنشاء حساب", "Create account")
-                        )
-                        .font(YabaTypography.titleSmallExtraBold)
-                        .foregroundColor(YabaColors.pureWhite)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: YabaMetrics.Height.secondaryButton)
-                        .background(
-                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                .fill(YabaColors.darkCharcoal)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isLoading)
                 }
                 .padding(18)
                 .background(
@@ -536,21 +493,207 @@ struct PassengerAuthView: View {
         }
     }
 
+    // MARK: - SignUpOnboardingView (`exists == false`)
+
+    @ViewBuilder
+    private func signUpOnboardingView(isRTL: Bool) -> some View {
+        let displayPhone = normalizedIraqiPhone ?? "+964 \(phoneInput)"
+
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
+                HStack(spacing: YabaMetrics.Spacing.sm) {
+                    Button {
+                        changePhoneNumber()
+                    } label: {
+                        Image(systemName: isRTL ? "arrow.right" : "arrow.left")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
+                            .background(Circle().fill(palette.surface))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
+                    .accessibilityLabel(language.tr("تغيير الرقم", "Change number"))
+
+                    Text(language.tr("إنشاء حساب جديد", "Create New Account"))
+                        .font(YabaTypography.titleLargeExtraBold)
+                        .foregroundColor(palette.onSurface)
+                }
+
+                VStack(alignment: .leading, spacing: YabaMetrics.Spacing.md) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.badge.plus")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
+                            .frame(width: 42, height: 42)
+                            .background(Circle().fill(YabaColors.mintSoft))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(language.tr("رقم غير مسجل مسبقاً", "New Iraqi Mobile Number"))
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.onSurface)
+                            Text(displayPhone)
+                                .font(YabaTypography.labelLargeExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .yabaTabularNumerals()
+                                .environment(\.layoutDirection, .leftToRight)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Button {
+                            changePhoneNumber()
+                        } label: {
+                            Text(language.tr("تغيير الرقم", "Change"))
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(Capsule().fill(YabaColors.mintSoft))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading)
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                            .fill(palette.subtleBg)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                            .stroke(palette.outline, lineWidth: 1)
+                    )
+
+                    Text(
+                        language.tr(
+                            "أدخل اسمك الكامل ثم سنرسل رمز التحقق (OTP) لتأكيد الرقم وتفعيل حسابك.",
+                            "Enter your full name and we will send an OTP code to verify your number and activate your account."
+                        )
+                    )
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(language.tr("الاسم الكامل", "Full name"))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(palette.onSurface)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(YabaColors.historicGold)
+
+                            TextField(
+                                language.tr("مثال: علي حسين", "e.g. Ali Hussein"),
+                                text: Binding(
+                                    get: { fullNameInput },
+                                    set: { fullNameInput = Self.sanitizePersonNameInput($0) }
+                                )
+                            )
+                            .focused($isNameFieldFocused)
+                            .textContentType(.name)
+                            .font(YabaTypography.bodyLargeMedium)
+                            .foregroundColor(palette.onSurface)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 54)
+                        .background(
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                .fill(palette.subtleBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                .stroke(isNameFieldFocused ? YabaColors.baghdadGreen : palette.outline, lineWidth: isNameFieldFocused ? 1.5 : 1)
+                        )
+
+                        Text(language.tr("حروف عربية أو إنكليزية أو كردية فقط", "Arabic, English, or Kurdish letters only"))
+                            .font(YabaTypography.labelSmall)
+                            .foregroundColor(palette.onSurfaceVariant)
+                            .padding(.horizontal, 4)
+                    }
+
+                    if let errorMessage, !errorMessage.isEmpty {
+                        Text(errorMessage)
+                            .font(YabaTypography.bodySmallBold)
+                            .foregroundColor(YabaColors.dangerRed)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(YabaColors.dangerSurface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1)
+                            )
+                    }
+
+                    YabaPrimaryButton(
+                        language.tr("متابعة لإرسال رمز التحقق", "Continue to verification code"),
+                        isLoading: isLoading,
+                        height: YabaMetrics.Height.primaryButton
+                    ) {
+                        Task { await submitSignUpDetails() }
+                    }
+
+                    Button {
+                        changePhoneNumber()
+                    } label: {
+                        Text(language.tr("تغيير الرقم", "Change phone number"))
+                            .font(YabaTypography.labelLargeExtraBold)
+                            .foregroundColor(YabaColors.baghdadGreen)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
+                }
+                .padding(YabaMetrics.Spacing.xl)
+                .background(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
+                        .fill(palette.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
+                        .stroke(palette.outline, lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 10, y: 4)
+            }
+            .padding(.horizontal, YabaMetrics.Spacing.authHorizontal)
+            .padding(.vertical, YabaMetrics.Spacing.xl)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            isNameFieldFocused = true
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    let isSwipeBack = isRTL ? (dx < -70) : (dx > 70)
+                    if isSwipeBack && abs(dy) < 45 && !isLoading {
+                        changePhoneNumber()
+                    }
+                }
+        )
+    }
+
     // MARK: - OtpVerificationView (`AuthFlowScreens.kt`)
 
     @ViewBuilder
     private func otpVerificationView(isRTL: Bool) -> some View {
-        let displayPhone = GeoMath.normalizeIraqiPhone(phoneInput) ?? "+964 \(phoneInput)"
+        let displayPhone = normalizedIraqiPhone ?? "+964 \(phoneInput)"
         let fixedBoxCount = 6
 
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
                 HStack(spacing: YabaMetrics.Spacing.sm) {
                     Button {
-                        errorMessage = nil
-                        awaitingOtp = false
-                        otpCode = ""
-                        isOtpFieldFocused = false
+                        goBackFromOtp()
                     } label: {
                         Image(systemName: isRTL ? "arrow.right" : "arrow.left")
                             .font(.system(size: 17, weight: .bold))
@@ -712,12 +855,9 @@ struct PassengerAuthView: View {
                     .disabled(isLoading || remaining > 0)
 
                     Button {
-                        errorMessage = nil
-                        awaitingOtp = false
-                        otpCode = ""
-                        isOtpFieldFocused = false
+                        changePhoneNumber()
                     } label: {
-                        Text(language.tr("تعديل رقم الهاتف", "Edit phone number"))
+                        Text(language.tr("تغيير الرقم", "Change phone number"))
                             .font(YabaTypography.labelLargeExtraBold)
                             .foregroundColor(YabaColors.baghdadGreen)
                             .padding(.vertical, 4)
@@ -751,10 +891,7 @@ struct PassengerAuthView: View {
                     let dy = value.translation.height
                     let isSwipeBack = isRTL ? (dx < -70) : (dx > 70)
                     if isSwipeBack && abs(dy) < 45 && !isLoading {
-                        errorMessage = nil
-                        awaitingOtp = false
-                        otpCode = ""
-                        isOtpFieldFocused = false
+                        goBackFromOtp()
                     }
                 }
         )
@@ -787,6 +924,28 @@ struct PassengerAuthView: View {
         return result
     }
 
+    private func changePhoneNumber() {
+        errorMessage = nil
+        otpCode = ""
+        isOtpFieldFocused = false
+        isNameFieldFocused = false
+        authStep = .phoneEntry
+        isPhoneFieldFocused = true
+    }
+
+    private func goBackFromOtp() {
+        errorMessage = nil
+        otpCode = ""
+        isOtpFieldFocused = false
+        if detectedNextStep == .signup {
+            authStep = .signUpDetails
+            isNameFieldFocused = true
+        } else {
+            authStep = .phoneEntry
+            isPhoneFieldFocused = true
+        }
+    }
+
     private func handleContinue() async {
         guard !isLoading else { return }
         errorMessage = nil
@@ -794,14 +953,6 @@ struct PassengerAuthView: View {
             errorMessage = language.tr(
                 "أدخل رقم موبايل عراقي صحيح (10 أرقام تبدأ بـ 7، مثال: 7701234567)",
                 "Enter a valid Iraqi mobile number"
-            )
-            return
-        }
-        let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isSignUpMode && trimmedName.count < 2 {
-            errorMessage = language.tr(
-                "أدخل اسماً صحيحاً بحروف عربية أو إنكليزية أو كردية فقط (حرفان على الأقل)",
-                "Enter your full name to create an account"
             )
             return
         }
@@ -816,47 +967,126 @@ struct PassengerAuthView: View {
         showPhoneConfirmAlert = true
     }
 
+    private func resolveVerifiedCapabilities() async throws -> AuthCapabilities {
+        if let existing = capabilities {
+            return existing
+        }
+        let fetched = try await sessionStore.apiClient.fetchAuthCapabilities()
+        capabilities = fetched
+        return fetched
+    }
+
     private func proceedAfterPhoneConfirmed() async {
         guard !isLoading else { return }
-        let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        errorMessage = nil
+        guard let normalized = normalizedIraqiPhone else {
+            errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
+
         isLoading = true
         defer { isLoading = false }
 
         do {
-            let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: phoneInput)
-            if ban?.isBanned == true {
-                errorMessage = ban?.reasonAr.map { language.tr($0, $0) }
-                    ?? language.tr("تم حظر رقمك من الدخول إلى يابه.", "Your number is suspended.")
-                return
-            }
+            let caps = try await resolveVerifiedCapabilities()
 
-            let caps: AuthCapabilities
-            if let existing = capabilities {
-                caps = existing
-            } else {
-                caps = (try? await sessionStore.apiClient.fetchAuthCapabilities())
-                    ?? AuthCapabilities(phoneOtpEnabled: true, emailPasswordEnabled: false, quickPhoneSignupEnabled: false)
-                capabilities = caps
-            }
-
-            if !caps.phoneOtpEnabled && caps.quickPhoneSignupEnabled {
-                let effectiveName = trimmedName.count >= 2 ? trimmedName : language.tr("مسافر تكسي يابا", "YABA Passenger")
-                let session = try await sessionStore.apiClient.signInWithDevAuth(
-                    rawPhone: phoneInput,
-                    fullName: effectiveName
+            if !caps.phoneOtpEnabled {
+                #if DEBUG
+                if caps.quickPhoneSignupEnabled {
+                    let phoneStatus = try await sessionStore.apiClient.checkPhoneStatus(phone: normalized)
+                    detectedNextStep = phoneStatus.nextStep
+                    if phoneStatus.nextStep == .signup {
+                        authStep = .signUpDetails
+                        isNameFieldFocused = true
+                        return
+                    }
+                    let session = try await sessionStore.apiClient.signInWithDevAuth(
+                        rawPhone: normalized,
+                        fullName: language.tr("مسافر تكسي يابا", "YABA Passenger")
+                    )
+                    showPhoneConfirmAlert = false
+                    showTermsSheet = false
+                    await sessionStore.finalizeAuthenticatedSession(session)
+                    return
+                }
+                #endif
+                errorMessage = language.tr(
+                    "خدمة التحقق عبر رمز OTP غير متاحة حالياً. يرجى المحاولة لاحقاً.",
+                    "OTP verification is currently unavailable. Please try again later."
                 )
-                showPhoneConfirmAlert = false
-                showTermsSheet = false
-                await sessionStore.finalizeAuthenticatedSession(session)
                 return
             }
 
-            _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: phoneInput)
+            let phoneStatus = try await sessionStore.apiClient.checkPhoneStatus(phone: normalized)
+            detectedNextStep = phoneStatus.nextStep
+
+            if phoneStatus.nextStep == .login {
+                _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: false)
+                otpCode = ""
+                let now = Date()
+                timerNow = now
+                resendAvailableAt = now.addingTimeInterval(60)
+                authStep = .otpVerification
+                isOtpFieldFocused = true
+            } else {
+                authStep = .signUpDetails
+                isNameFieldFocused = true
+            }
+        } catch let apiError as ApiError {
+            errorMessage = apiError.localizedMessage(for: language)
+        } catch {
+            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+        }
+    }
+
+    private func submitSignUpDetails() async {
+        guard !isLoading else { return }
+        errorMessage = nil
+        guard let normalized = normalizedIraqiPhone else {
+            errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
+        let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedName.count >= 2 else {
+            errorMessage = language.tr(
+                "أدخل اسماً صحيحاً بحروف عربية أو إنكليزية أو كردية فقط (حرفان على الأقل)",
+                "Enter your full name to create an account"
+            )
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        do {
+            let caps = try await resolveVerifiedCapabilities()
+
+            if !caps.phoneOtpEnabled {
+                #if DEBUG
+                if caps.quickPhoneSignupEnabled {
+                    let session = try await sessionStore.apiClient.signInWithDevAuth(
+                        rawPhone: normalized,
+                        fullName: trimmedName
+                    )
+                    showPhoneConfirmAlert = false
+                    showTermsSheet = false
+                    await sessionStore.finalizeAuthenticatedSession(session)
+                    return
+                }
+                #endif
+                errorMessage = language.tr(
+                    "خدمة التحقق عبر رمز OTP غير متاحة حالياً. يرجى المحاولة لاحقاً.",
+                    "OTP verification is currently unavailable. Please try again later."
+                )
+                return
+            }
+
+            _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: true)
             otpCode = ""
             let now = Date()
             timerNow = now
             resendAvailableAt = now.addingTimeInterval(60)
-            awaitingOtp = true
+            authStep = .otpVerification
             isOtpFieldFocused = true
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
@@ -887,7 +1117,7 @@ struct PassengerAuthView: View {
                 code: codeToVerify
             )
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            if isSignUpMode && trimmedName.count >= 2 && session.fullName.isEmpty {
+            if detectedNextStep == .signup && trimmedName.count >= 2 && session.fullName.isEmpty {
                 try? await sessionStore.apiClient.updateProfileName(fullName: trimmedName)
                 if let updated = await sessionStore.apiClient.currentSession() {
                     session = updated
@@ -911,7 +1141,10 @@ struct PassengerAuthView: View {
         defer { isLoading = false }
 
         do {
-            _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: phoneInput)
+            _ = try await sessionStore.apiClient.requestPhoneOTP(
+                rawPhone: phoneInput,
+                createUser: detectedNextStep == .signup
+            )
             otpCode = ""
             let now = Date()
             timerNow = now

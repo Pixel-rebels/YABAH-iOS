@@ -42,12 +42,37 @@ public struct YabaConfig: Sendable {
         }
     }
 
+    /// Resolves active environment from `Info.plist` (`YABA_ENVIRONMENT = prod|dev`) with a safe default.
+    public static func resolvedEnvironment(default fallback: YabaEnvironment = .dev) -> YabaEnvironment {
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "YABA_ENVIRONMENT") as? String {
+            let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if normalized == "prod" || normalized == "production" {
+                return .prod
+            }
+            if normalized == "dev" || normalized == "staging" {
+                return .dev
+            }
+        }
+        return fallback
+    }
+
     public static func defaultBaseURL(for environment: YabaEnvironment) -> URL {
         var components = URLComponents()
         components.scheme = "https"
         switch environment {
-        case .dev, .prod:
+        case .dev:
+            if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL") {
+                return plistURL
+            }
             components.host = "api-dev.yaba.taxi"
+        case .prod:
+            if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL"),
+               let host = plistURL.host?.lowercased(),
+               host != "api-dev.yaba.taxi",
+               !host.contains("api-dev.") {
+                return plistURL
+            }
+            components.host = "api.yaba.taxi"
         }
         return components.url ?? URL(fileURLWithPath: "/")
     }
@@ -55,10 +80,39 @@ public struct YabaConfig: Sendable {
     public static func defaultPublishableKey(for environment: YabaEnvironment) -> String {
         switch environment {
         case .dev:
-            return "yaba-aws-dev-public-client-token"
+            return configuredInfoPlistString(forKey: "YABA_PUBLISHABLE_KEY")
+                ?? "yaba-aws-dev-public-client-token"
         case .prod:
+            if let key = configuredInfoPlistString(forKey: "YABA_PUBLISHABLE_KEY"),
+               key != "yaba-aws-dev-public-client-token" {
+                return key
+            }
             return ""
         }
+    }
+
+    private static func configuredInfoPlistString(forKey key: String) -> String? {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: key) as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.hasPrefix("$("),
+              !trimmed.contains("REPLACE_WITH_") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func configuredInfoPlistHTTPSURL(forKey key: String) -> URL? {
+        guard let raw = configuredInfoPlistString(forKey: key),
+              let url = URL(string: raw),
+              url.scheme?.lowercased() == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 
     /// Builds `wss://<origin>/realtime/v1/websocket?apikey=<key>&vsn=1.0.0` matching `TripRealtimeClient.websocketUrl`.

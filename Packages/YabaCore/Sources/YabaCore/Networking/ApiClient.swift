@@ -23,10 +23,13 @@ public final class ApiClient: Sendable {
         configuration.timeoutIntervalForRequest = DesignSystem.Network.requestTimeoutSeconds
         configuration.timeoutIntervalForResource = DesignSystem.Network.resourceTimeoutSeconds
         configuration.waitsForConnectivity = true
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // Memory-only URLCache (`diskCapacity: 0`) avoids synchronous SQLite disk init on startup
+        // and prevents unencrypted disk caching of sensitive trip/auth JSON payloads.
         configuration.urlCache = URLCache(
             memoryCapacity: DesignSystem.Network.memoryCacheBytes,
-            diskCapacity: DesignSystem.Network.diskCacheBytes,
-            directory: nil
+            diskCapacity: 0,
+            diskPath: nil
         )
 
         let urlSession = URLSession(configuration: configuration)
@@ -38,12 +41,12 @@ public final class ApiClient: Sendable {
     // MARK: - Phone OTP Authentication (`/auth/v1/otp`, `/auth/v1/verify`)
 
     /// Requests an SMS OTP for a normalized Iraqi phone number (`+9647[3-9]xxxxxxxx`).
-    public func requestPhoneOTP(rawPhone: String) async throws -> String {
+    public func requestPhoneOTP(rawPhone: String, createUser: Bool = true) async throws -> String {
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {
             throw ApiError.invalidPhoneNumber
         }
 
-        let payload = OtpRequestPayload(phone: normalized, channel: "sms", createUser: true)
+        let payload = OtpRequestPayload(phone: normalized, channel: "sms", createUser: createUser)
         let _: EmptyResponse = try await send(
             path: YabaEndpoints.Auth.otp,
             method: "POST",
@@ -53,7 +56,7 @@ public final class ApiClient: Sendable {
         return normalized
     }
 
-    /// Verifies an SMS OTP code, persists session in Keychain, and enriches with `profiles` & `user_roles`.
+    /// Verifies an SMS OTP code, persists session in Keychain only when real tokens exist, and enriches profile.
     public func verifyPhoneOTP(rawPhone: String, code: String) async throws -> UserSession {
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {
             throw ApiError.invalidPhoneNumber
@@ -81,8 +84,9 @@ public final class ApiClient: Sendable {
         )
 
         let accessToken = authResponse.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let refreshToken = (authResponse.refreshToken ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let userId = (authResponse.user?.id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !accessToken.isEmpty, !userId.isEmpty else {
+        guard !accessToken.isEmpty, !refreshToken.isEmpty, !userId.isEmpty else {
             throw ApiError.invalidSession
         }
 
@@ -92,7 +96,7 @@ public final class ApiClient: Sendable {
         let initialSession = UserSession(
             userId: userId,
             accessToken: accessToken,
-            refreshToken: authResponse.refreshToken,
+            refreshToken: refreshToken,
             fullName: authResponse.user?.userMetadata?.fullName ?? "",
             phoneE164: normalized,
             isPhoneVerified: true,
@@ -303,7 +307,8 @@ public final class ApiClient: Sendable {
         bucket: String,
         objectPath: String,
         data: Data,
-        contentType: String = "image/jpeg"
+        contentType: String = "image/jpeg",
+        upsert: Bool = true
     ) async throws -> String {
         guard !config.publishableKey.isEmpty else {
             throw ApiError.invalidConfiguration
@@ -319,7 +324,7 @@ public final class ApiClient: Sendable {
         request.httpMethod = "POST"
         request.httpBody = data
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        request.setValue("true", forHTTPHeaderField: "x-upsert")
+        request.setValue(upsert ? "true" : "false", forHTTPHeaderField: "x-upsert")
         try await authInterceptor.authorize(&request, requireUserToken: true)
 
         let (respData, httpResponse) = try await perform(request)

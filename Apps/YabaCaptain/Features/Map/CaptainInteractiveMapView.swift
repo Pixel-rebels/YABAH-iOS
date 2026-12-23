@@ -28,7 +28,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView(frame: .zero)
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         map.delegate = context.coordinator
         map.showsUserLocation = false
         map.showsCompass = false
@@ -46,7 +46,13 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             heading: 0
         )
         map.setCamera(camera, animated: false)
-        context.coordinator.applyAppearance(on: map, isDark: isDarkMap, is3D: is3DEnabled, animated: false)
+        context.coordinator.applyAppearance(
+            on: map,
+            isDark: isDarkMap,
+            is3D: is3DEnabled,
+            animated: false,
+            applyCameraPitch: false
+        )
         context.coordinator.syncAnnotations(
             on: map,
             captainCoordinate: safeCoord,
@@ -121,46 +127,62 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         private var currentHotspotIds: [String] = []
         private var currentTripId: String?
         private var activeTileOverlay: MKTileOverlay?
+        private static let cachedMapboxTokenValue: String? = resolvedMapboxToken()
+        private static let cachedCarPuckImage: UIImage = makeCaptainCarPuckImage()
+        private static var cachedPinImages: [String: UIImage] = [:]
 
         init(onSelectRadarRequest: @escaping (String) -> Void) {
             self.onSelectRadarRequest = onSelectRadarRequest
         }
 
-        func applyAppearance(on mapView: MKMapView, isDark: Bool, is3D: Bool, animated: Bool) {
+        func applyAppearance(
+            on mapView: MKMapView,
+            isDark: Bool,
+            is3D: Bool,
+            animated: Bool,
+            applyCameraPitch: Bool = true
+        ) {
             let darkChanged = (lastIsDark != isDark)
             let pitchChanged = (lastIs3D != is3D)
             lastIsDark = isDark
             lastIs3D = is3D
 
             mapView.overrideUserInterfaceStyle = isDark ? .dark : .light
-            let config = MKStandardMapConfiguration(elevationStyle: is3D ? .realistic : .flat)
-            config.showsTraffic = true
-            mapView.preferredConfiguration = config
-            mapView.showsBuildings = true
+            if pitchChanged || mapView.preferredConfiguration is MKStandardMapConfiguration == false {
+                let config = MKStandardMapConfiguration(elevationStyle: is3D ? .realistic : .flat)
+                config.showsTraffic = true
+                mapView.preferredConfiguration = config
+                mapView.showsBuildings = true
+            }
 
             if darkChanged {
                 if let existing = activeTileOverlay {
                     mapView.removeOverlay(existing)
                     activeTileOverlay = nil
                 }
-                if let token = Self.resolvedMapboxToken() {
+                if let token = Self.cachedMapboxTokenValue {
                     let styleId = isDark ? "mapbox/dark-v11" : "mapbox/streets-v12"
                     let template = "https://api.mapbox.com/styles/v1/\(styleId)/tiles/256/{z}/{x}/{y}@2x?access_token=\(token)"
                     let overlay = MKTileOverlay(urlTemplate: template)
-                    overlay.canReplaceMapContent = true
+                    // Keep Apple Maps base layer intact underneath so transient Mapbox tile delays never blank the screen.
+                    overlay.canReplaceMapContent = false
                     overlay.maximumZ = 20
                     mapView.addOverlay(overlay, level: .aboveLabels)
                     activeTileOverlay = overlay
                 }
             }
 
-            if pitchChanged {
+            if applyCameraPitch && pitchChanged {
                 let cam = mapView.camera.copy() as? MKMapCamera ?? MKMapCamera()
                 cam.pitch = is3D ? 58 : 0
-                if is3D && cam.centerCoordinateDistance > 1600 {
+                if !cam.centerCoordinateDistance.isFinite || cam.centerCoordinateDistance <= 0 {
+                    cam.centerCoordinateDistance = 900
+                } else if is3D && cam.centerCoordinateDistance > 1600 {
                     cam.centerCoordinateDistance = 900
                 }
-                mapView.setCamera(cam, animated: animated)
+                if CLLocationCoordinate2DIsValid(cam.centerCoordinate) {
+                    mapView.setCamera(cam, animated: animated)
+                }
             }
         }
 
@@ -279,7 +301,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
                     ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = annotation
-                view.image = Self.makeCaptainCarPuckImage()
+                view.image = Self.cachedCarPuckImage
                 view.canShowCallout = false
                 view.centerOffset = .zero
                 return view
@@ -291,11 +313,27 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                     ?? MKAnnotationView(annotation: marker, reuseIdentifier: id)
                 view.annotation = marker
                 view.canShowCallout = true
-                view.image = Self.makePinImage(kind: marker.kind)
+                view.image = Self.cachedPinImage(kind: marker.kind)
                 view.centerOffset = CGPoint(x: 0, y: -14)
                 return view
             }
             return nil
+        }
+
+        private static func cachedPinImage(kind: CaptainMarkerAnnotation.Kind) -> UIImage {
+            let key: String
+            switch kind {
+            case .radarRequest: key = "radar"
+            case .hotspot(let rank): key = "hotspot_\(rank)"
+            case .pickup: key = "pickup"
+            case .dropoff: key = "dropoff"
+            }
+            if let existing = cachedPinImages[key] {
+                return existing
+            }
+            let rendered = makePinImage(kind: kind)
+            cachedPinImages[key] = rendered
+            return rendered
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {

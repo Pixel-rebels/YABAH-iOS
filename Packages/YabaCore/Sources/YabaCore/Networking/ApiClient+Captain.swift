@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let captainApiLogger = Logger(subsystem: "com.yaba.core", category: "CaptainAPI")
 
 /// Captain-specific typed backend endpoints (`taxi-trips`, `taxi-assistant`, `taxi-notifications`, `rest/v1/*`).
 public extension ApiClient {
@@ -70,7 +73,12 @@ public extension ApiClient {
             ?? 100
 
         let endsAt = (subObj?["ends_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanEnds = (endsAt?.isEmpty == false && endsAt?.lowercased() != "null") ? String(endsAt!.prefix(10)) : "-"
+        let cleanEnds: String
+        if let endsAt, !endsAt.isEmpty, endsAt.lowercased() != "null" {
+            cleanEnds = String(endsAt.prefix(10))
+        } else {
+            cleanEnds = "-"
+        }
 
         return CaptainProfileStatus(
             userId: (root["user_id"] as? String) ?? session?.userId ?? "",
@@ -653,7 +661,163 @@ public extension ApiClient {
         )
     }
 
-    // MARK: - 4. Captain Documents, Applications & Subscriptions
+    // MARK: - 4. Captain Profiles, Vehicles, Documents, Applications & Subscriptions
+
+    private func fetchOwnCaptainProfileRow(userId: String) async throws -> CaptainProfileDraft? {
+        let withClsPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(userId)&select=legal_name,captain_classification,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
+        do {
+            let rows: [CaptainProfileDraft] = try await send(
+                path: withClsPath,
+                method: "GET",
+                body: Optional<EmptyCodable>.none,
+                requireUserToken: true
+            )
+            return rows.first
+        } catch let apiError as ApiError {
+            if case .backendCode(let statusCode, let code, let msgAr, let msgEn) = apiError,
+               statusCode == 400,
+               (code + msgAr + msgEn).lowercased().contains("captain_classification") {
+                let legacyPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(userId)&select=legal_name,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
+                let rows: [CaptainProfileDraft] = try await send(
+                    path: legacyPath,
+                    method: "GET",
+                    body: Optional<EmptyCodable>.none,
+                    requireUserToken: true
+                )
+                return rows.first
+            }
+            captainApiLogger.error("fetchOwnCaptainProfileRow failed: \(apiError.localizedDescription, privacy: .public)")
+            throw apiError
+        }
+    }
+
+    private func fetchOwnVehicleRow(userId: String) async throws -> CaptainVehicleDraft? {
+        let path = "\(YabaEndpoints.Captain.vehicles)?captain_id=eq.\(userId)&retired_at=is.null&select=id,vehicle_type,make,model,manufacture_year,color,plate_number,seat_count,registration_expiry_date,approval_status,is_primary&order=is_primary.desc,created_at.desc&limit=1"
+        do {
+            let rows: [CaptainVehicleDraft] = try await send(
+                path: path,
+                method: "GET",
+                body: Optional<EmptyCodable>.none,
+                requireUserToken: true
+            )
+            return rows.first
+        } catch {
+            captainApiLogger.error("fetchOwnVehicleRow failed: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+    }
+
+    func fetchCaptainOnboardingDraft() async throws -> (profile: CaptainProfileDraft?, vehicle: CaptainVehicleDraft?) {
+        guard let session = await currentSession(), !session.userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
+        async let profileTask = fetchOwnCaptainProfileRow(userId: session.userId)
+        async let vehicleTask = fetchOwnVehicleRow(userId: session.userId)
+        return try await (profileTask, vehicleTask)
+    }
+
+    func saveCaptainProfile(_ draft: CaptainProfileDraft) async throws -> CaptainProfileDraft {
+        guard let session = await currentSession(), !session.userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
+        let existing = try await fetchOwnCaptainProfileRow(userId: session.userId)
+        let id4 = draft.nationalIdLast4.trimmingCharacters(in: .whitespacesAndNewlines)
+        let addr = draft.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        var bodyDict: [String: Any] = [
+            "legal_name": draft.legalName.trimmingCharacters(in: .whitespacesAndNewlines),
+            "license_number": draft.licenseNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+            "license_expiry_date": draft.licenseExpiryDate.trimmingCharacters(in: .whitespacesAndNewlines),
+            "date_of_birth": draft.dateOfBirth.trimmingCharacters(in: .whitespacesAndNewlines),
+            "national_id_last4": id4.isEmpty ? NSNull() : id4,
+            "address": addr.isEmpty ? NSNull() : addr,
+            "city_id": draft.cityId
+        ]
+        if existing == nil {
+            bodyDict["user_id"] = session.userId
+        }
+        let selectCols = "legal_name,captain_classification,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status"
+        let legacyCols = "legal_name,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status"
+        let method = existing == nil ? "POST" : "PATCH"
+        let baseFilter = existing == nil ? "" : "user_id=eq.\(session.userId)&"
+
+        do {
+            let rows: [CaptainProfileDraft] = try await sendJsonDictionary(
+                path: "\(YabaEndpoints.Captain.captainProfiles)?\(baseFilter)select=\(selectCols)",
+                method: method,
+                jsonObject: bodyDict,
+                extraHeaders: ["Prefer": "return=representation"]
+            )
+            if let saved = rows.first {
+                return saved
+            }
+            throw ApiError.decodingFailed
+        } catch let apiError as ApiError {
+            if case .backendCode(let statusCode, let code, let msgAr, let msgEn) = apiError,
+               statusCode == 400,
+               (code + msgAr + msgEn).lowercased().contains("captain_classification") {
+                let rows: [CaptainProfileDraft] = try await sendJsonDictionary(
+                    path: "\(YabaEndpoints.Captain.captainProfiles)?\(baseFilter)select=\(legacyCols)",
+                    method: method,
+                    jsonObject: bodyDict,
+                    extraHeaders: ["Prefer": "return=representation"]
+                )
+                if let saved = rows.first {
+                    return saved
+                }
+            }
+            captainApiLogger.error("saveCaptainProfile failed: \(apiError.localizedDescription, privacy: .public)")
+            throw apiError
+        }
+    }
+
+    func saveCaptainVehicle(_ draft: CaptainVehicleDraft) async throws -> CaptainVehicleDraft {
+        guard let session = await currentSession(), !session.userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
+        guard try await fetchOwnCaptainProfileRow(userId: session.userId) != nil else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "CAPTAIN_PROFILE_MISSING",
+                messageAr: "أكمل بياناتك في الخطوة 1 واحفظها أولاً.",
+                messageEn: "Complete and save your captain profile details in step 1 first."
+            )
+        }
+        let existing = try await fetchOwnVehicleRow(userId: session.userId)
+        let regExp = draft.registrationExpiryDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let yearInt = Int(draft.manufactureYear.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 2020
+        let seatsInt = Int(draft.seatCount.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 4
+        var bodyDict: [String: Any] = [
+            "vehicle_type": draft.vehicleType,
+            "make": draft.make.trimmingCharacters(in: .whitespacesAndNewlines),
+            "model": draft.model.trimmingCharacters(in: .whitespacesAndNewlines),
+            "manufacture_year": yearInt,
+            "color": draft.color.trimmingCharacters(in: .whitespacesAndNewlines),
+            "plate_number": draft.plateNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+            "seat_count": seatsInt,
+            "registration_expiry_date": regExp.isEmpty ? NSNull() : regExp
+        ]
+        let selectQuery = "select=id,vehicle_type,make,model,manufacture_year,color,plate_number,seat_count,registration_expiry_date,approval_status,is_primary"
+        let path: String
+        let method: String
+        if let existingId = existing?.id, !existingId.isEmpty {
+            method = "PATCH"
+            path = "\(YabaEndpoints.Captain.vehicles)?id=eq.\(existingId)&captain_id=eq.\(session.userId)&\(selectQuery)"
+        } else {
+            method = "POST"
+            bodyDict["captain_id"] = session.userId
+            path = "\(YabaEndpoints.Captain.vehicles)?\(selectQuery)"
+        }
+        let rows: [CaptainVehicleDraft] = try await sendJsonDictionary(
+            path: path,
+            method: method,
+            jsonObject: bodyDict,
+            extraHeaders: ["Prefer": "return=representation"]
+        )
+        if let saved = rows.first {
+            return saved
+        }
+        throw ApiError.decodingFailed
+    }
 
     func fetchCaptainDocuments() async throws -> [CaptainDocumentRecord] {
         guard let session = await currentSession(), !session.userId.isEmpty else {
@@ -667,6 +831,173 @@ public extension ApiClient {
         )
     }
 
+    func uploadCaptainDocumentStaged(
+        docType: String,
+        data: Data,
+        expiresAt: String? = nil,
+        retryObjectPath: String? = nil,
+        onStage: (@Sendable (CaptainDocumentUploadStatus) -> Void)? = nil
+    ) async throws -> CaptainDocumentUploadOutcome {
+        onStage?(.validating)
+        guard let session = await currentSession(), !session.userId.isEmpty else {
+            throw ApiError.invalidSession
+        }
+        guard let def = CaptainDocumentContract.definition(code: docType) else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "UNKNOWN_DOCUMENT_TYPE",
+                messageAr: "نوع المستند غير معروف.",
+                messageEn: "Unknown document type."
+            )
+        }
+        guard CaptainDocumentContract.validExpiry(docType: docType, expiresAt: expiresAt) else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "DOCUMENT_EXPIRY_DATE_REQUIRED_OR_INVALID",
+                messageAr: "يرجى إدخال تاريخ انتهاء صالح (اليوم أو بعده).",
+                messageEn: "Please enter a valid expiry date (today or later)."
+            )
+        }
+
+        let detectedFormat: (mime: String, ext: String)?
+        if retryObjectPath == nil {
+            guard !data.isEmpty, data.count <= CaptainDocumentContract.maxBytes else {
+                throw ApiError.backendCode(
+                    statusCode: 400,
+                    code: "INVALID_DOCUMENT_SIZE",
+                    messageAr: "حجم الملف يتجاوز 10 ميجابايت أو فارغ.",
+                    messageEn: "Document size exceeds 10 MB or is empty."
+                )
+            }
+            guard let fmt = CaptainDocumentContract.detectFileFormat(data) else {
+                throw ApiError.backendCode(
+                    statusCode: 400,
+                    code: "UNSUPPORTED_DOCUMENT_FORMAT",
+                    messageAr: "صيغة الملف غير مدعومة. اختر JPG أو PNG أو WEBP أو PDF.",
+                    messageEn: "Unsupported format. Choose JPG, PNG, WEBP, or PDF."
+                )
+            }
+            detectedFormat = fmt
+        } else {
+            detectedFormat = nil
+        }
+
+        guard try await fetchOwnCaptainProfileRow(userId: session.userId) != nil else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "CAPTAIN_PROFILE_REQUIRED",
+                messageAr: "أكمل بياناتك في الخطوة 1 واحفظها أولاً قبل رفع المستندات.",
+                messageEn: "Complete and save your details in step 1 before uploading documents."
+            )
+        }
+
+        let vehicleId: String?
+        if def.isVehicle {
+            guard let vid = try await fetchOwnVehicleRow(userId: session.userId)?.id, !vid.isEmpty else {
+                throw ApiError.backendCode(
+                    statusCode: 400,
+                    code: "CAPTAIN_VEHICLE_REQUIRED",
+                    messageAr: "أضف معلومات المركبة في الخطوة 2 أولاً قبل رفع صورها.",
+                    messageEn: "Add your vehicle details in step 2 before uploading vehicle photos."
+                )
+            }
+            vehicleId = vid
+        } else {
+            vehicleId = nil
+        }
+
+        let resolvedPath: String
+        if let retry = retryObjectPath,
+           CaptainDocumentContract.pathMatches(retry, captainId: session.userId, documentType: docType, vehicleId: vehicleId) {
+            resolvedPath = retry
+        } else if let fmt = detectedFormat,
+                  let builtPath = CaptainDocumentContract.objectPath(
+                      captainId: session.userId,
+                      documentType: docType,
+                      vehicleId: vehicleId,
+                      key: UUID().uuidString.lowercased(),
+                      ext: fmt.ext
+                  ) {
+            onStage?(.uploadingStorage)
+            resolvedPath = try await uploadStorageObject(
+                bucket: "captain-documents",
+                objectPath: builtPath,
+                data: data,
+                contentType: fmt.mime,
+                upsert: false
+            )
+        } else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "RETRY_PATH_MISMATCH",
+                messageAr: "تعذر تحديد مسار الملف للرفع.",
+                messageEn: "Could not resolve document storage path."
+            )
+        }
+
+        // Database registration: NEVER send review fields; RLS checks captain_id, object_path & vehicle_id.
+        onStage?(.registeringDatabase)
+        struct DocInsertRow: Encodable {
+            let captainId: String
+            let documentType: String
+            let objectPath: String
+            let vehicleId: String?
+            let expiresAt: String?
+
+            enum CodingKeys: String, CodingKey {
+                case captainId = "captain_id"
+                case documentType = "document_type"
+                case objectPath = "object_path"
+                case vehicleId = "vehicle_id"
+                case expiresAt = "expires_at"
+            }
+        }
+        let cleanExpiry = expiresAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let _: EmptyCodable = try await send(
+                path: YabaEndpoints.Captain.documentsUpsert,
+                method: "POST",
+                body: DocInsertRow(
+                    captainId: session.userId,
+                    documentType: docType,
+                    objectPath: resolvedPath,
+                    vehicleId: vehicleId,
+                    expiresAt: (cleanExpiry?.isEmpty == false) ? cleanExpiry : nil
+                ),
+                extraHeaders: ["Prefer": "return=minimal"],
+                requireUserToken: true
+            )
+        } catch let apiError as ApiError {
+            // 409 Conflict means the object was already registered on an earlier attempt whose reply dropped.
+            if apiError.statusCode != 409 {
+                captainApiLogger.error("Document metadata registration failed type=\(docType, privacy: .public): \(apiError.localizedDescription, privacy: .public)")
+                throw apiError
+            }
+        }
+
+        // Verify read-back from DB so UI never fakes registration.
+        onStage?(.verifying)
+        let encodedPath = resolvedPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? resolvedPath
+        let verifyPath = "\(YabaEndpoints.Captain.documentsUpsert)?object_path=eq.\(encodedPath)&captain_id=eq.\(session.userId)&select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&limit=1"
+        let rows: [CaptainDocumentRecord] = try await send(
+            path: verifyPath,
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: true
+        )
+        guard let confirmed = rows.first,
+              confirmed.docType == docType,
+              confirmed.vehicleId == vehicleId else {
+            throw ApiError.backendCode(
+                statusCode: 400,
+                code: "METADATA_NOT_CONFIRMED",
+                messageAr: "تم رفع الملف لكن لم يُؤكد تسجيله في الخادم. اضغط إعادة المحاولة.",
+                messageEn: "File uploaded, but server registration was not confirmed. Tap Retry."
+            )
+        }
+        return CaptainDocumentUploadOutcome(record: confirmed, objectPath: resolvedPath, storageDone: true)
+    }
+
     func uploadCaptainDocument(
         docType: String,
         data: Data,
@@ -674,45 +1005,33 @@ public extension ApiClient {
         contentType: String,
         expiresAt: String? = nil
     ) async throws -> String {
-        guard let session = await currentSession(), !session.userId.isEmpty else {
-            throw ApiError.invalidSession
-        }
-        let objectPath = "\(session.userId)/\(docType)/\(UUID().uuidString).\(fileExtension)"
-        let storedPath = try await uploadStorageObject(
-            bucket: "captain-documents",
-            objectPath: objectPath,
+        let outcome = try await uploadCaptainDocumentStaged(
+            docType: docType,
             data: data,
-            contentType: contentType
+            expiresAt: expiresAt,
+            retryObjectPath: nil,
+            onStage: nil
         )
-        struct DocUpsertRow: Encodable {
-            let captainId: String
-            let documentType: String
-            let objectPath: String
-            let reviewStatus: String
-            let expiresAt: String?
+        return outcome.record?.objectPath ?? outcome.objectPath ?? ""
+    }
 
-            enum CodingKeys: String, CodingKey {
-                case captainId = "captain_id"
-                case documentType = "document_type"
-                case objectPath = "object_path"
-                case reviewStatus = "review_status"
-                case expiresAt = "expires_at"
-            }
+    private func sendJsonDictionary<ResponseBody: Decodable>(
+        path: String,
+        method: String,
+        jsonObject: [String: Any],
+        extraHeaders: [String: String] = [:]
+    ) async throws -> ResponseBody {
+        guard let encoded = try? JSONSerialization.data(withJSONObject: jsonObject) else {
+            throw ApiError.invalidURL
         }
-        let _: EmptyCodable = try await send(
-            path: YabaEndpoints.Captain.documentsUpsert,
-            method: "POST",
-            body: DocUpsertRow(
-                captainId: session.userId,
-                documentType: docType,
-                objectPath: storedPath,
-                reviewStatus: "pending_review",
-                expiresAt: expiresAt
-            ),
-            extraHeaders: ["Prefer": "return=minimal,resolution=merge-duplicates"],
+        let dict = try JSONDecoder().decode([String: AnyCodableSendValue].self, from: encoded)
+        return try await send(
+            path: path,
+            method: method,
+            body: dict,
+            extraHeaders: extraHeaders,
             requireUserToken: true
         )
-        return storedPath
     }
 
     func submitCaptainApplication(
@@ -955,6 +1274,42 @@ public extension ApiClient {
 
 private struct AnyDataWrapper: Decodable {
     let data: Data
+}
+
+private enum AnyCodableSendValue: Codable, Sendable {
+    case string(String)
+    case int(Int)
+    case double(Double)
+    case bool(Bool)
+    case null
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() {
+            self = .null
+        } else if let b = try? c.decode(Bool.self) {
+            self = .bool(b)
+        } else if let i = try? c.decode(Int.self) {
+            self = .int(i)
+        } else if let d = try? c.decode(Double.self) {
+            self = .double(d)
+        } else if let s = try? c.decode(String.self) {
+            self = .string(s)
+        } else {
+            self = .null
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .bool(let b): try c.encode(b)
+        case .null: try c.encodeNil()
+        }
+    }
 }
 
 /// Decodes arbitrary valid JSON response preserving exact UTF-8 bytes for flexible Captain parsers.

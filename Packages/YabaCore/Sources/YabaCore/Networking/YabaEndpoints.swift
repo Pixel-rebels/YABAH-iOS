@@ -4,7 +4,7 @@ import Foundation
 /// verified against `YabahRepository.kt`.
 public enum YabaEndpoints {
 
-    // MARK: - 1. Authentication & Profile (`/auth/v1/*`, `taxi-dev-auth`)
+    // MARK: - 1. Authentication & Profile (`/auth/v1/*`, `taxi-check-phone`)
     public enum Auth {
         public static let otp = "auth/v1/otp"
         public static let verify = "auth/v1/verify"
@@ -14,7 +14,10 @@ public enum YabaEndpoints {
         public static let signup = "auth/v1/signup"
         public static let user = "auth/v1/user"
         public static let logout = "auth/v1/logout"
+        public static let checkPhone = "functions/v1/taxi-check-phone"
+        #if DEBUG
         public static let devAuth = "functions/v1/taxi-dev-auth"
+        #endif
         public static let phoneVerificationStatus = "rest/v1/rpc/my_phone_verification_status"
 
         public static func profile(userId: String) -> String {
@@ -237,8 +240,10 @@ public enum YabaEndpoints {
         }
     }
 
-    // MARK: - 8. Captain Presence & Documents
+    // MARK: - 8. Captain Presence, Profiles, Vehicles & Documents
     public enum Captain {
+        public static let captainProfiles = "rest/v1/captain_profiles"
+        public static let vehicles = "rest/v1/vehicles"
         public static let documentsUpsert = "rest/v1/captain_documents"
 
         public static func presence(captainId: String) -> String {

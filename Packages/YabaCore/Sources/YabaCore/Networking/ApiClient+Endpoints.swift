@@ -22,17 +22,41 @@ public extension ApiClient {
         let remoteOtpEnabled = otpSettingRows.first?.value ?? false
         let phoneEnabled = serverPhoneEnabled && (config.environment == .dev || remoteOtpEnabled)
         let emailEnabled = settings.external?.email ?? true
+
+        #if DEBUG
         let anonEnabled = settings.external?.anonymousUsers ?? false
         let devQuickEnabled = config.environment == .dev && !config.publishableKey.isEmpty
+        let quickSignupEnabled = phoneEnabled ? false : (anonEnabled || devQuickEnabled)
+        #else
+        let quickSignupEnabled = false
+        #endif
 
         return AuthCapabilities(
             phoneOtpEnabled: phoneEnabled,
             emailPasswordEnabled: emailEnabled,
-            quickPhoneSignupEnabled: phoneEnabled ? false : (anonEnabled || devQuickEnabled)
+            quickPhoneSignupEnabled: quickSignupEnabled
         )
     }
 
+    /// Pre-OTP phone registration check returning ONLY `{ exists, next_step }` with strict Iraqi Regex validation.
+    func checkPhoneStatus(phone: String) async throws -> PhoneCheckStatus {
+        guard let normalized = GeoMath.normalizeIraqiPhone(phone),
+              GeoMath.isValidNormalizedIraqiPhone(normalized) else {
+            throw ApiError.invalidPhoneNumber
+        }
+        return try await send(
+            path: YabaEndpoints.Auth.checkPhone,
+            method: "POST",
+            body: CheckPhoneRequest(phone: normalized, appType: config.appTarget.rawValue),
+            requireUserToken: false
+        )
+    }
+
+    #if DEBUG
     func signInWithDevAuth(rawPhone: String, fullName: String) async throws -> UserSession {
+        guard config.environment == .dev else {
+            throw ApiError.invalidConfiguration
+        }
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {
             throw ApiError.invalidPhoneNumber
         }
@@ -74,6 +98,7 @@ public extension ApiClient {
         try await authInterceptor.saveSession(session)
         return await enrichSession(session)
     }
+    #endif
 
     func startPhoneLink(rawPhone: String) async throws -> String {
         guard let normalized = GeoMath.normalizeIraqiPhone(rawPhone) else {

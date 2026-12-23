@@ -103,6 +103,18 @@ public enum GeoMath {
         guard chars[0] == "7", ("3"..."9").contains(String(chars[1])) else {
             return nil
         }
-        return "+964\(local)"
+        let normalized = "+964\(local)"
+        return isValidNormalizedIraqiPhone(normalized) ? normalized : nil
+    }
+
+    private static let iraqiPhoneRegex = try? NSRegularExpression(pattern: #"^\+9647[3-9][0-9]{8}$"#)
+
+    /// Strict Regex verification matching `+9647XXXXXXXXX` (`+9647[3-9]` + 8 digits).
+    public static func isValidNormalizedIraqiPhone(_ phone: String?) -> Bool {
+        guard let phone, !phone.isEmpty, let regex = iraqiPhoneRegex else {
+            return false
+        }
+        let range = NSRange(phone.startIndex..<phone.endIndex, in: phone)
+        return regex.firstMatch(in: phone, options: [], range: range) != nil
     }
 }

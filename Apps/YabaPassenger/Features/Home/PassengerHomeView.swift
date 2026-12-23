@@ -238,15 +238,15 @@ struct PassengerHomeView: View {
                 showTraffic: showTraffic,
                 show3dBuildings: show3dBuildings,
                 isDarkMapOverride: isDarkMapOverride,
-                showRoutePins: mapPickTarget == nil,
+                showRoutePins: !shouldShowCenterCrosshair,
                 isSearchingCaptain: activeTrip?.stage == .requested && !(activeTrip.map { timedOutSearchTripIds.contains($0.tripId) } ?? false),
                 topSafePadding: mapTopSafePadding,
                 bottomSafePadding: mapBottomSafePadding,
                 cameraTracker: mapCameraTracker,
                 onDragStateChanged: { dragging in
-                    if mapPickTarget != nil {
+                    if let target = mapPickTarget {
                         isMapDragging = dragging
-                        if dragging, let target = mapPickTarget {
+                        if dragging {
                             mapPickGeocodeTask?.cancel()
                             mapPickGeocodeTask = nil
                             mapPickRequestID = UUID()
@@ -256,6 +256,14 @@ struct PassengerHomeView: View {
                             if target == .dropoff {
                                 isResolvingDropoff = true
                             }
+                        }
+                    } else if isIdlePickupPinMode {
+                        isMapDragging = dragging
+                        if dragging {
+                            pickupGeocodeTask?.cancel()
+                            pickupGeocodeTask = nil
+                            pickupGeocodeRequestID = UUID()
+                            lastReverseGeocodedKey = ""
                         }
                     } else if isMapDragging {
                         isMapDragging = false
@@ -267,15 +275,22 @@ struct PassengerHomeView: View {
             )
             .ignoresSafeArea()
 
-            // 2. Centered Crosshair ONLY during explicit Map-Pick Mode (`mapPickTarget != nil`)
+            // 2. Centered Pickup / Map-Pick Pin (`zIndex` above map `0`, below Header `10` & Bottom Sheet `15`)
             if shouldShowCenterCrosshair {
-                centerCrosshairView()
-                    .allowsHitTesting(false)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, min(mapTopSafePadding, 140))
-                    .padding(.bottom, min(mapBottomSafePadding, 260))
-                    .ignoresSafeArea()
-                    .zIndex(5)
+                GeometryReader { geo in
+                    let insets = MapboxMapView.visibleCenterInsets(
+                        top: mapTopSafePadding,
+                        bottom: mapBottomSafePadding,
+                        viewportHeight: geo.size.height
+                    )
+                    let visibleHeight = max(80, geo.size.height - insets.top - insets.bottom)
+                    let visibleCenterY = insets.top + visibleHeight * 0.5
+                    centerCrosshairView()
+                        .position(x: geo.size.width * 0.5, y: visibleCenterY)
+                }
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+                .zIndex(5)
             }
 
             // 3. Top Header Bar (Menu, City Selector, Notifications, Traffic / Status Pills)
@@ -656,8 +671,12 @@ struct PassengerHomeView: View {
         return routePayload?.speedIntervals ?? []
     }
 
+    private var isIdlePickupPinMode: Bool {
+        activeTrip == nil && bookingStep == .plan && dropoffPoint == nil && mapPickTarget == nil
+    }
+
     private var shouldShowCenterCrosshair: Bool {
-        mapPickTarget != nil
+        mapPickTarget != nil || isIdlePickupPinMode
     }
 
     // MARK: - Top Header Bar & Status Pills
@@ -1076,7 +1095,9 @@ struct PassengerHomeView: View {
     private func centerCrosshairView() -> some View {
         let isDropoff = (mapPickTarget == .dropoff)
         let isSecondStop = (mapPickTarget == .secondStop)
-        let liveCoord = mapCameraTracker.currentCenter ?? cameraTarget
+        let liveCoord = mapCameraTracker.currentCenter
+            ?? (mapPickTarget != nil ? pendingMapPickPoint?.coordinate : pickupPoint.coordinate)
+            ?? cameraTarget
         let insideArea: Bool = {
             if let pick = mapPickTarget {
                 return evaluateCoordinateForTarget(liveCoord, target: pick).allowed
@@ -1092,31 +1113,67 @@ struct PassengerHomeView: View {
             : (tooClose
                 ? YabaColors.warningAmber
                 : (isDropoff
-                    ? YabaColors.brandDarkSlate
-                    : (isSecondStop ? YabaColors.warningAmber : YabaColors.turquoise)))
+                    ? YabaColors.historicGold
+                    : (isSecondStop ? YabaColors.warningAmber : YabaColors.baghdadGreen)))
 
         let badgeText: String = {
             if !insideArea {
-                return language.tr("خارج نطاق الخدمة", "Outside service area")
+                return language.tr("خارج نطاق الخدمة", "Outside service area", "دەرەوەی سنووری خزمەتگوزاری")
             }
             if tooClose {
-                return language.tr("حرّك الخريطة لاختيار نقطة تبعد عن الانطلاق", "Move map away from pickup")
+                return language.tr("حرّك الخريطة لاختيار نقطة تبعد عن الانطلاق", "Move map away from pickup", "نەخشەکە بجوڵێنە بۆ دووربوون لە خاڵی دەستپێک")
             }
-            return mapPickTarget?.title(for: language)
-                ?? language.tr("اسحب الخريطة لتحديد نقطة الانطلاق", "Drag map to set pickup")
+            if let target = mapPickTarget {
+                return target.title(for: language)
+            }
+            if isMapDragging {
+                return language.tr("حرّك لتحديد نقطة الانطلاق...", "Release to set pickup...", "بەریبدە بۆ دیاریکردنی دەستپێک...")
+            }
+            return language.tr("اسحب الخريطة لتحديد نقطة الانطلاق", "Drag map to set pickup", "نەخشە ڕابکێشە بۆ دیاریکردنی خاڵی دەستپێک")
         }()
 
-        ZStack {
+        ZStack(alignment: .center) {
+            // Ground anchor shadow dot pinned right on the exact map coordinate
             Circle()
-                .fill(pinColor.opacity(0.24))
-                .frame(width: isMapDragging ? 42 : 34, height: isMapDragging ? 42 : 34)
+                .fill(pinColor.opacity(0.28))
+                .frame(width: isMapDragging ? 18 : 12, height: isMapDragging ? 9 : 6)
             Circle()
                 .fill(pinColor)
-                .frame(width: 20, height: 20)
-                .overlay(Circle().stroke(YabaColors.pureWhite, lineWidth: 3))
-        }
-        .shadow(color: Color.black.opacity(0.28), radius: 5, y: 2)
-        .overlay(alignment: .bottom) {
+                .frame(width: 5, height: 5)
+
+            // Bottom-anchored Pickup / Destination Teardrop Pin whose tip touches the ground dot
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(YabaColors.pureWhite)
+                        .frame(width: 34, height: 34)
+                        .shadow(color: Color.black.opacity(0.24), radius: 5, y: 2)
+                    Circle()
+                        .fill(pinColor)
+                        .frame(width: 28, height: 28)
+                    if isSecondStop {
+                        Text("1")
+                            .font(.system(size: 13, weight: .heavy))
+                            .foregroundColor(YabaColors.pureWhite)
+                    } else if isDropoff {
+                        RoundedRectangle(cornerRadius: 2.5)
+                            .fill(YabaColors.deepCharcoal)
+                            .frame(width: 10, height: 10)
+                    } else {
+                        Circle()
+                            .fill(YabaColors.sandBeigeLight)
+                            .frame(width: 10, height: 10)
+                    }
+                }
+                Rectangle()
+                    .fill(pinColor)
+                    .frame(width: 3.5, height: 13)
+                    .clipShape(Capsule())
+            }
+            .offset(y: -23.5 + (isMapDragging ? -7 : 0))
+            .animation(.easeOut(duration: 0.16), value: isMapDragging)
+
+            // Floating status badge above pin head
             Text(badgeText)
                 .font(YabaTypography.labelSmallExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
@@ -1127,10 +1184,11 @@ struct PassengerHomeView: View {
                 .background(
                     Capsule().fill((!insideArea ? YabaColors.dangerRed : (tooClose ? YabaColors.warningAmber : YabaColors.deepCharcoal)).opacity(0.92))
                 )
-                .offset(y: (isMapDragging ? -34 : -26) - 20)
+                .shadow(color: Color.black.opacity(0.18), radius: 4, y: 2)
+                .offset(y: -72 + (isMapDragging ? -7 : 0))
                 .animation(.easeOut(duration: 0.16), value: isMapDragging)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(width: 48, height: 48)
     }
 
     @ViewBuilder
@@ -1147,7 +1205,7 @@ struct PassengerHomeView: View {
                    lng1: pending.lng,
                    lat2: current.latitude,
                    lng2: current.longitude
-               ) > 35.0 {
+               ) > 80.0 {
                 return nil
             }
             return pending
@@ -1303,12 +1361,18 @@ struct PassengerHomeView: View {
                 Toggle(language.tr("عرض الكباتن القريبين", "Nearby cars"), isOn: $showNearbyCars)
                 Divider()
                 Button {
+                    if let current = mapCameraTracker.currentCenter, CLLocationCoordinate2DIsValid(current) {
+                        cameraTarget = current
+                    }
                     cameraZoom = min(18.5, cameraZoom + 1.0)
                     cameraCommandId += 1
                 } label: {
                     Label(language.tr("تكبير (+)", "Zoom in"), systemImage: "plus.magnifyingglass")
                 }
                 Button {
+                    if let current = mapCameraTracker.currentCenter, CLLocationCoordinate2DIsValid(current) {
+                        cameraTarget = current
+                    }
                     cameraZoom = max(10.0, cameraZoom - 1.0)
                     cameraCommandId += 1
                 } label: {
@@ -3736,10 +3800,71 @@ struct PassengerHomeView: View {
               !(abs(center.latitude) < 0.0001 && abs(center.longitude) < 0.0001) else {
             return
         }
-        // Keep pickupPoint and dropoffPoint strictly isolated from free camera panning / zoom-out.
-        // Only resolve map coordinates when the user explicitly entered interactive Map Pick mode.
-        guard let target = mapPickTarget else { return }
-        resolveMapPickCandidate(at: center, for: target)
+        if let target = mapPickTarget {
+            resolveMapPickCandidate(at: center, for: target)
+            return
+        }
+        // In Home Idle mode (no active trip, plan step, no dropoff chosen yet), ONLY genuine
+        // user pan/zoom gestures update the pinned pickup coordinate (`dropoff` stays untouched).
+        if isIdlePickupPinMode && userInitiated {
+            resolveIdlePickupCandidate(at: center)
+        }
+    }
+
+    private func resolveIdlePickupCandidate(at center: CLLocationCoordinate2D) {
+        let pickCheck = evaluateCoordinateForTarget(center, target: .pickup)
+        guard pickCheck.allowed else {
+            pickupGeocodeTask?.cancel()
+            pickupGeocodeTask = nil
+            pickupGeocodeRequestID = UUID()
+            lastReverseGeocodedKey = ""
+            hasUserManuallyMovedPickup = true
+            homePickupInsideServiceArea = false
+            homePickupOutsideGovernorateNameAr = pickCheck.detectedGovNameAr
+            return
+        }
+
+        let key = "idle-pickup:" + String(format: "%.5f,%.5f", center.latitude, center.longitude)
+        if key == lastReverseGeocodedKey && pickupGeocodeTask != nil {
+            return
+        }
+        lastReverseGeocodedKey = key
+
+        hasUserManuallyMovedPickup = true
+        homePickupInsideServiceArea = true
+        homePickupOutsideGovernorateNameAr = nil
+        serviceAreaAlertMessage = nil
+
+        if let matched = pickCheck.matchedCity, matched.id != selectedCity?.id {
+            selectedCity = matched
+            Task { await refreshNearbyCaptains() }
+        }
+
+        pickupGeocodeTask?.cancel()
+        let requestID = UUID()
+        pickupGeocodeRequestID = requestID
+        pickupPoint = LatLngPoint(
+            lat: center.latitude,
+            lng: center.longitude,
+            addressAr: language.tr("جاري تحديد العنوان...", "Resolving pickup address...", "دیاریکردنی ناونیشان..."),
+            addressEn: "Resolving pickup address..."
+        )
+
+        pickupGeocodeTask = Task {
+            let resolved = await reverseGeocodePoint(center)
+            guard !Task.isCancelled,
+                  pickupGeocodeRequestID == requestID,
+                  isIdlePickupPinMode,
+                  !isMapDragging else {
+                return
+            }
+            pickupPoint = resolved ?? LatLngPoint(
+                lat: center.latitude,
+                lng: center.longitude,
+                addressAr: "نقطة الانطلاق المحددة",
+                addressEn: "Pinned pickup location"
+            )
+        }
     }
 
     private func resolveMapPickCandidate(at center: CLLocationCoordinate2D, for target: PlacePickTarget) {
@@ -3835,14 +3960,21 @@ struct PassengerHomeView: View {
 
         guard !Task.isCancelled else { return nil }
 
-        // 2. Real street + district lookup for this exact coordinate via CLGeocoder.
+        // 2. Real street + district lookup for this exact coordinate via CLGeocoder (3.5s bounded timeout).
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let geocoder = CLGeocoder()
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            geocoder.cancelGeocode()
+        }
+        defer { timeoutTask.cancel() }
         let placemarks = try? await withTaskCancellationHandler {
             try await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "ar_IQ"))
         } onCancel: {
+            timeoutTask.cancel()
             geocoder.cancelGeocode()
         }
+        timeoutTask.cancel()
         if let placemarks,
            !Task.isCancelled,
            let first = placemarks.first {

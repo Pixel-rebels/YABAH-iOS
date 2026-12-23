@@ -1,11 +1,14 @@
 import CoreText
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Registers bundled `ibm_plex_sans_arabic_*.ttf` fonts from `Bundle.module` and exposes the exact
 /// YABA typography scale mirrored from `Yaba-Dev-v1.3.19-dev-vc23` (`Type.kt`).
 public enum YabaTypography {
-    public enum IBMPlexWeight: String, CaseIterable {
+    public enum IBMPlexWeight: String, CaseIterable, Sendable {
         case light = "IBMPlexSansArabic-Light"
         case regular = "IBMPlexSansArabic-Regular"
         case medium = "IBMPlexSansArabic-Medium"
@@ -49,7 +52,8 @@ public enum YabaTypography {
 
     private final class FontCache: @unchecked Sendable {
         let lock = NSLock()
-        var hasRegisteredFonts = false
+        var hasSeededUIAppFonts = false
+        var hasScheduledBackgroundRegistration = false
         var availableFontNames: Set<String> = []
     }
 
@@ -82,32 +86,75 @@ public enum YabaTypography {
         return nil
     }
 
-    /// Call once at app launch (`YabaPassengerApp` / `YabaCaptainApp`). Safe to call repeatedly.
+    /// Fast lock-guarded check against fonts already loaded by UIKit from `Info.plist` (`UIAppFonts`),
+    /// deferring any missing `.ttf` CoreText disk registration to a background task so cold launch never stalls.
     public static func registerBundledFontsIfNeeded() {
+        var missingVariants: [IBMPlexWeight] = []
+
         fontCache.lock.lock()
-        defer { fontCache.lock.unlock() }
-        guard !fontCache.hasRegisteredFonts else { return }
-        fontCache.hasRegisteredFonts = true
-
-        for variant in IBMPlexWeight.allCases {
-            guard let url = safeFontURL(fileName: variant.fileName) else {
-                continue
+        if !fontCache.hasSeededUIAppFonts {
+            fontCache.hasSeededUIAppFonts = true
+            #if canImport(UIKit)
+            for variant in IBMPlexWeight.allCases {
+                if UIFont(name: variant.postScriptName, size: 12) != nil {
+                    fontCache.availableFontNames.insert(variant.postScriptName)
+                } else {
+                    missingVariants.append(variant)
+                }
             }
-            var errorRef: Unmanaged<CFError>?
-            let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
-            if registered {
-                fontCache.availableFontNames.insert(variant.postScriptName)
-            } else if let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-                      let first = descriptors.first,
-                      let name = CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String {
-                fontCache.availableFontNames.insert(name)
-            }
+            #else
+            missingVariants = Array(IBMPlexWeight.allCases)
+            #endif
         }
+        let shouldSchedule = !missingVariants.isEmpty && !fontCache.hasScheduledBackgroundRegistration
+        if shouldSchedule {
+            fontCache.hasScheduledBackgroundRegistration = true
+        }
+        fontCache.lock.unlock()
 
-        for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
-            if let url = safeFontURL(fileName: extraFont) {
+        if shouldSchedule {
+            scheduleBackgroundFontRegistration(variants: missingVariants)
+        }
+    }
+
+    /// Pre-warms bundled fonts strictly on a background queue so `App.init()` returns immediately.
+    public static func prewarmFontsInBackground() {
+        Task.detached(priority: .userInitiated) {
+            registerBundledFontsIfNeeded()
+        }
+    }
+
+    private static func scheduleBackgroundFontRegistration(variants: [IBMPlexWeight]) {
+        Task.detached(priority: .userInitiated) {
+            var discovered: [String] = []
+            for variant in variants {
+                guard let url = safeFontURL(fileName: variant.fileName) else {
+                    continue
+                }
                 var errorRef: Unmanaged<CFError>?
-                _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+                let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+                if registered {
+                    discovered.append(variant.postScriptName)
+                } else if let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+                          let first = descriptors.first,
+                          let name = CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String {
+                    discovered.append(name)
+                }
+            }
+
+            for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
+                if let url = safeFontURL(fileName: extraFont) {
+                    var errorRef: Unmanaged<CFError>?
+                    _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+                }
+            }
+
+            if !discovered.isEmpty {
+                fontCache.lock.lock()
+                for name in discovered {
+                    fontCache.availableFontNames.insert(name)
+                }
+                fontCache.lock.unlock()
             }
         }
     }

@@ -1,5 +1,8 @@
 name: Build YabaCaptain (iOS)
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ main, dev ]

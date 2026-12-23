@@ -81,6 +81,65 @@ public struct PhoneVerificationStatus: Codable, Sendable, Equatable {
     }
 }
 
+// MARK: - Pre-Auth Phone Status Check (No PII / No Data Leakage)
+
+public enum PhoneNextStep: String, Codable, Sendable, Equatable {
+    case login
+    case signup
+}
+
+public struct CheckPhoneRequest: Encodable, Sendable {
+    public let phone: String
+    public let appType: String
+
+    enum CodingKeys: String, CodingKey {
+        case phone
+        case appType = "app_type"
+    }
+
+    public init(phone: String, appType: String) {
+        self.phone = phone
+        self.appType = appType
+    }
+}
+
+/// Strict pre-OTP check response: exposes ONLY `exists` and `nextStep` without leaking PII or ban details.
+public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
+    public let exists: Bool
+    public let nextStep: PhoneNextStep
+
+    enum CodingKeys: String, CodingKey {
+        case exists
+        case nextStep = "next_step"
+    }
+
+    public init(exists: Bool, nextStep: PhoneNextStep? = nil) {
+        self.exists = exists
+        self.nextStep = nextStep ?? (exists ? .login : .signup)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let parsedExists = c.decodeFlexibleBoolIfPresent(forKey: .exists)
+        let rawNext = c.decodeNonBlankStringIfPresent(forKey: .nextStep)?.lowercased()
+        let parsedNext: PhoneNextStep? = rawNext.flatMap { PhoneNextStep(rawValue: $0) }
+
+        if let parsedExists {
+            self.exists = parsedExists
+            self.nextStep = parsedNext ?? (parsedExists ? .login : .signup)
+        } else if let parsedNext {
+            self.exists = (parsedNext == .login)
+            self.nextStep = parsedNext
+        } else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .exists,
+                in: c,
+                debugDescription: "Missing boolean exists or next_step in PhoneCheckStatus response."
+            )
+        }
+    }
+}
+
 // MARK: - Auth Request Payloads
 
 public struct OtpRequest: Codable, Sendable {

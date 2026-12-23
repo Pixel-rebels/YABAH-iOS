@@ -223,13 +223,22 @@ public struct MapboxMapView: UIViewRepresentable {
         return min(20.0, max(3.0, zoom))
     }
 
-    private static func clampedInsets(top: CGFloat, bottom: CGFloat, horizontal: CGFloat = 0, height: CGFloat) -> UIEdgeInsets {
-        guard top.isFinite, bottom.isFinite, horizontal.isFinite, height >= 220 else {
+    public static func visibleCenterInsets(
+        top: CGFloat,
+        bottom: CGFloat,
+        horizontal: CGFloat = 0,
+        viewportHeight: CGFloat
+    ) -> UIEdgeInsets {
+        guard top.isFinite, bottom.isFinite, horizontal.isFinite, viewportHeight >= 220 else {
             return .zero
         }
-        let safeTop = min(max(0, top), height * 0.22)
-        let safeBottom = min(max(0, bottom), height * 0.36)
+        let safeTop = min(max(0, top), viewportHeight * 0.25)
+        let safeBottom = min(max(0, bottom), viewportHeight * 0.42)
         return UIEdgeInsets(top: safeTop, left: horizontal, bottom: safeBottom, right: horizontal)
+    }
+
+    private static func clampedInsets(top: CGFloat, bottom: CGFloat, horizontal: CGFloat = 0, height: CGFloat) -> UIEdgeInsets {
+        visibleCenterInsets(top: top, bottom: bottom, horizontal: horizontal, viewportHeight: height)
     }
 
     private static func visuallyShiftedCoordinate(
@@ -328,6 +337,7 @@ public struct MapboxMapView: UIViewRepresentable {
         let isDark = effectiveDark
         context.coordinator.syncStyleIfNeeded(isDark: isDark, mapView: mapView)
         context.coordinator.syncCameraIfNeeded(mapView: mapView)
+        context.coordinator.syncPaddingIfNeeded(mapView: mapView)
         context.coordinator.syncRouteAndPins(isDark: isDark)
         context.coordinator.syncCars()
         context.coordinator.syncSearchingPulse()
@@ -361,6 +371,7 @@ public struct MapboxMapView: UIViewRepresentable {
         var parent: MapboxMapView
         private var lastCommandId: Int = -1
         private var lastIsDark: Bool?
+        private var lastShowRoutePins: Bool?
         private var lastRouteSignature: String = ""
         private var lastRouteOverlayRenderKey: String = ""
         private var lastPinsRenderKey: String = ""
@@ -368,7 +379,6 @@ public struct MapboxMapView: UIViewRepresentable {
         private var userInitiatedCameraMove: Bool = false
         private var isCameraInMotion: Bool = false
         private var lastSettledCenterKey: String = ""
-        private var lastSettledUserFlag: Bool = false
 
         #if canImport(MapboxMaps)
         private weak var containerView: SafeMapContainerView?
@@ -404,6 +414,7 @@ public struct MapboxMapView: UIViewRepresentable {
             self.pinManager = pinManager
             self.captainManager = captainManager
             self.lastIsDark = isDark
+            self.lastShowRoutePins = parent.showRoutePins
             self.lastCommandId = parent.cameraCommandId
             parent.cameraTracker?.liveCenterProvider = { [weak mapView] in
                 mapView?.mapboxMap.cameraState.center
@@ -431,14 +442,12 @@ public struct MapboxMapView: UIViewRepresentable {
                 Task { @MainActor [weak self] in
                     guard let self, let mv = self.mapView else { return }
                     let center = mv.mapboxMap.cameraState.center
-                    let wasUser = self.userInitiatedCameraMove
-                    self.userInitiatedCameraMove = false
                     self.isCameraInMotion = false
                     if !self.parent.showRoutePins {
                         self.parent.onDragStateChanged(false)
                     }
                     self.syncSearchingPulse()
-                    self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
+                    self.emitCameraSettledIfNeeded(center: center)
                 }
             }
             cancelables.append(token)
@@ -455,16 +464,17 @@ public struct MapboxMapView: UIViewRepresentable {
         }
 
         @MainActor
-        private func emitCameraSettledIfNeeded(center: CLLocationCoordinate2D, userInitiated: Bool) {
+        private func emitCameraSettledIfNeeded(center: CLLocationCoordinate2D) {
             guard let safeCenter = MapboxMapView.validatedCoordinate(center) else { return }
             let key = String(format: "%.5f,%.5f", safeCenter.latitude, safeCenter.longitude)
-            if parent.showRoutePins, lastSettledCenterKey == key, lastSettledUserFlag == userInitiated {
+            if lastSettledCenterKey == key {
                 return
             }
+            let wasUser = userInitiatedCameraMove
+            userInitiatedCameraMove = false
             lastSettledCenterKey = key
-            lastSettledUserFlag = userInitiated
             parent.onCameraIdle(safeCenter)
-            parent.onCameraSettled(safeCenter, userInitiated)
+            parent.onCameraSettled(safeCenter, wasUser)
         }
 
         func syncStyleIfNeeded(isDark: Bool, mapView: MapView) {
@@ -479,9 +489,11 @@ public struct MapboxMapView: UIViewRepresentable {
         func syncCameraIfNeeded(mapView: MapView) {
             guard lastCommandId != parent.cameraCommandId else { return }
             lastCommandId = parent.cameraCommandId
+            lastShowRoutePins = parent.showRoutePins
             guard let safeTarget = MapboxMapView.validatedCoordinate(parent.cameraTarget) else { return }
             let safeZoom = MapboxMapView.validatedZoom(parent.cameraZoom)
             userInitiatedCameraMove = false
+            lastSettledCenterKey = ""
             let pitch: CGFloat = parent.show3dBuildings && safeZoom >= 14.0 ? 35.0 : 0.0
             let mapHeight = mapView.bounds.height >= 220 ? mapView.bounds.height : UIScreen.main.bounds.height
             let center: CLLocationCoordinate2D
@@ -497,14 +509,41 @@ public struct MapboxMapView: UIViewRepresentable {
                 padding = .zero
             } else {
                 center = safeTarget
-                padding = MapboxMapView.clampedInsets(
+                padding = MapboxMapView.visibleCenterInsets(
                     top: parent.topSafePadding,
                     bottom: parent.bottomSafePadding,
-                    height: mapHeight
+                    viewportHeight: mapHeight
                 )
             }
             let options = CameraOptions(center: center, padding: padding, zoom: safeZoom, pitch: pitch)
             mapView.camera.ease(to: options, duration: 0.45)
+        }
+
+        func syncPaddingIfNeeded(mapView: MapView) {
+            guard !isCameraInMotion, parent.routeCoordinates.isEmpty else { return }
+            let mapHeight = mapView.bounds.height >= 220 ? mapView.bounds.height : UIScreen.main.bounds.height
+            let desiredPadding: UIEdgeInsets = parent.showRoutePins
+                ? .zero
+                : MapboxMapView.visibleCenterInsets(
+                    top: parent.topSafePadding,
+                    bottom: parent.bottomSafePadding,
+                    viewportHeight: mapHeight
+                )
+            let currentPadding = mapView.mapboxMap.cameraState.padding
+            let modeFlipped = (lastShowRoutePins != parent.showRoutePins)
+            let paddingChanged = abs(desiredPadding.top - currentPadding.top) > 6
+                || abs(desiredPadding.bottom - currentPadding.bottom) > 6
+            guard modeFlipped || (!parent.showRoutePins && paddingChanged) else {
+                lastShowRoutePins = parent.showRoutePins
+                return
+            }
+            lastShowRoutePins = parent.showRoutePins
+            if !parent.showRoutePins,
+               let currentCenter = MapboxMapView.validatedCoordinate(mapView.mapboxMap.cameraState.center) {
+                mapView.mapboxMap.setCamera(CameraOptions(center: currentCenter, padding: desiredPadding))
+            } else if parent.showRoutePins && modeFlipped {
+                mapView.mapboxMap.setCamera(CameraOptions(padding: .zero))
+            }
         }
 
         func syncRouteAndPins(isDark: Bool) {
@@ -993,6 +1032,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.userInitiatedCameraMove = true
+                self.lastSettledCenterKey = ""
                 if !self.isCameraInMotion {
                     self.isCameraInMotion = true
                     if !self.parent.showRoutePins {
@@ -1013,9 +1053,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
                 }
                 if let mv = self.mapView {
                     let center = mv.mapboxMap.cameraState.center
-                    let wasUser = self.userInitiatedCameraMove
-                    self.userInitiatedCameraMove = false
-                    self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
+                    self.emitCameraSettledIfNeeded(center: center)
                 }
             }
         }
@@ -1030,9 +1068,7 @@ extension MapboxMapView.Coordinator: GestureManagerDelegate {
             }
             if let mv = self.mapView {
                 let center = mv.mapboxMap.cameraState.center
-                let wasUser = self.userInitiatedCameraMove
-                self.userInitiatedCameraMove = false
-                self.emitCameraSettledIfNeeded(center: center, userInitiated: wasUser)
+                self.emitCameraSettledIfNeeded(center: center)
             }
         }
     }

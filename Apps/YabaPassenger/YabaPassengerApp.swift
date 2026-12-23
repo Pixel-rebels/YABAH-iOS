@@ -54,6 +54,14 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
             #endif
         }
         #endif
+        #if canImport(MapboxMaps)
+        if let rawToken = Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String {
+            let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty && !token.contains("$(") && !token.contains("YOUR_") && !token.contains("REPLACE_WITH") {
+                MapboxOptions.accessToken = token
+            }
+        }
+        #endif
         UNUserNotificationCenter.current().delegate = self
         return true
     }
@@ -320,7 +328,7 @@ final class PassengerSessionStore: ObservableObject {
 
     init() {
         let cfg = YabaConfig(
-            environment: .dev,
+            environment: YabaConfig.resolvedEnvironment(default: .dev),
             appTarget: .passenger,
             bundleIdentifier: "yaba.taxi"
         )
