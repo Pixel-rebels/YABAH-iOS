@@ -540,9 +540,9 @@ public struct MapboxMapView: UIViewRepresentable {
             lastShowRoutePins = parent.showRoutePins
             if !parent.showRoutePins,
                let currentCenter = MapboxMapView.validatedCoordinate(mapView.mapboxMap.cameraState.center) {
-                mapView.mapboxMap.setCamera(CameraOptions(center: currentCenter, padding: desiredPadding))
+                mapView.mapboxMap.setCamera(to: CameraOptions(center: currentCenter, padding: desiredPadding))
             } else if parent.showRoutePins && modeFlipped {
-                mapView.mapboxMap.setCamera(CameraOptions(padding: .zero))
+                mapView.mapboxMap.setCamera(to: CameraOptions(padding: .zero))
             }
         }
 
