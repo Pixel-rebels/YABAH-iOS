@@ -39,17 +39,25 @@ public extension ApiClient {
     }
 
     /// Pre-OTP phone registration check returning ONLY `{ exists, next_step }` with strict Iraqi Regex validation.
+    /// Falls back safely to direct OTP flow only when `taxi-check-phone` is not yet deployed (`404`/`405`/`501`).
     func checkPhoneStatus(phone: String) async throws -> PhoneCheckStatus {
         guard let normalized = GeoMath.normalizeIraqiPhone(phone),
               GeoMath.isValidNormalizedIraqiPhone(normalized) else {
             throw ApiError.invalidPhoneNumber
         }
-        return try await send(
-            path: YabaEndpoints.Auth.checkPhone,
-            method: "POST",
-            body: CheckPhoneRequest(phone: normalized, appType: config.appTarget.rawValue),
-            requireUserToken: false
-        )
+        do {
+            return try await send(
+                path: YabaEndpoints.Auth.checkPhone,
+                method: "POST",
+                body: CheckPhoneRequest(phone: normalized, appType: config.appTarget.rawValue),
+                requireUserToken: false
+            )
+        } catch let apiError as ApiError {
+            if let status = apiError.statusCode, [404, 405, 501].contains(status) {
+                return PhoneCheckStatus(exists: true, nextStep: .login, usedEndpointFallback: true)
+            }
+            throw apiError
+        }
     }
 
     #if DEBUG

@@ -2,47 +2,57 @@
 name: yaba-security-gate
 description: >-
   Mandatory security audit gate for every code change, feature update, or bug fix in YABAH-iOS.
-  Evaluates git diff against OWASP Mobile/API Top 10, MITRE F3 financial fraud controls, and
+  Evaluates git diff against OWASP Mobile/API Top 10, MITRE F3 v1.1 financial fraud controls, and
   mukul975/Anthropic-Cybersecurity-Skills methodologies covering secrets, auth/Keychain, input
-  validation, client-side financial logic, iOS safety/performance, YabaCaptain uploads, and CI/CD.
+  validation, BOLA/BOPLA, client-side financial logic, iOS safety/performance, YabaCaptain uploads, and CI/CD.
 ---
 
 # Yaba Security Gate (YABAH-iOS)
 
 Perform a mandatory security audit on every code addition, modification, refactor, or fix in `YABAH-iOS` (`Apps/YabaPassenger`, `Apps/YabaCaptain`, `Packages/YabaCore`, and `.github/workflows/*.yml`) before completing the task.
 
-This gate combines **OWASP Mobile Top 10**, **OWASP API Security Top 10**, **MITRE F3 (Fight Fraud)**, and structured security audit methodologies from [`mukul975/Anthropic-Cybersecurity-Skills`](https://github.com/mukul975/Anthropic-Cybersecurity-Skills).
+This gate combines **OWASP Mobile Top 10 / MASVS**, **OWASP API Security Top 10 (2023)**, **MITRE F3 v1.1 (Fight Fraud)**, and structured practitioner methodologies from [`mukul975/Anthropic-Cybersecurity-Skills`](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (local library: `C:\Users\M3ML\Desktop\Anthropic-Cybersecurity-Skills-main\skills\`).
 
 ## When to Run
 
 - Always run against `git diff` (and newly created files) before finishing any task that creates, edits, refactors, or reviews code or CI/CD workflows.
-- Escalate to a deep security audit referencing `mukul975/Anthropic-Cybersecurity-Skills` patterns when changes touch authentication, `KeychainManager`, payments/wallets/pricing, deep links, PostgREST queries, file uploads, or release workflows.
+- Escalate to a deep security audit using the mapped `Anthropic-Cybersecurity-Skills` playbooks below when changes touch authentication, `KeychainManager`, payments/wallets/pricing, deep links, PostgREST queries, file uploads, or release workflows.
+
+## Deep-Audit Skill Reference (`Anthropic-Cybersecurity-Skills`)
+
+| Audit Domain | Reference Skill(s) in `Anthropic-Cybersecurity-Skills` |
+|---|---|
+| iOS & Keychain Storage | `performing-ios-app-security-assessment`, `exploiting-insecure-data-storage-in-mobile` |
+| Mobile API Auth & Tokens | `testing-mobile-api-authentication`, `testing-api-security-with-owasp-top-10` |
+| Access Control / BOLA / BOPLA | `testing-api-for-broken-object-level-authorization`, `detecting-broken-object-property-level-authorization` |
+| Fraud & Business Logic (MITRE F3) | `testing-for-business-logic-vulnerabilities` (`FA0001` Positioning, `FA0002` Monetization) |
+| Secrets & CI/CD Workflows | `implementing-secrets-scanning-in-ci-cd`, `securing-github-actions-workflows` |
 
 ## Audit Checklist
 
 ### 1. Secrets, Credentials, and Environment Routing
-- Scan `git diff` and new files for leaked secrets, API keys, tokens, or signing materials (Mapbox tokens, Firebase keys/configs, `.p12` certificates/passwords, Supabase service keys, or hardcoded dev tokens).
+- Scan `git diff` and new files (Gitleaks/TruffleHog pattern & entropy mindset) for leaked secrets, API keys, tokens, or signing materials (Mapbox tokens, Firebase keys/configs, `.p12` certificates/passwords, Supabase service keys, or hardcoded dev tokens).
 - Ensure `.prod` configurations and release builds fail closed—never allow `.prod` to fall back or route to `api-dev.yaba.taxi` or development credentials.
 - Confirm `.gitignore` and xcconfig templates keep real secrets out of version control.
 
-### 2. Authentication and Session Management (OWASP Mobile M3 / API2)
+### 2. Authentication, Sessions, and Keychain Protection (OWASP Mobile M3 / M9 / API2)
 - Restrict `taxi-dev-auth`, `devQuickEnabled`, and any mock/quick-login helpers strictly inside `#if DEBUG` blocks so they are unreachable in release builds.
-- Never persist a session, access token, or refresh token into `KeychainManager` before real server-side OTP verification succeeds.
-- Verify expired or revoked tokens are cleared/rejected rather than silently reused, and never leak PII or ban reasons before authentication completes.
+- Never persist a session, access token, or refresh token into `KeychainManager` before real server-side OTP verification succeeds; verify expired/revoked tokens are cleared or rejected rather than reused, and reject empty/`null` Bearer tokens.
+- Ensure `KeychainManager` items use safe accessibility attributes (avoid `kSecAttrAccessibleAlways`; prefer `WhenUnlocked` / `AfterFirstUnlock`), and ensure sensitive files are excluded from backup (`NSURLIsExcludedFromBackupKey`) and never stored in `UserDefaults` or `Info.plist`.
 
-### 3. Input Validation and Injection Prevention (OWASP Mobile M4 / API8)
+### 3. Input Validation, Injection, and BOLA/BOPLA (OWASP API1 / API3 / API8)
 - Validate Iraqi phone numbers strictly against `^\+9647[3-9][0-9]{8}$` before issuing auth/API requests.
-- Validate UUIDs strictly for deep links, route parameters, and PostgREST query filters before constructing requests.
-- Use `URLComponents` / parameterized query builders rather than raw string interpolation for URLs or PostgREST filters.
+- Validate UUIDs strictly for deep links, route parameters, and PostgREST query filters before constructing requests, using `URLComponents` / parameterized query builders rather than raw string interpolation.
+- Guard against **BOLA/IDOR** (server-side per-object ownership checks rather than trusting client IDs) and **BOPLA / Mass Assignment** (strict Codable/DTO field allowlisting so clients cannot send `role`, `is_verified`, `discount_rate`, or `account_balance`, and never expose PII or ban reasons before authentication completes).
 
-### 4. Financial and Business Logic Integrity (MITRE F3)
+### 4. Financial and Business Logic Integrity (MITRE F3 v1.1)
+- Evaluate fraud-sensitive code against MITRE F3 tactics (**Positioning `FA0001`** and **Monetization `FA0002`**) and business-logic abuse checks (negative/zero/extreme quantities, decimal/rounding manipulation, promo/referral replay, multi-step workflow bypass).
 - Prohibit client-side financial calculations in production: never trust or rely on client-computed trip prices, fares, discounts, promo codes, or wallet balances.
-- Enforce server-side calculation and authorization for all pricing, discounts, wallet deductions, and payment method selections.
-- Reject client-side fallback discounts, hardcoded prices, simulated ride/payment matches, or mismatched payment method overrides in release paths.
+- Enforce server-side calculation and authorization for all pricing, discounts, wallet deductions, and payment method selections; reject client-side fallback discounts, hardcoded prices, simulated matches, or mismatched payment overrides in release paths.
 
 ### 5. iOS Platform Safety, Privacy, and Performance (OWASP Mobile M7 / M9)
 - Avoid unsafe force unwraps (`!`) and `fatalError(...)` in production code paths; handle optionals and errors gracefully.
-- Prohibit sensitive `print(...)` / `NSLog(...)` statements (tokens, OTPs, phone numbers, PII, financial payloads, headers) in release builds.
+- Prohibit sensitive `print(...)` / `NSLog(...)` statements (tokens, OTPs, phone numbers, PII, financial payloads, headers) and sensitive clipboard writes in release builds.
 - Prevent Main Thread blocking (synchronous network/disk/crypto/heavy I/O on `@MainActor` or main queue) that can trigger iOS watchdog crashes (`0x8badf00d`).
 
 ### 6. Document Upload Security in `YabaCaptain`
@@ -51,7 +61,8 @@ This gate combines **OWASP Mobile Top 10**, **OWASP API Security Top 10**, **MIT
 - Avoid persisting sensitive identity/vehicle documents in world-readable or uncleaned temporary caches.
 
 ### 7. CI/CD Workflow Hardening (`.github/workflows/*.yml`)
-- Enforce least-privilege GitHub token scope (`permissions: contents: read` at workflow or job level).
+- Enforce least-privilege `GITHUB_TOKEN` scope (`permissions: contents: read` at workflow or job level).
+- Prevent GitHub Actions script injection (pass untrusted `${{ github.event.* }}` values via `env:` rather than inline `run:` interpolation) and pin third-party actions to immutable commit SHAs when editing workflows.
 - Never print secrets (`echo`, `set -x`, verbose curl/xcodebuild logs) or pass raw secrets where runner logs can expose them.
 - Require an `if: always()` cleanup step to delete temporary `.p12` certificates, provisioning profiles, keychains, and sensitive build artifacts after every run.
 
@@ -63,6 +74,6 @@ This gate combines **OWASP Mobile Top 10**, **OWASP API Security Top 10**, **MIT
    - `Fixed:` violations found and corrected during the audit (or `None` if clean)
 
 ## Gotchas
-- Scope routine checks to `git diff` and new files first so reviews stay fast and focused on introduced risk; do not leave unfixed regressions in modified lines.
+- Scope routine checks to `git diff` and new files first so reviews stay fast and focused on introduced risk; escalate to the mapped `Anthropic-Cybersecurity-Skills` playbooks for deep audits.
 - Client-side UI hiding is never an access control—verify server-side enforcement for every sensitive state transition.
 - When a network call fails or is loading, fail closed rather than substituting mock OTP verification, default balances, or dev endpoints.

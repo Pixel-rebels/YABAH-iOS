@@ -107,15 +107,17 @@ public struct CheckPhoneRequest: Encodable, Sendable {
 public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
     public let exists: Bool
     public let nextStep: PhoneNextStep
+    public let usedEndpointFallback: Bool
 
     enum CodingKeys: String, CodingKey {
         case exists
         case nextStep = "next_step"
     }
 
-    public init(exists: Bool, nextStep: PhoneNextStep? = nil) {
+    public init(exists: Bool, nextStep: PhoneNextStep? = nil, usedEndpointFallback: Bool = false) {
         self.exists = exists
         self.nextStep = nextStep ?? (exists ? .login : .signup)
+        self.usedEndpointFallback = usedEndpointFallback
     }
 
     public init(from decoder: Decoder) throws {
@@ -127,9 +129,11 @@ public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
         if let parsedExists {
             self.exists = parsedExists
             self.nextStep = parsedNext ?? (parsedExists ? .login : .signup)
+            self.usedEndpointFallback = false
         } else if let parsedNext {
             self.exists = (parsedNext == .login)
             self.nextStep = parsedNext
+            self.usedEndpointFallback = false
         } else {
             throw DecodingError.dataCorruptedError(
                 forKey: .exists,

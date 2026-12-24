@@ -91,10 +91,9 @@ public enum GeoMath {
             local = String(local.dropFirst(5))
         } else if local.hasPrefix("964") {
             local = String(local.dropFirst(3))
-        } else if local.hasPrefix("07") {
-            local = String(local.dropFirst(1))
         }
-        if local.hasPrefix("0") {
+        // Always strip any leading zeros (`0790...`, `+9640790...`) before prepending `+964`.
+        while local.hasPrefix("0") {
             local = String(local.dropFirst(1))
         }
 

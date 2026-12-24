@@ -1020,8 +1020,11 @@ struct PassengerAuthView: View {
             let phoneStatus = try await sessionStore.apiClient.checkPhoneStatus(phone: normalized)
             detectedNextStep = phoneStatus.nextStep
 
-            if phoneStatus.nextStep == .login {
-                _ = try await sessionStore.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: false)
+            if phoneStatus.nextStep == .login || phoneStatus.usedEndpointFallback {
+                _ = try await sessionStore.apiClient.requestPhoneOTP(
+                    rawPhone: normalized,
+                    createUser: phoneStatus.usedEndpointFallback
+                )
                 otpCode = ""
                 let now = Date()
                 timerNow = now

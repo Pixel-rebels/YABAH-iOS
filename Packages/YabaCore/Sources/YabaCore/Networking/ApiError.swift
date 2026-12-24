@@ -80,10 +80,20 @@ public enum ApiError: Error, LocalizedError, Sendable, Equatable {
                 "يرجى الانتظار قليلاً قبل إعادة المحاولة.",
                 "Please wait a moment before trying again."
             )
-        case .serverError(_, let messageAr, let messageEn):
-            return language.tr(messageAr, messageEn)
-        case .backendCode(_, _, let messageAr, let messageEn):
-            return language.tr(messageAr, messageEn)
+        case .serverError(let statusCode, let messageAr, let messageEn):
+            let base = language.tr(messageAr, messageEn)
+            #if DEBUG
+            return "\(base) [HTTP \(statusCode)]"
+            #else
+            return base
+            #endif
+        case .backendCode(let statusCode, let code, let messageAr, let messageEn):
+            let base = language.tr(messageAr, messageEn)
+            #if DEBUG
+            return "\(base) [HTTP \(statusCode): \(code)]"
+            #else
+            return base
+            #endif
         case .decodingFailed:
             return language.tr(
                 "تعذر قراءة استجابة الخادم. يرجى تحديث التطبيق أو المحاولة مجدداً.",

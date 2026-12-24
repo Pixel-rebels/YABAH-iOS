@@ -771,7 +771,13 @@ struct CaptainAuthView: View {
             let phoneStatus = try await store.apiClient.checkPhoneStatus(phone: normalized)
             detectedNextStep = phoneStatus.nextStep
 
-            if phoneStatus.nextStep == .login {
+            if phoneStatus.usedEndpointFallback {
+                _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: true)
+                authStep = .otpVerification
+                timerNow = Date()
+                resendAvailableAt = Date().addingTimeInterval(60)
+                resetOtpBoxes()
+            } else if phoneStatus.nextStep == .login {
                 _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: false)
                 authStep = .otpVerification
                 timerNow = Date()
@@ -858,6 +864,11 @@ struct CaptainAuthView: View {
         isLoading = true
         defer { isLoading = false }
 
+        guard let normalized = normalizedIraqiPhone else {
+            errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
+
         do {
             let caps = try await resolveVerifiedCapabilities()
             guard caps.phoneOtpEnabled else {
@@ -867,7 +878,7 @@ struct CaptainAuthView: View {
                 )
                 return
             }
-            _ = try await store.apiClient.requestPhoneOTP(rawPhone: phoneInput, createUser: createUser)
+            _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: createUser)
             authStep = .otpVerification
             timerNow = Date()
             resendAvailableAt = Date().addingTimeInterval(60)
@@ -881,13 +892,17 @@ struct CaptainAuthView: View {
 
     private func verifyOtp() async {
         guard isOtpComplete else { return }
+        guard let normalized = normalizedIraqiPhone else {
+            errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }
 
         do {
             var session = try await store.apiClient.verifyPhoneOTP(
-                rawPhone: phoneInput,
+                rawPhone: normalized,
                 code: assembledOtp
             )
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
