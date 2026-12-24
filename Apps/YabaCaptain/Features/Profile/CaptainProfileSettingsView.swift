@@ -107,42 +107,103 @@ struct CaptainProfileSettingsView: View {
                         }
                     }
 
-                    // My Tier VIP Card (Screen 23)
+                    // My Tier & Permanent VIP 1–10 Card (Screen 23 + Golden Frame for VIP 8+)
                     let tier = store.tierStatus.tier
-                    CaptainDarkCard {
+                    let vip = store.vipStatus
+                    let isGoldenFrame = vip.currentLevel >= 8
+                    let frameStroke = isGoldenFrame ? Color(hex: 0xD4AF37) : CaptainColors.cardBorder
+                    CaptainDarkCard(borderColor: frameStroke) {
                         HStack {
                             HStack(spacing: 10) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 12)
-                                        .fill(CaptainColors.card)
-                                        .frame(width: 44, height: 44)
-                                    Text("\(tier.rankNumber)")
+                                        .fill(isGoldenFrame ? Color(hex: 0xD4AF37).opacity(0.22) : CaptainColors.card)
+                                        .frame(width: 46, height: 46)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(isGoldenFrame ? Color(hex: 0xD4AF37) : CaptainColors.cardBorder, lineWidth: isGoldenFrame ? 2 : 1)
+                                        )
+                                    Text("\(vip.currentLevel)")
                                         .font(YabaTypography.titleLargeExtraBold)
-                                        .foregroundColor(CaptainColors.cream)
+                                        .foregroundColor(isGoldenFrame ? Color(hex: 0xF5D061) : CaptainColors.cream)
+                                        .yabaTabularNumerals()
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(language.tr("مستواي", "My Tier"))
-                                        .font(YabaTypography.titleMediumExtraBold)
-                                        .foregroundColor(CaptainColors.textPrimary)
-                                    Text(language.tr("درجات VIP للكباتن", "Captain VIP Tiers"))
-                                        .font(YabaTypography.labelSmall)
+                                    HStack(spacing: 6) {
+                                        Text(language.tr("VIP \(vip.currentLevel) • كابتن يابه", "VIP \(vip.currentLevel) • YABA Captain"))
+                                            .font(YabaTypography.titleMediumExtraBold)
+                                            .foregroundColor(CaptainColors.textPrimary)
+                                        if vip.currentLevel == 10 {
+                                            Text("ELITE")
+                                                .font(YabaTypography.labelSmallExtraBold)
+                                                .foregroundColor(CaptainColors.creamDarkInk)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Capsule().fill(Color(hex: 0xD4AF37)))
+                                        }
+                                    }
+                                    Text("\(vip.currentXp) / \(vip.nextLevelRequiredXp) XP • \(tier.effectiveTierNameAr)")
+                                        .font(YabaTypography.labelSmallBold)
                                         .foregroundColor(CaptainColors.textMuted)
+                                        .yabaTabularNumerals()
                                 }
                             }
                             Spacer()
-                            Text(tier.effectiveTierNameAr)
+                            Text("VIP \(vip.currentLevel)")
                                 .font(YabaTypography.labelLargeBold)
-                                .foregroundColor(CaptainColors.cream)
-                                .padding(.horizontal, 14)
+                                .foregroundColor(isGoldenFrame ? Color(hex: 0xF5D061) : CaptainColors.cream)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(Capsule().fill(CaptainColors.card))
-                                .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                                .overlay(Capsule().stroke(frameStroke, lineWidth: 1))
                         }
 
-                        if !tier.remainingSummaryAr.isEmpty {
-                            Text(tier.remainingSummaryAr)
-                                .font(YabaTypography.titleSmallExtraBold)
-                                .foregroundColor(CaptainColors.textPrimary)
+                        // XP Progress Bar
+                        ProgressView(value: vip.xpProgressRatio)
+                            .tint(isGoldenFrame ? Color(hex: 0xD4AF37) : CaptainColors.cream)
+
+                        if !vip.perksAr.isEmpty {
+                            Text(language.tr(vip.perksAr, vip.perksEn))
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(CaptainColors.cream)
+                        }
+
+                        // Active VIP Perks Chips (`اتجاهي للبيت` from VIP 4, Airport from VIP 7)
+                        HStack(spacing: 8) {
+                            Text(language.tr("اتجاهي للبيت 2x/يوم", "Heading Home 2x/day"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(vip.currentLevel >= 4 ? CaptainColors.greenBright : CaptainColors.textMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(vip.currentLevel >= 4 ? CaptainColors.greenTintBg : CaptainColors.card))
+                            Text(language.tr("المطار والمحافظات", "Airport & Intercity"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(vip.currentLevel >= 7 ? CaptainColors.greenBright : CaptainColors.textMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(vip.currentLevel >= 7 ? CaptainColors.greenTintBg : CaptainColors.card))
+                        }
+
+                        if !vip.referralCode.isEmpty {
+                            HStack {
+                                Text(language.tr("كود دعوة الكباتن (+2,500 XP): \(vip.referralCode)", "Invite Code (+2,500 XP): \(vip.referralCode)"))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.textSecondary)
+                                    .yabaTabularNumerals()
+                                Spacer()
+                                Button {
+                                    UIPasteboard.general.string = vip.referralCode
+                                    CaptainSoundManager.shared.playInteractiveTap()
+                                    store.showToast(language.tr("تم نسخ كود الدعوة ✓", "Referral code copied ✓"))
+                                } label: {
+                                    Text(language.tr("نسخ", "Copy"))
+                                        .font(YabaTypography.labelSmallExtraBold)
+                                        .foregroundColor(CaptainColors.creamDarkInk)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(CaptainColors.cream))
+                                }
+                            }
                         }
 
                         Button {

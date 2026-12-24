@@ -48,6 +48,8 @@ private struct BookingTierOption: Identifiable, Equatable {
     let descriptionAr: String
     let capacity: Int
     let fareIqd: Int
+    let originalFareIqd: Int?
+    let vipDiscountIqd: Int
     let sortOrder: Int
 }
 
@@ -132,6 +134,8 @@ struct PassengerHomeView: View {
     @State private var completedTripsCount: Int = 0
     @State private var walletBalanceIqd: Int = 0
     @State private var enforcement: EnforcementStatusSnapshot = EnforcementStatusSnapshot()
+    @State private var vipStatus: UserVipStatus = UserVipStatus(role: "passenger")
+    @State private var copiedVipReferralToast: String? = nil
 
     // Route & Fare Quote State
     @State private var routePayload: VerifiedRoutePayload? = nil
@@ -361,6 +365,7 @@ struct PassengerHomeView: View {
                                     savedPlaces: savedPlaces,
                                     recentDestinations: recentDestinations,
                                     userCoordinate: locationManager.userCoordinate,
+                                    passengerVipLevel: vipStatus.currentLevel,
                                     isSearchTimedOut: timedOutSearchTripIds.contains(trip.tripId),
                                     isRetryingSearch: isRetryingSearch,
                                     onRefreshTrip: {
@@ -2741,6 +2746,28 @@ struct PassengerHomeView: View {
             tripModeChip(.roundTrip, title: language.tr("ذهاب وعودة", "Round-trip"))
         }
 
+        if vipStatus.isFrozen || fareQuote?.isFrozen == true {
+            HStack(spacing: 8) {
+                Image(systemName: "snowflake")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(YabaColors.warningAmber)
+                Text(
+                    language.tr(
+                        "خصمك الدائم متجمد مؤقتاً — أكمل رحلة واحدة لإعادة تفعيله فوراً",
+                        "Your permanent VIP discount is temporarily paused — complete 1 trip to reactivate it immediately."
+                    )
+                )
+                .font(YabaTypography.labelSmallBold)
+                .foregroundColor(palette.onSurface)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.warningAmber.opacity(0.45), lineWidth: 1))
+        }
+
         if familyRide || bookingForOther {
             journeyFamilySummaryBanner()
         }
@@ -2844,7 +2871,15 @@ struct PassengerHomeView: View {
 
                             Spacer(minLength: 4)
 
-                            VStack(alignment: .trailing, spacing: 4) {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if let original = tier.originalFareIqd, original > tier.fareIqd {
+                                    Text(language.currency(original))
+                                        .font(YabaTypography.labelSmall)
+                                        .strikethrough()
+                                        .yabaTabularNumerals()
+                                        .foregroundColor(isSelected ? YabaColors.sandBeigeLight.opacity(0.75) : palette.onSurfaceVariant)
+                                        .lineLimit(1)
+                                }
                                 Text(language.currency(tier.fareIqd))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .yabaTabularNumerals()
@@ -3009,6 +3044,71 @@ struct PassengerHomeView: View {
         .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).fill(palette.subtleBg))
         .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
 
+        // VIP Level Upgrade Hint & Captain Recruitment CTA (`VIP 1–10`)
+        VStack(alignment: .leading, spacing: 8) {
+            let effectiveVipLevel = fareQuote?.vipLevel ?? vipStatus.currentLevel
+            let nextLevelNum = min(10, effectiveVipLevel + 1)
+            let upgradeHint = fareQuote?.nextLevelHint
+                ?? (effectiveVipLevel < 10
+                    ? language.tr("صعّد مستواك إلى VIP \(nextLevelNum) لزيادة خصمك الدائم!", "Level up to VIP \(nextLevelNum) to increase your permanent discount!")
+                    : language.tr("أنت في أعلى مستوى VIP 10 بأقصى خصم دائم!", "You are at VIP 10 with the highest permanent discount!"))
+
+            HStack(spacing: 8) {
+                Text("VIP \(effectiveVipLevel)")
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(YabaColors.pureWhite)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(YabaColors.baghdadGreen))
+                Text(upgradeHint)
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+
+            if !vipStatus.referralCode.isEmpty {
+                Button {
+                    UIPasteboard.general.string = vipStatus.referralCode
+                    copiedVipReferralToast = language.tr(
+                        "تم نسخ كودك (\(vipStatus.referralCode)) — شاركه مع أي كابتن جديد واربح +2,500 XP!",
+                        "Code copied (\(vipStatus.referralCode)) — share with a driver to earn +2,500 XP!"
+                    )
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gift.fill")
+                            .foregroundColor(YabaColors.historicGold)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(language.tr("اربح رحلات مجانية من خلال دعوة سائق", "Earn free rides by inviting a driver"))
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(palette.onSurface)
+                            Text(language.tr("كودك: \(vipStatus.referralCode) • +2,500 XP عند اشتراك الكابتن", "Your code: \(vipStatus.referralCode) • +2,500 XP"))
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                                .yabaTabularNumerals()
+                        }
+                        Spacer()
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.sandBeigeSoft))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.historicGold.opacity(0.35), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                if let copiedVipReferralToast {
+                    Text(copiedVipReferralToast)
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(YabaColors.mintSoft))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(YabaColors.baghdadGreen.opacity(0.20), lineWidth: 1))
+
         YabaPrimaryButton(
             language.tr("متابعة للدفع", "Continue to payment"),
             trailingText: selectedFareLabel,
@@ -3068,6 +3168,28 @@ struct PassengerHomeView: View {
                     .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
+        }
+
+        if vipStatus.isFrozen || fareQuote?.isFrozen == true {
+            HStack(spacing: 8) {
+                Image(systemName: "snowflake")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(YabaColors.warningAmber)
+                Text(
+                    language.tr(
+                        "خصمك الدائم متجمد مؤقتاً — أكمل رحلة واحدة لإعادة تفعيله فوراً",
+                        "Your permanent VIP discount is temporarily paused — complete 1 trip to reactivate it immediately."
+                    )
+                )
+                .font(YabaTypography.labelSmallBold)
+                .foregroundColor(palette.onSurface)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.warningAmber.opacity(0.45), lineWidth: 1))
         }
 
         if familyRide || bookingForOther {
@@ -3383,7 +3505,8 @@ struct PassengerHomeView: View {
                 activePromoCode: $activePromoCode,
                 promoDiscountIqd: $promoDiscountIqd,
                 baseFareIqd: base,
-                cityId: selectedCity?.id ?? 1
+                cityId: selectedCity?.id ?? 1,
+                vipStatus: vipStatus
             )
             .environmentObject(sessionStore)
 
@@ -3574,6 +3697,10 @@ struct PassengerHomeView: View {
         do {
             followedFamilyTrips = try await sessionStore.apiClient.fetchFollowedFamilyTrips()
         } catch {}
+
+        if let fetchedVip = try? await sessionStore.apiClient.fetchVipStatus(role: "passenger") {
+            vipStatus = fetchedVip
+        }
     }
 
     private func refreshNearbyCaptains() async {
@@ -5324,6 +5451,8 @@ struct PassengerHomeView: View {
                 descriptionAr: meta?.descriptionAr ?? "سيارة مكيفة ومريحة",
                 capacity: meta?.capacity ?? opt.maxPassengers,
                 fareIqd: opt.fareIqd,
+                originalFareIqd: opt.originalFareIqd,
+                vipDiscountIqd: opt.vipDiscountIqd ?? max(0, (opt.originalFareIqd ?? opt.fareIqd) - opt.fareIqd),
                 sortOrder: idx
             )
         }

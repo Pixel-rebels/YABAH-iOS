@@ -17,6 +17,7 @@ struct PassengerAuthView: View {
 
     @State private var phoneInput: String = ""
     @State private var fullNameInput: String = ""
+    @State private var referralCodeInput: String = ""
     @State private var authStep: PassengerAuthStep = .phoneEntry
     @State private var detectedNextStep: PhoneNextStep = .login
     @State private var acceptedTerms: Bool = true
@@ -613,6 +614,43 @@ struct PassengerAuthView: View {
                             .padding(.horizontal, 4)
                     }
 
+                    // Optional Referral Code Field (VIP Recruitment)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(language.tr("رمز الدعوة (اختياري)", "Referral code (optional)"))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(palette.onSurface)
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "gift.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(YabaColors.historicGold)
+
+                            TextField(
+                                "YABA-XXXXXX",
+                                text: Binding(
+                                    get: { referralCodeInput },
+                                    set: { next in
+                                        referralCodeInput = String(next.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(24))
+                                    }
+                                )
+                            )
+                            .autocapitalization(.allCharacters)
+                            .disableAutocorrection(true)
+                            .font(YabaTypography.bodyLargeMedium)
+                            .foregroundColor(palette.onSurface)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 50)
+                        .background(
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                .fill(palette.subtleBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                                .stroke(palette.outline, lineWidth: 1)
+                        )
+                    }
+
                     if let errorMessage, !errorMessage.isEmpty {
                         Text(errorMessage)
                             .font(YabaTypography.bodySmallBold)
@@ -1120,11 +1158,15 @@ struct PassengerAuthView: View {
                 code: codeToVerify
             )
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedRef = referralCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if detectedNextStep == .signup && trimmedName.count >= 2 && session.fullName.isEmpty {
                 try? await sessionStore.apiClient.updateProfileName(fullName: trimmedName)
                 if let updated = await sessionStore.apiClient.currentSession() {
                     session = updated
                 }
+            }
+            if detectedNextStep == .signup && trimmedRef.count >= 5 {
+                _ = try? await sessionStore.apiClient.claimVipReferral(code: trimmedRef)
             }
             showPhoneConfirmAlert = false
             showTermsSheet = false

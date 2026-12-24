@@ -44,6 +44,61 @@ struct CaptainSubscriptionView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(CaptainColors.cardBorder, lineWidth: 1))
                     }
 
+                    // Captain VIP Subscription Perk Banner (Discount / Bonus Days / 100% Free with 5 Invites)
+                    let vip = store.vipStatus
+                    if vip.currentLevel >= 1 {
+                        let baseSubPrice = fallbackPrice
+                        let effectiveDiscountPct = (vip.currentLevel == 10 && vip.monthlyCaptainInvites >= 5) ? 100 : vip.captainSubDiscountPct
+                        let discountedSubPrice = max(0, baseSubPrice - (baseSubPrice * effectiveDiscountPct) / 100)
+                        CaptainDarkCard(borderColor: vip.currentLevel >= 8 ? Color(hex: 0xD4AF37) : CaptainColors.cream.opacity(0.45)) {
+                            HStack {
+                                HStack(spacing: 8) {
+                                    Image(systemName: vip.currentLevel >= 8 ? "crown.fill" : "star.circle.fill")
+                                        .foregroundColor(vip.currentLevel >= 8 ? Color(hex: 0xD4AF37) : CaptainColors.cream)
+                                    Text(language.tr("مكافأة VIP \(vip.currentLevel) للاشتراك", "VIP \(vip.currentLevel) Subscription Perk"))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                }
+                                Spacer()
+                                if effectiveDiscountPct > 0 {
+                                    Text("-\(effectiveDiscountPct)%")
+                                        .font(YabaTypography.labelMediumExtraBold)
+                                        .foregroundColor(CaptainColors.greenBright)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(CaptainColors.greenTintBg))
+                                } else if vip.captainBonusDays > 0 {
+                                    Text(language.tr("+\(vip.captainBonusDays) أيام مجانية", "+\(vip.captainBonusDays) bonus days"))
+                                        .font(YabaTypography.labelMediumExtraBold)
+                                        .foregroundColor(CaptainColors.greenBright)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(CaptainColors.greenTintBg))
+                                }
+                            }
+                            Text(language.tr(vip.perksAr.isEmpty ? "استمر بجمع نقاط الخبرة لفتح خصومات الباقة الشهرية." : vip.perksAr, vip.perksEn))
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(CaptainColors.textMuted)
+                            if effectiveDiscountPct > 0 {
+                                HStack(spacing: 8) {
+                                    Text(language.tr("المبلغ بعد الخصم الدائم:", "After VIP discount:"))
+                                        .font(YabaTypography.labelMediumBold)
+                                        .foregroundColor(CaptainColors.textSecondary)
+                                    Text(BaghdadPeriodClock.formatIqd(baseSubPrice, language: language))
+                                        .font(YabaTypography.labelMedium)
+                                        .strikethrough()
+                                        .foregroundColor(CaptainColors.textMuted)
+                                    Text(effectiveDiscountPct >= 100
+                                         ? language.tr("مجاني 100%", "100% Free")
+                                         : BaghdadPeriodClock.formatIqd(discountedSubPrice, language: language))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                        .foregroundColor(CaptainColors.greenBright)
+                                        .yabaTabularNumerals()
+                                }
+                            }
+                        }
+                    }
+
                     // Step 1: Choose Plan (Screens 20 & 21)
                     stepHeader(number: "1", title: language.tr("اختر الباقة", "Choose Plan"))
 

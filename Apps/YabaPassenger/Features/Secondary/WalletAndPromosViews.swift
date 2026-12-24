@@ -371,10 +371,12 @@ struct PromoCodesSheetView: View {
     @Binding var promoDiscountIqd: Int
     let baseFareIqd: Int
     let cityId: Int
+    var vipStatus: UserVipStatus? = nil
 
     @State private var codeInput: String = ""
     @State private var isValidating = false
     @State private var statusError: String?
+    @State private var copiedReferralCode = false
 
     var body: some View {
         NavigationStack {
@@ -409,6 +411,56 @@ struct PromoCodesSheetView: View {
                         Text(statusError)
                             .font(YabaTypography.bodySmallBold)
                             .foregroundColor(YabaColors.dangerRed)
+                    }
+
+                    // VIP 1-10 & Captain Recruitment Card
+                    if let vip = vipStatus {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(language.tr("مستواك الدائم VIP \(vip.currentLevel)", "Your Permanent VIP \(vip.currentLevel)"))
+                                    .font(YabaTypography.titleSmallExtraBold)
+                                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                                Spacer()
+                                Text("\(vip.currentXp) / \(vip.nextLevelRequiredXp) XP")
+                                    .font(YabaTypography.labelSmallBold)
+                                    .yabaTabularNumerals()
+                                    .foregroundColor(YabaColors.baghdadGreen)
+                            }
+                            ProgressView(value: vip.xpProgressRatio)
+                                .tint(YabaColors.baghdadGreen)
+                            if vip.isFrozen {
+                                Text(language.tr("خصمك الدائم متجمد مؤقتاً — أكمل رحلة واحدة لإعادة تفعيله فوراً", "Permanent VIP discount temporarily paused — complete 1 trip to reactivate."))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(YabaColors.dangerRed)
+                            }
+                            Button {
+                                UIPasteboard.general.string = vip.referralCode
+                                copiedReferralCode = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "gift.fill")
+                                        .foregroundColor(YabaColors.historicGold)
+                                    Text(copiedReferralCode
+                                         ? language.tr("تم نسخ كود الدعوة (\(vip.referralCode)) ✓", "Copied (\(vip.referralCode)) ✓")
+                                         : language.tr("اربح رحلات مجانية من خلال دعوة سائق", "Earn free rides by inviting a driver"))
+                                        .font(YabaTypography.labelLargeExtraBold)
+                                        .foregroundColor(YabaColors.pureWhite)
+                                    Spacer()
+                                    Text("+2,500 XP")
+                                        .font(YabaTypography.labelSmallExtraBold)
+                                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(YabaColors.sandBeige))
+                                }
+                                .padding(12)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(YabaColors.mintSoft))
+                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(YabaColors.baghdadGreen.opacity(0.28), lineWidth: 1))
                     }
 
                     Text(language.tr("العروض المتاحة", "Available offers"))

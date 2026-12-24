@@ -16,6 +16,7 @@ struct CaptainAuthView: View {
 
     @State private var phoneInput: String = ""
     @State private var fullNameInput: String = ""
+    @State private var referralCodeInput: String = ""
     @State private var authStep: CaptainAuthStep = .phoneEntry
     @State private var detectedNextStep: PhoneNextStep = .login
     @State private var acceptedTerms: Bool = true
@@ -377,6 +378,28 @@ struct CaptainAuthView: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(isNameFocused ? YabaColors.softGold : YabaColors.borderDark, lineWidth: 1.2)
                     )
+                    .disabled(isLoading)
+            }
+
+            // Optional VIP Referral Code Field (Captain Recruitment Reward)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(language.tr("رمز الدعوة (اختياري)", "Referral Code (Optional)", "کۆدی بانگهێشت (ئارەزوومەندانە)"))
+                    .font(YabaTypography.labelLarge)
+                    .foregroundColor(YabaColors.warmIvory)
+
+                TextField("YABA-XXXXXX", text: $referralCodeInput)
+                    .font(YabaTypography.bodyLarge)
+                    .foregroundColor(YabaColors.pureWhite)
+                    .autocapitalization(.allCharacters)
+                    .disableAutocorrection(true)
+                    .onChange(of: referralCodeInput) { next in
+                        let filtered = String(next.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(24))
+                        if filtered != next { referralCodeInput = filtered }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YabaColors.deepNavySurface))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(YabaColors.borderDark, lineWidth: 1.2))
                     .disabled(isLoading)
             }
 
@@ -956,6 +979,7 @@ struct CaptainAuthView: View {
                 )
             }
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedRef = referralCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if detectedNextStep == .signup {
                 if trimmedName.count >= 2 && session.fullName.isEmpty {
                     try? await withAuthTimeout(seconds: 10) {
@@ -963,6 +987,11 @@ struct CaptainAuthView: View {
                     }
                     if let updated = await client.currentSession() {
                         session = updated
+                    }
+                }
+                if trimmedRef.count >= 5 {
+                    _ = try? await withAuthTimeout(seconds: 8) {
+                        try await client.claimVipReferral(code: trimmedRef)
                     }
                 }
                 store.prepareNewCaptainOnboarding(fullName: trimmedName)

@@ -293,6 +293,8 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
     public let nameEn: String?
     public let maxPassengers: Int?
     public let finalFareIqd: Int
+    public let originalFareIqd: Int?
+    public let vipDiscountIqd: Int?
     public let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
@@ -302,6 +304,8 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
         case maxPassengers = "max_passengers"
         case fareIqd = "fare_iqd"
         case finalFareIqd = "final_fare_iqd"
+        case originalFareIqd = "original_fare_iqd"
+        case vipDiscountIqd = "vip_discount_iqd"
         case sortOrder = "sort_order"
     }
 
@@ -314,6 +318,8 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
         self.finalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .fareIqd)
             ?? c.decodeFlexibleIntIfPresent(forKey: .finalFareIqd)
             ?? 0
+        self.originalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd)
+        self.vipDiscountIqd = c.decodeFlexibleIntIfPresent(forKey: .vipDiscountIqd)
         self.sortOrder = c.decodeFlexibleIntIfPresent(forKey: .sortOrder) ?? 0
     }
 
@@ -324,6 +330,8 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
         try c.encodeIfPresent(nameEn, forKey: .nameEn)
         try c.encodeIfPresent(maxPassengers, forKey: .maxPassengers)
         try c.encode(finalFareIqd, forKey: .finalFareIqd)
+        try c.encodeIfPresent(originalFareIqd, forKey: .originalFareIqd)
+        try c.encodeIfPresent(vipDiscountIqd, forKey: .vipDiscountIqd)
         try c.encode(sortOrder, forKey: .sortOrder)
     }
 
@@ -334,7 +342,9 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
             nameAr: nameAr ?? vehicleClass,
             nameEn: nameEn ?? vehicleClass,
             maxPassengers: maxPassengers ?? 4,
-            fareIqd: finalFareIqd
+            fareIqd: finalFareIqd,
+            originalFareIqd: originalFareIqd,
+            vipDiscountIqd: vipDiscountIqd
         )
     }
 }
@@ -355,6 +365,12 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
     public let routeGeometry: RouteGeoJsonGeometry?
     public let speedIntervals: [SpeedReadingInterval]
     public let options: [InlineQuoteClassOption]
+    public let originalFareIqd: Int?
+    public let appliedDiscountType: String?
+    public let discountIqd: Int?
+    public let vipLevel: Int?
+    public let isFrozen: Bool
+    public let nextLevelHint: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -364,6 +380,12 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         case fareIqd = "fare_iqd"
         case totalFareIqd = "total_fare_iqd"
         case finalFareIqd = "final_fare_iqd"
+        case originalFareIqd = "original_fare_iqd"
+        case appliedDiscountType = "applied_discount_type"
+        case discountIqd = "discount_iqd"
+        case vipLevel = "vip_level"
+        case isFrozen = "is_frozen"
+        case nextLevelHint = "next_level_hint"
         case expiresAtIso = "expires_at"
         case distanceMeters = "distance_m"
         case durationSeconds = "duration_s"
@@ -433,6 +455,12 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         self.routeGeometry = try? c.decodeIfPresent(RouteGeoJsonGeometry.self, forKey: .routeGeometry)
         self.speedIntervals = (try? c.decodeIfPresent([SpeedReadingInterval].self, forKey: .speedIntervals)) ?? []
         self.options = (try? c.decodeIfPresent([InlineQuoteClassOption].self, forKey: .options)) ?? []
+        self.originalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd)
+        self.appliedDiscountType = c.decodeNonBlankStringIfPresent(forKey: .appliedDiscountType)
+        self.discountIqd = c.decodeFlexibleIntIfPresent(forKey: .discountIqd)
+        self.vipLevel = c.decodeFlexibleIntIfPresent(forKey: .vipLevel)
+        self.isFrozen = c.decodeFlexibleBoolIfPresent(forKey: .isFrozen) ?? false
+        self.nextLevelHint = c.decodeNonBlankStringIfPresent(forKey: .nextLevelHint)
     }
 
     public func withFallbackSpeedIntervals(_ intervals: [SpeedReadingInterval]) -> ServerFareQuote {
@@ -452,7 +480,13 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
             peakTrafficAddonIqd: peakTrafficAddonIqd,
             routeGeometry: routeGeometry,
             speedIntervals: intervals,
-            options: options
+            options: options,
+            originalFareIqd: originalFareIqd,
+            appliedDiscountType: appliedDiscountType,
+            discountIqd: discountIqd,
+            vipLevel: vipLevel,
+            isFrozen: isFrozen,
+            nextLevelHint: nextLevelHint
         )
     }
 
@@ -471,7 +505,13 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         peakTrafficAddonIqd: Int,
         routeGeometry: RouteGeoJsonGeometry?,
         speedIntervals: [SpeedReadingInterval],
-        options: [InlineQuoteClassOption]
+        options: [InlineQuoteClassOption],
+        originalFareIqd: Int? = nil,
+        appliedDiscountType: String? = nil,
+        discountIqd: Int? = nil,
+        vipLevel: Int? = nil,
+        isFrozen: Bool = false,
+        nextLevelHint: String? = nil
     ) {
         self.id = id
         self.estimatedFareIqd = estimatedFareIqd
@@ -488,6 +528,12 @@ public struct ServerFareQuote: Codable, Sendable, Equatable, Identifiable {
         self.routeGeometry = routeGeometry
         self.speedIntervals = speedIntervals
         self.options = options
+        self.originalFareIqd = originalFareIqd
+        self.appliedDiscountType = appliedDiscountType
+        self.discountIqd = discountIqd
+        self.vipLevel = vipLevel
+        self.isFrozen = isFrozen
+        self.nextLevelHint = nextLevelHint
     }
 
     public func encode(to encoder: Encoder) throws {

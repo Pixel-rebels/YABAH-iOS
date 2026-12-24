@@ -81,19 +81,25 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
     public let nameEn: String
     public let maxPassengers: Int
     public let fareIqd: Int
+    public let originalFareIqd: Int?
+    public let vipDiscountIqd: Int?
 
     public init(
         vehicleClass: String,
         nameAr: String,
         nameEn: String,
         maxPassengers: Int,
-        fareIqd: Int
+        fareIqd: Int,
+        originalFareIqd: Int? = nil,
+        vipDiscountIqd: Int? = nil
     ) {
         self.vehicleClass = vehicleClass
         self.nameAr = nameAr
         self.nameEn = nameEn
         self.maxPassengers = maxPassengers
         self.fareIqd = fareIqd
+        self.originalFareIqd = originalFareIqd
+        self.vipDiscountIqd = vipDiscountIqd
     }
 
     public func localizedName(for language: YabaAppLanguage) -> String {
@@ -107,6 +113,8 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         case maxPassengers = "max_passengers"
         case fareIqd = "fare_iqd"
         case finalFareIqd = "final_fare_iqd"
+        case originalFareIqd = "original_fare_iqd"
+        case vipDiscountIqd = "vip_discount_iqd"
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +127,8 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         self.fareIqd = c.decodeFlexibleIntIfPresent(forKey: .fareIqd)
             ?? c.decodeFlexibleIntIfPresent(forKey: .finalFareIqd)
             ?? 0
+        self.originalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd)
+        self.vipDiscountIqd = c.decodeFlexibleIntIfPresent(forKey: .vipDiscountIqd)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -128,6 +138,8 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         try c.encode(nameEn, forKey: .nameEn)
         try c.encode(maxPassengers, forKey: .maxPassengers)
         try c.encode(fareIqd, forKey: .fareIqd)
+        try c.encodeIfPresent(originalFareIqd, forKey: .originalFareIqd)
+        try c.encodeIfPresent(vipDiscountIqd, forKey: .vipDiscountIqd)
     }
 }
 

@@ -148,6 +148,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var walletTransactions: [CaptainWalletTransaction] = []
     @Published var isLoadingWallet: Bool = false
     @Published var tierStatus: CaptainTierStatusResponse = CaptainTierStatusResponse()
+    @Published var vipStatus: UserVipStatus = UserVipStatus(role: "captain")
 
     // Documents & Application Onboarding (Persisted in Store so camera/gallery dismissal never resets step/fields)
     @Published var seenWelcomeIntro: Bool = UserDefaults.standard.bool(forKey: "yaba_captain_seen_welcome") {
@@ -386,6 +387,8 @@ final class CaptainStore: NSObject, ObservableObject {
         keptDocumentBytesByType = [:]
         awaitingExpiryDocTypes = []
         activePickerDocType = nil
+        tierStatus = CaptainTierStatusResponse()
+        vipStatus = UserVipStatus(role: "captain")
         showOnboardingWizardSheet = false
         pendingNewCaptainOnboarding = false
         rootGate = .unauthenticated
@@ -415,8 +418,18 @@ final class CaptainStore: NSObject, ObservableObject {
         async let tripTask: () = refreshActiveTrip()
         async let notifCountTask: () = refreshUnreadNotificationsCount()
         async let tierTask: () = refreshTierStatus()
+        async let vipTask: () = refreshVipStatus()
         async let summaryTask: () = loadFinancialSummary()
-        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, summaryTask)
+        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, vipTask, summaryTask)
+    }
+
+    func refreshVipStatus() async {
+        if let fetched = try? await apiClient.fetchVipStatus(role: "captain") {
+            vipStatus = fetched
+            if fetched.currentLevel >= 4 {
+                returnHomeUsageCount = max(returnHomeUsageCount, 2)
+            }
+        }
     }
 
     func refreshCaptainStatusIfStale(minInterval: TimeInterval = 8) async {
@@ -1130,7 +1143,9 @@ final class CaptainStore: NSObject, ObservableObject {
             captainProfileDraft.applicationStatus = "submitted"
             await refreshCaptainStatus()
             await loadDocuments()
-            showOnboardingWizardSheet = false
+            tierStatus = CaptainTierStatusResponse()
+        vipStatus = UserVipStatus(role: "captain")
+        showOnboardingWizardSheet = false
             showToast(language.tr("تم إرسال طلب الكابتن للمراجعة الإدارية بنجاح ✓", "Captain application submitted for review ✓"))
         } catch let apiError as ApiError {
             captainStoreLogger.error("submitCaptainApplication failed: \(apiError.localizedDescription, privacy: .public)")

@@ -17,6 +17,7 @@ struct ActiveTripPanelView: View {
     let savedPlaces: [SavedPlaceItem]
     let recentDestinations: [RecentDestinationItem]
     let userCoordinate: CLLocationCoordinate2D?
+    var passengerVipLevel: Int = 1
     let isSearchTimedOut: Bool
     let isRetryingSearch: Bool
     let onRefreshTrip: () async -> Void
@@ -44,6 +45,8 @@ struct ActiveTripPanelView: View {
     @State private var actionError: String?
     @State private var actionNotice: String?
     @State private var isMutating = false
+    @State private var trustedCaptainAdded = false
+    @State private var isAddingTrustedCaptain = false
     @State private var searchPulse = false
     @State private var searchStartedAt = Date()
     @State private var searchStartedTripId: String = ""
@@ -1370,6 +1373,44 @@ struct ActiveTripPanelView: View {
             TripFareBreakdownCard(breakdown: breakdown)
         } else {
             tripDetailsCard()
+        }
+
+        if passengerVipLevel >= 4, let captainId = trip.captain?.captainId {
+            Button {
+                guard !trustedCaptainAdded, !isAddingTrustedCaptain else { return }
+                isAddingTrustedCaptain = true
+                Task {
+                    defer { isAddingTrustedCaptain = false }
+                    do {
+                        try await sessionStore.apiClient.addTrustedCaptain(captainId: captainId)
+                        trustedCaptainAdded = true
+                        actionNotice = language.tr("تمت إضافة الكابتن لقائمة الموثوقين بأولوية 10 ثوانٍ ✓", "Added captain to Trusted Captains (10s dispatch priority) ✓")
+                    } catch let apiError as ApiError {
+                        actionError = apiError.localizedMessage(for: language)
+                    } catch {
+                        actionError = ApiError.networkUnavailable.localizedMessage(for: language)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isAddingTrustedCaptain {
+                        ProgressView().tint(YabaColors.baghdadGreenDeep)
+                    } else {
+                        Image(systemName: trustedCaptainAdded ? "checkmark.seal.fill" : "person.crop.circle.badge.checkmark")
+                    }
+                    Text(trustedCaptainAdded
+                         ? language.tr("تمت الإضافة للموثوقين ✓", "Added to Trusted ✓")
+                         : language.tr("إضافة للموثوقين", "Add to Trusted Captains"))
+                }
+                .font(YabaTypography.titleSmallExtraBold)
+                .foregroundColor(trustedCaptainAdded ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(trustedCaptainAdded ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
+                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(YabaColors.baghdadGreen.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(trustedCaptainAdded || isAddingTrustedCaptain)
         }
 
         if !trip.ratingSubmitted {

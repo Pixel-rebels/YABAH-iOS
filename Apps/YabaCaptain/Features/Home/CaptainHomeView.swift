@@ -208,17 +208,41 @@ struct CaptainHomeView: View {
                 }
 
                 CaptainFilterChip(
-                    label: language.tr("اتجاهي للبيت • \(store.returnHomeUsageCount) / 2", "Toward Home • \(store.returnHomeUsageCount) / 2"),
+                    label: language.tr(
+                        store.vipStatus.currentLevel >= 4
+                            ? "اتجاهي للبيت • \(store.returnHomeUsageCount) / 2"
+                            : "اتجاهي للبيت (VIP 4+)",
+                        store.vipStatus.currentLevel >= 4
+                            ? "Toward Home • \(store.returnHomeUsageCount) / 2"
+                            : "Toward Home (VIP 4+)"
+                    ),
                     icon: "house.fill",
                     selected: store.returnToHomeEnabled
                 ) {
                     CaptainSoundManager.shared.playInteractiveTap()
-                    store.returnToHomeEnabled.toggle()
-                    store.showToast(
-                        store.returnToHomeEnabled
-                            ? language.tr("تم تفعيل فلتر اتجاهي للبيت", "Toward-Home filter enabled")
-                            : language.tr("تم إيقاف فلتر اتجاهي للبيت", "Toward-Home filter disabled")
-                    )
+                    if store.vipStatus.currentLevel < 4 {
+                        store.showToast(
+                            language.tr(
+                                "ميزة «اتجاهي للبيت» 2x/يومياً تفتح عند VIP 4 (مستواك VIP \(store.vipStatus.currentLevel)).",
+                                "Heading Home 2x/day unlocks at VIP 4 (currently VIP \(store.vipStatus.currentLevel))."
+                            )
+                        )
+                    } else {
+                        store.returnToHomeEnabled.toggle()
+                        store.showToast(
+                            store.returnToHomeEnabled
+                                ? language.tr("تم تفعيل فلتر اتجاهي للبيت", "Toward-Home filter enabled")
+                                : language.tr("تم إيقاف فلتر اتجاهي للبيت", "Toward-Home filter disabled")
+                        )
+                    }
+                }
+
+                if store.vipStatus.currentLevel >= 7 {
+                    CaptainFilterChip(
+                        label: language.tr("المطار والمحافظات ✓", "Airport Eligible ✓"),
+                        icon: "airplane",
+                        selected: true
+                    ) {}
                 }
             }
         }

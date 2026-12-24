@@ -124,7 +124,12 @@ public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let parsedExists = c.decodeFlexibleBoolIfPresent(forKey: .exists)
         let rawNext = c.decodeNonBlankStringIfPresent(forKey: .nextStep)?.lowercased()
-        let parsedNext: PhoneNextStep? = rawNext.flatMap { PhoneNextStep(rawValue: $0) }
+        let parsedNext: PhoneNextStep?
+        switch rawNext {
+        case "login": parsedNext = .login
+        case "signup", "register": parsedNext = .signup
+        default: parsedNext = nil
+        }
 
         if let parsedExists {
             self.exists = parsedExists

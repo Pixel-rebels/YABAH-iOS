@@ -41,6 +41,7 @@ public enum YabaEndpoints {
     public enum Trips {
         public static let taxiTrips = "functions/v1/taxi-trips"
         public static let taxiPricing = "functions/v1/taxi-pricing"
+        public static let taxiVip = "functions/v1/taxi-vip"
         public static let passengerRoute = "functions/v1/taxi-passenger-route"
         public static let quoteClassFares = "rest/v1/rpc/quote_class_fares"
         public static let dropoffAction = "rest/v1/rpc/dropoff_action"
