@@ -1,5 +1,5 @@
-import Combine
 import SwiftUI
+import UIKit
 import YabaCore
 
 private enum CaptainAuthStep: Equatable {
@@ -22,25 +22,24 @@ struct CaptainAuthView: View {
     @State private var showTermsSheet: Bool = false
     @State private var showPhoneConfirmAlert: Bool = false
 
-    @State private var otpDigits: [String] = Array(repeating: "", count: 6)
+    @State private var otpCode: String = ""
     @State private var isFourDigitOtp: Bool = false
     @State private var resendAvailableAt: Date = Date()
-    @State private var timerNow: Date = Date()
 
     @State private var capabilities: AuthCapabilities?
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
 
-    @FocusState private var focusedOtpIndex: Int?
+    @State private var isOtpFieldFocused: Bool = false
     @FocusState private var isPhoneFocused: Bool
     @FocusState private var isNameFocused: Bool
 
-    private let resendTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
     private var otpLength: Int { isFourDigitOtp ? 4 : 6 }
-    private var assembledOtp: String { otpDigits.prefix(otpLength).joined() }
+    private var cleanOtpCode: String {
+        Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
+    }
     private var isOtpComplete: Bool {
-        otpDigits.prefix(otpLength).allSatisfy { $0.count == 1 && $0.allSatisfy(\.isNumber) }
+        cleanOtpCode.count == otpLength
     }
 
     private var sanitizedPhoneDigits: String {
@@ -65,10 +64,6 @@ struct CaptainAuthView: View {
 
     private var isPhoneValid: Bool {
         normalizedIraqiPhone != nil
-    }
-
-    private var resendSecondsRemaining: Int {
-        max(0, Int(ceil(resendAvailableAt.timeIntervalSince(timerNow))))
     }
 
     var body: some View {
@@ -113,14 +108,12 @@ struct CaptainAuthView: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
-        .onReceive(resendTicker) { now in
-            if authStep == .otpVerification && resendSecondsRemaining > 0 {
-                timerNow = now
-            }
-        }
         .task {
             if capabilities == nil {
-                capabilities = try? await store.apiClient.fetchAuthCapabilities()
+                let client = store.apiClient
+                capabilities = try? await withAuthTimeout(seconds: 12) {
+                    try await client.fetchAuthCapabilities()
+                }
             }
         }
         .sheet(isPresented: $showTermsSheet) {
@@ -475,8 +468,8 @@ struct CaptainAuthView: View {
             HStack(spacing: 10) {
                 Button {
                     errorMessage = nil
-                    resetOtpBoxes()
-                    focusedOtpIndex = nil
+                    otpCode = ""
+                    isOtpFieldFocused = false
                     if detectedNextStep == .signup {
                         authStep = .signUpOnboarding
                         isNameFocused = true
@@ -514,15 +507,27 @@ struct CaptainAuthView: View {
             .font(YabaTypography.bodyMedium)
             .foregroundColor(YabaColors.sandBeige.opacity(0.9))
 
-            // OTP Boxes (Strict LTR, clear real digits, Tajawal/IBM Plex centered, no black dots)
-            HStack(spacing: 8) {
-                ForEach(0..<otpLength, id: \.self) { idx in
-                    TextField("", text: otpDigitBinding(for: idx))
-                        .font(YabaTypography.font(size: 22, weight: .bold))
-                        .foregroundColor(YabaColors.pureWhite)
-                        .multilineTextAlignment(.center)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
+            // Crash/Freeze-proof single backing field + visual LTR digit boxes (isolated from resend timer ticks)
+            let chars = Array(cleanOtpCode)
+            ZStack {
+                HStack(spacing: 8) {
+                    ForEach(0..<otpLength, id: \.self) { idx in
+                        let digit = idx < chars.count ? String(chars[idx]) : ""
+                        let isFilled = !digit.isEmpty
+                        let isCurrentTarget = isOtpFieldFocused && idx == min(chars.count, otpLength - 1) && chars.count < otpLength
+
+                        ZStack {
+                            if isFilled {
+                                Text(digit)
+                                    .font(YabaTypography.font(size: 22, weight: .bold))
+                                    .foregroundColor(YabaColors.pureWhite)
+                                    .yabaTabularNumerals()
+                            } else if isCurrentTarget {
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(YabaColors.softGold)
+                                    .frame(width: 2, height: 22)
+                            }
+                        }
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
                         .background(
@@ -532,11 +537,37 @@ struct CaptainAuthView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(
-                                    focusedOtpIndex == idx ? YabaColors.softGold : YabaColors.borderDark,
-                                    lineWidth: focusedOtpIndex == idx ? 2.0 : 1.2
+                                    (isFilled || isCurrentTarget) ? YabaColors.softGold : YabaColors.borderDark,
+                                    lineWidth: (isFilled || isCurrentTarget) ? 2.0 : 1.2
                                 )
                         )
-                        .focused($focusedOtpIndex, equals: idx)
+                    }
+                }
+
+                CaptainOtpBackingTextField(
+                    text: Binding(
+                        get: { cleanOtpCode },
+                        set: { next in
+                            let normalized = Self.normalizeAsciiDigits(next, maxLength: otpLength)
+                            if otpCode != normalized {
+                                otpCode = normalized
+                            }
+                            if errorMessage != nil {
+                                errorMessage = nil
+                            }
+                        }
+                    ),
+                    isFocused: $isOtpFieldFocused,
+                    maxLength: otpLength,
+                    isDisabled: isLoading
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 56)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !isLoading {
+                    isOtpFieldFocused = true
                 }
             }
             .environment(\.layoutDirection, .leftToRight)
@@ -544,7 +575,11 @@ struct CaptainAuthView: View {
             HStack {
                 Button {
                     isFourDigitOtp.toggle()
-                    resetOtpBoxes()
+                    otpCode = ""
+                    errorMessage = nil
+                    DispatchQueue.main.async {
+                        isOtpFieldFocused = true
+                    }
                 } label: {
                     Text(
                         isFourDigitOtp
@@ -554,29 +589,15 @@ struct CaptainAuthView: View {
                     .font(YabaTypography.labelMediumBold)
                     .foregroundColor(YabaColors.sandBeige)
                 }
+                .disabled(isLoading)
 
                 Spacer()
 
-                if resendSecondsRemaining > 0 {
-                    Text(
-                        language.tr(
-                            "إعادة الإرسال بعد \(resendSecondsRemaining) ثانية",
-                            "Resend in \(resendSecondsRemaining)s",
-                            "دووبارە ناردنەوە پاش \(resendSecondsRemaining) چرکە"
-                        )
-                    )
-                    .font(YabaTypography.labelMedium)
-                    .foregroundColor(YabaColors.sandBeige.opacity(0.75))
-                    .yabaTabularNumerals()
-                } else {
-                    Button {
-                        Task { await requestOtp(createUser: detectedNextStep == .signup) }
-                    } label: {
-                        Text(language.tr("إعادة إرسال الرمز", "Resend code", "دووبارە ناردنی کۆد"))
-                            .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(YabaColors.trafficNormalDark)
-                    }
-                    .disabled(isLoading)
+                CaptainOtpResendBar(
+                    resendAvailableAt: resendAvailableAt,
+                    isLoading: isLoading
+                ) {
+                    Task { await requestOtp(createUser: detectedNextStep == .signup) }
                 }
             }
 
@@ -704,11 +725,24 @@ struct CaptainAuthView: View {
 
     private func changePhoneNumber() {
         errorMessage = nil
-        resetOtpBoxes()
-        focusedOtpIndex = nil
+        otpCode = ""
+        isOtpFieldFocused = false
         isNameFocused = false
         authStep = .phoneEntry
-        isPhoneFocused = true
+        DispatchQueue.main.async {
+            isPhoneFocused = true
+        }
+    }
+
+    private func enterOtpVerificationStep() {
+        isPhoneFocused = false
+        isNameFocused = false
+        otpCode = ""
+        resendAvailableAt = Date().addingTimeInterval(60)
+        authStep = .otpVerification
+        DispatchQueue.main.async {
+            isOtpFieldFocused = true
+        }
     }
 
     private func handleContinueTapped() {
@@ -728,7 +762,10 @@ struct CaptainAuthView: View {
         if let existing = capabilities {
             return existing
         }
-        let fetched = try await store.apiClient.fetchAuthCapabilities()
+        let client = store.apiClient
+        let fetched = try await withAuthTimeout(seconds: 15) {
+            try await client.fetchAuthCapabilities()
+        }
         capabilities = fetched
         return fetched
     }
@@ -743,6 +780,7 @@ struct CaptainAuthView: View {
 
         isLoading = true
         defer { isLoading = false }
+        let client = store.apiClient
 
         do {
             let caps = try await resolveVerifiedCapabilities()
@@ -750,11 +788,14 @@ struct CaptainAuthView: View {
             if !caps.phoneOtpEnabled {
                 #if DEBUG
                 if caps.quickPhoneSignupEnabled {
-                    let phoneStatus = try await store.apiClient.checkPhoneStatus(phone: normalized)
+                    let phoneStatus = try await withAuthTimeout(seconds: 15) {
+                        try await client.checkPhoneStatus(phone: normalized)
+                    }
                     detectedNextStep = phoneStatus.nextStep
                     if phoneStatus.nextStep == .signup {
+                        isPhoneFocused = false
                         authStep = .signUpOnboarding
-                        isNameFocused = true
+                        DispatchQueue.main.async { isNameFocused = true }
                         return
                     }
                     await performQuickSignIn(normalizedPhone: normalized, isNewCaptain: false)
@@ -768,24 +809,25 @@ struct CaptainAuthView: View {
                 return
             }
 
-            let phoneStatus = try await store.apiClient.checkPhoneStatus(phone: normalized)
+            let phoneStatus = try await withAuthTimeout(seconds: 15) {
+                try await client.checkPhoneStatus(phone: normalized)
+            }
             detectedNextStep = phoneStatus.nextStep
 
             if phoneStatus.usedEndpointFallback {
-                _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: true)
-                authStep = .otpVerification
-                timerNow = Date()
-                resendAvailableAt = Date().addingTimeInterval(60)
-                resetOtpBoxes()
+                _ = try await withAuthTimeout(seconds: 15) {
+                    try await client.requestPhoneOTP(rawPhone: normalized, createUser: true)
+                }
+                enterOtpVerificationStep()
             } else if phoneStatus.nextStep == .login {
-                _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: false)
-                authStep = .otpVerification
-                timerNow = Date()
-                resendAvailableAt = Date().addingTimeInterval(60)
-                resetOtpBoxes()
+                _ = try await withAuthTimeout(seconds: 15) {
+                    try await client.requestPhoneOTP(rawPhone: normalized, createUser: false)
+                }
+                enterOtpVerificationStep()
             } else {
+                isPhoneFocused = false
                 authStep = .signUpOnboarding
-                isNameFocused = true
+                DispatchQueue.main.async { isNameFocused = true }
             }
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
@@ -809,6 +851,7 @@ struct CaptainAuthView: View {
 
         isLoading = true
         defer { isLoading = false }
+        let client = store.apiClient
 
         do {
             let caps = try await resolveVerifiedCapabilities()
@@ -827,11 +870,10 @@ struct CaptainAuthView: View {
                 return
             }
 
-            _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: true)
-            authStep = .otpVerification
-            timerNow = Date()
-            resendAvailableAt = Date().addingTimeInterval(60)
-            resetOtpBoxes()
+            _ = try await withAuthTimeout(seconds: 15) {
+                try await client.requestPhoneOTP(rawPhone: normalized, createUser: true)
+            }
+            enterOtpVerificationStep()
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
         } catch {
@@ -843,10 +885,13 @@ struct CaptainAuthView: View {
     private func performQuickSignIn(normalizedPhone: String, isNewCaptain: Bool) async {
         do {
             let nameToSend = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            let session = try await store.apiClient.signInWithDevAuth(
-                rawPhone: normalizedPhone,
-                fullName: nameToSend.isEmpty ? "كابتن يابه" : nameToSend
-            )
+            let client = store.apiClient
+            let session = try await withAuthTimeout(seconds: 15) {
+                try await client.signInWithDevAuth(
+                    rawPhone: normalizedPhone,
+                    fullName: nameToSend.isEmpty ? "كابتن يابه" : nameToSend
+                )
+            }
             if isNewCaptain {
                 store.prepareNewCaptainOnboarding(fullName: nameToSend)
             }
@@ -860,14 +905,15 @@ struct CaptainAuthView: View {
     #endif
 
     private func requestOtp(createUser: Bool) async {
+        guard !isLoading else { return }
         errorMessage = nil
-        isLoading = true
-        defer { isLoading = false }
-
         guard let normalized = normalizedIraqiPhone else {
             errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
             return
         }
+        isLoading = true
+        defer { isLoading = false }
+        let client = store.apiClient
 
         do {
             let caps = try await resolveVerifiedCapabilities()
@@ -878,11 +924,10 @@ struct CaptainAuthView: View {
                 )
                 return
             }
-            _ = try await store.apiClient.requestPhoneOTP(rawPhone: normalized, createUser: createUser)
-            authStep = .otpVerification
-            timerNow = Date()
-            resendAvailableAt = Date().addingTimeInterval(60)
-            resetOtpBoxes()
+            _ = try await withAuthTimeout(seconds: 15) {
+                try await client.requestPhoneOTP(rawPhone: normalized, createUser: createUser)
+            }
+            enterOtpVerificationStep()
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
         } catch {
@@ -891,25 +936,32 @@ struct CaptainAuthView: View {
     }
 
     private func verifyOtp() async {
-        guard isOtpComplete else { return }
+        guard !isLoading, isOtpComplete else { return }
         guard let normalized = normalizedIraqiPhone else {
             errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
             return
         }
+        let codeToVerify = cleanOtpCode
         errorMessage = nil
+        isOtpFieldFocused = false
         isLoading = true
         defer { isLoading = false }
+        let client = store.apiClient
 
         do {
-            var session = try await store.apiClient.verifyPhoneOTP(
-                rawPhone: normalized,
-                code: assembledOtp
-            )
+            var session = try await withAuthTimeout(seconds: 15) {
+                try await client.verifyPhoneOTP(
+                    rawPhone: normalized,
+                    code: codeToVerify
+                )
+            }
             let trimmedName = fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if detectedNextStep == .signup {
                 if trimmedName.count >= 2 && session.fullName.isEmpty {
-                    try? await store.apiClient.updateProfileName(fullName: trimmedName)
-                    if let updated = await store.apiClient.currentSession() {
+                    try? await withAuthTimeout(seconds: 10) {
+                        try await client.updateProfileName(fullName: trimmedName)
+                    }
+                    if let updated = await client.currentSession() {
                         session = updated
                     }
                 }
@@ -923,47 +975,24 @@ struct CaptainAuthView: View {
         }
     }
 
-    private func otpDigitBinding(for index: Int) -> Binding<String> {
-        Binding(
-            get: {
-                guard index >= 0 && index < otpDigits.count else { return "" }
-                return otpDigits[index]
-            },
-            set: { newValue in
-                guard index >= 0 && index < otpLength, index < otpDigits.count else { return }
-                let filtered = Self.normalizeAsciiDigits(newValue, maxLength: otpLength)
-                if filtered.isEmpty {
-                    otpDigits[index] = ""
-                    if index > 0 {
-                        focusedOtpIndex = index - 1
-                    }
-                    return
-                }
-                if filtered.count > 1 {
-                    let chars = Array(filtered.prefix(max(0, otpLength - index)))
-                    for (offset, ch) in chars.enumerated() {
-                        let target = index + offset
-                        if target >= 0 && target < otpDigits.count && target < otpLength {
-                            otpDigits[target] = String(ch)
-                        }
-                    }
-                    let next = min(otpLength - 1, index + chars.count)
-                    focusedOtpIndex = isOtpComplete ? nil : next
-                } else {
-                    otpDigits[index] = String(filtered.prefix(1))
-                    if index + 1 < otpLength {
-                        focusedOtpIndex = index + 1
-                    } else {
-                        focusedOtpIndex = nil
-                    }
-                }
+    private func withAuthTimeout<T: Sendable>(
+        seconds: TimeInterval = 15,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
             }
-        )
-    }
-
-    private func resetOtpBoxes() {
-        otpDigits = Array(repeating: "", count: 6)
-        focusedOtpIndex = 0
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(1, seconds) * 1_000_000_000))
+                throw ApiError.networkUnavailable
+            }
+            guard let result = try await group.next() else {
+                throw ApiError.networkUnavailable
+            }
+            group.cancelAll()
+            return result
+        }
     }
 
     private static func normalizeAsciiDigits(_ raw: String, maxLength: Int) -> String {
@@ -1163,5 +1192,232 @@ private struct CaptainTermsAndPrivacySheet: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
+    }
+}
+
+// MARK: - Isolated Resend Countdown Bar (Never Rebuilds OTP Input / FocusState)
+
+private struct CaptainOtpResendBar: View {
+    @Environment(\.yabaLanguage) private var language
+    let resendAvailableAt: Date
+    let isLoading: Bool
+    let onResend: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let remaining = max(0, Int(ceil(resendAvailableAt.timeIntervalSince(context.date))))
+            if remaining > 0 {
+                Text(
+                    language.tr(
+                        "إعادة الإرسال بعد \(remaining) ثانية",
+                        "Resend in \(remaining)s",
+                        "دووبارە ناردنەوە پاش \(remaining) چرکە"
+                    )
+                )
+                .font(YabaTypography.labelMedium)
+                .foregroundColor(YabaColors.sandBeige.opacity(0.75))
+                .yabaTabularNumerals()
+            } else {
+                Button(action: onResend) {
+                    Text(language.tr("إعادة إرسال الرمز", "Resend code", "دووبارە ناردنی کۆد"))
+                        .font(YabaTypography.labelMediumBold)
+                        .foregroundColor(YabaColors.trafficNormalDark)
+                }
+                .disabled(isLoading)
+            }
+        }
+    }
+}
+
+// MARK: - Crash-Proof Single-Field UIKit Backing Input for Captain OTP
+
+private struct CaptainOtpBackingTextField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let maxLength: Int
+    let isDisabled: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> CaptainOtpNoMenuTextField {
+        let tf = CaptainOtpNoMenuTextField(frame: .zero)
+        tf.delegate = context.coordinator
+        tf.keyboardType = .numberPad
+        tf.textContentType = .oneTimeCode
+        tf.autocorrectionType = .no
+        tf.spellCheckingType = .no
+        tf.smartDashesType = .no
+        tf.smartQuotesType = .no
+        tf.isSecureTextEntry = false
+        tf.textAlignment = .center
+        tf.semanticContentAttribute = .forceLeftToRight
+        tf.textColor = .clear
+        tf.tintColor = .clear
+        tf.backgroundColor = .clear
+        tf.onMoveToWindow = { [weak tf, weak coordinator = context.coordinator] in
+            guard let tf, let coordinator else { return }
+            if coordinator.parent.isFocused && !coordinator.parent.isDisabled && !tf.isFirstResponder {
+                DispatchQueue.main.async {
+                    if !tf.isFirstResponder && tf.window != nil {
+                        tf.becomeFirstResponder()
+                    }
+                }
+            }
+        }
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingDidBegin), for: .editingDidBegin)
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingDidEnd), for: .editingDidEnd)
+        tf.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        return tf
+    }
+
+    func updateUIView(_ uiView: CaptainOtpNoMenuTextField, context: Context) {
+        context.coordinator.parent = self
+        uiView.isEnabled = !isDisabled
+
+        let normalized = Coordinator.asciiDigits(text, maxLength: maxLength)
+        if let pending = context.coordinator.pendingText {
+            if normalized == pending {
+                context.coordinator.pendingText = nil
+            }
+        } else if uiView.text != normalized {
+            uiView.text = normalized
+        }
+
+        if isFocused && !isDisabled {
+            if !uiView.isFirstResponder && uiView.window != nil {
+                DispatchQueue.main.async {
+                    if !uiView.isFirstResponder && uiView.window != nil {
+                        uiView.becomeFirstResponder()
+                    }
+                }
+            }
+        } else if uiView.isFirstResponder {
+            DispatchQueue.main.async {
+                if uiView.isFirstResponder {
+                    uiView.resignFirstResponder()
+                }
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: CaptainOtpBackingTextField
+        var pendingText: String?
+        private var isAdjustingSelection = false
+
+        init(_ parent: CaptainOtpBackingTextField) {
+            self.parent = parent
+        }
+
+        static func asciiDigits(_ raw: String, maxLength: Int) -> String {
+            var out = ""
+            out.reserveCapacity(min(raw.count, maxLength))
+            for scalar in raw.unicodeScalars {
+                switch scalar.value {
+                case 0x0030...0x0039:
+                    if let ch = UnicodeScalar(scalar.value) { out.append(Character(ch)) }
+                case 0x0660...0x0669:
+                    if let ch = UnicodeScalar(scalar.value - 0x0660 + 0x0030) { out.append(Character(ch)) }
+                case 0x06F0...0x06F9:
+                    if let ch = UnicodeScalar(scalar.value - 0x06F0 + 0x0030) { out.append(Character(ch)) }
+                default:
+                    continue
+                }
+                if out.count >= maxLength { break }
+            }
+            return out
+        }
+
+        @objc func editingDidBegin() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.parent.isFocused else { return }
+                self.parent.isFocused = true
+            }
+        }
+
+        @objc func editingDidEnd() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.parent.isFocused else { return }
+                self.parent.isFocused = false
+            }
+        }
+
+        @objc func editingChanged(_ sender: UITextField) {
+            let normalized = Self.asciiDigits(sender.text ?? "", maxLength: parent.maxLength)
+            if sender.text != normalized {
+                sender.text = normalized
+            }
+            if parent.text != normalized {
+                pendingText = normalized
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.text = normalized
+                }
+            }
+        }
+
+        func textFieldDidChangeSelection(_ textField: UITextField) {
+            guard !isAdjustingSelection, textField.window != nil, textField.isFirstResponder else { return }
+            let end = textField.endOfDocument
+            if let range = textField.textRange(from: end, to: end),
+               textField.selectedTextRange != range {
+                isAdjustingSelection = true
+                textField.selectedTextRange = range
+                isAdjustingSelection = false
+            }
+        }
+
+        func textField(
+            _ textField: UITextField,
+            shouldChangeCharactersIn range: NSRange,
+            replacementString string: String
+        ) -> Bool {
+            let current = textField.text ?? ""
+            let candidate: String
+            if string.isEmpty && range.length == 0 && !current.isEmpty {
+                candidate = String(current.dropLast())
+            } else if string.isEmpty && !current.isEmpty {
+                candidate = String(current.dropLast())
+            } else if let swiftRange = Range(range, in: current) {
+                candidate = current.replacingCharacters(in: swiftRange, with: string)
+            } else {
+                return false
+            }
+            let normalized = Self.asciiDigits(candidate, maxLength: parent.maxLength)
+            isAdjustingSelection = true
+            textField.text = normalized
+            let end = textField.endOfDocument
+            textField.selectedTextRange = textField.textRange(from: end, to: end)
+            isAdjustingSelection = false
+            if parent.text != normalized {
+                pendingText = normalized
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.text = normalized
+                }
+            }
+            return false
+        }
+    }
+}
+
+private final class CaptainOtpNoMenuTextField: UITextField {
+    var onMoveToWindow: (() -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            onMoveToWindow?()
+        }
+    }
+
+    override func closestPosition(to point: CGPoint) -> UITextPosition? {
+        endOfDocument
+    }
+
+    override func caretRect(for position: UITextPosition) -> CGRect { .zero }
+    override func selectionRects(for range: UITextRange) -> [UITextSelectionRect] { [] }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(UIResponderStandardEditActions.paste(_:))
     }
 }
