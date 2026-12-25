@@ -56,20 +56,27 @@ public struct ServiceAreaGeometry: Sendable {
         }
     }
 
+    private static func cachedGeometry() -> ServiceAreaGeometry? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return _cached
+    }
+
+    private static func storeCachedGeometry(_ loaded: ServiceAreaGeometry) {
+        cacheLock.lock()
+        _cached = loaded
+        _preloadStarted = true
+        cacheLock.unlock()
+    }
+
     /// Awaits off-main-thread loading of service-area polygons.
     public static func loadShared(_ bundle: Bundle = .main) async -> ServiceAreaGeometry {
-        cacheLock.lock()
-        let cached = _cached
-        cacheLock.unlock()
-        if let cached {
+        if let cached = cachedGeometry() {
             return cached
         }
         return await Task.detached(priority: .userInitiated) {
             let loaded = loadFromBundle(bundle)
-            cacheLock.lock()
-            _cached = loaded
-            _preloadStarted = true
-            cacheLock.unlock()
+            storeCachedGeometry(loaded)
             return loaded
         }.value
     }
