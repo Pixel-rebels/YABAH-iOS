@@ -345,7 +345,7 @@ struct CaptainSubscriptionView: View {
                     store.showToast(language.tr("تعذر قراءة صورة الوصل المختارة.", "Could not read selected receipt image."), isError: true)
                     return
                 }
-                let prepared: (data: Data, ext: String, mime: String)? = await Task.detached(priority: .userInitiated) {
+                let prepared = await Task.detached(priority: .userInitiated) { () -> (data: Data, ext: String, mime: String)? in
                     if let uiImage = UIImage(data: rawData),
                        let compressed = CaptainDocumentContract.compressImage(uiImage) {
                         let bytes = compressed.uploadData
@@ -376,7 +376,7 @@ struct CaptainSubscriptionView: View {
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf, .image, .heic]) { result in
             if case .success(let url) = result {
                 Task {
-                    let prepared: (data: Data, ext: String, mime: String, name: String)? = await Task.detached(priority: .userInitiated) {
+                    let prepared = await Task.detached(priority: .userInitiated) { () -> (data: Data, ext: String, mime: String, name: String)? in
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                         guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { return nil }
