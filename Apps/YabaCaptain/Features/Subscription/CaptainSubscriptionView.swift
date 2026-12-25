@@ -345,19 +345,16 @@ struct CaptainSubscriptionView: View {
                     store.showToast(language.tr("تعذر قراءة صورة الوصل المختارة.", "Could not read selected receipt image."), isError: true)
                     return
                 }
-                let prepared = await Task.detached(priority: .userInitiated) { () -> (data: Data, ext: String, mime: String)? in
-                    if let uiImage = UIImage(data: rawData),
-                       let compressed = CaptainDocumentContract.compressImage(uiImage) {
-                        let bytes = compressed.uploadData
-                        if let fmt = CaptainDocumentContract.detectFileFormat(bytes) {
-                            return (bytes, fmt.ext, fmt.mime)
-                        }
-                    }
-                    if let fmt = CaptainDocumentContract.detectFileFormat(rawData) {
-                        return (rawData, fmt.ext, fmt.mime)
-                    }
-                    return nil
-                }.value
+                let prepared: (data: Data, ext: String, mime: String)?
+                if let uiImage = UIImage(data: rawData),
+                   let compressed = await CaptainStore.compressImageForUpload(uiImage),
+                   let fmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
+                    prepared = (compressed.uploadData, fmt.ext, fmt.mime)
+                } else if let fmt = CaptainDocumentContract.detectFileFormat(rawData) {
+                    prepared = (rawData, fmt.ext, fmt.mime)
+                } else {
+                    prepared = nil
+                }
 
                 guard let prepared else {
                     store.showToast(language.tr("صيغة الوصل غير مدعومة. اختر JPG أو PNG أو WEBP أو HEIC.", "Unsupported receipt format. Choose JPG, PNG, WEBP, or HEIC."), isError: true)
@@ -376,25 +373,35 @@ struct CaptainSubscriptionView: View {
         .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf, .image, .heic]) { result in
             if case .success(let url) = result {
                 Task {
-                    let prepared = await Task.detached(priority: .userInitiated) { () -> (data: Data, ext: String, mime: String, name: String)? in
+                    let loaded = await Task.detached(priority: .userInitiated) { () -> (raw: Data, fmt: (mime: String, ext: String)?, name: String)? in
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                         guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { return nil }
-                        if let fmt = CaptainDocumentContract.detectFileFormat(raw) {
-                            if fmt.ext != "pdf", raw.count > 1_500_000, let uiImage = UIImage(data: raw),
-                               let compressed = CaptainDocumentContract.compressImage(uiImage),
-                               let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
-                                return (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
-                            }
-                            return (raw, fmt.ext, fmt.mime, url.lastPathComponent)
-                        }
-                        if let uiImage = UIImage(data: raw),
-                           let compressed = CaptainDocumentContract.compressImage(uiImage),
-                           let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
-                            return (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
-                        }
-                        return nil
+                        return (raw, CaptainDocumentContract.detectFileFormat(raw), url.lastPathComponent)
                     }.value
+
+                    guard let loaded else {
+                        store.showToast(language.tr("تعذر قراءة الملف المختار.", "Could not read selected file."), isError: true)
+                        return
+                    }
+
+                    let prepared: (data: Data, ext: String, mime: String, name: String)?
+                    if let fmt = loaded.fmt {
+                        if fmt.ext != "pdf", loaded.raw.count > 1_500_000,
+                           let uiImage = UIImage(data: loaded.raw),
+                           let compressed = await CaptainStore.compressImageForUpload(uiImage),
+                           let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
+                            prepared = (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
+                        } else {
+                            prepared = (loaded.raw, fmt.ext, fmt.mime, loaded.name)
+                        }
+                    } else if let uiImage = UIImage(data: loaded.raw),
+                              let compressed = await CaptainStore.compressImageForUpload(uiImage),
+                              let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
+                        prepared = (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
+                    } else {
+                        prepared = nil
+                    }
                     guard let prepared else {
                         store.showToast(language.tr("صيغة الملف غير مدعومة. اختر PDF أو صورة صالحة.", "Unsupported file format. Choose PDF or a valid image."), isError: true)
                         return

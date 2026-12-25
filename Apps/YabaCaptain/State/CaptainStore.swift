@@ -1395,7 +1395,7 @@ final class CaptainStore: NSObject, ObservableObject {
     }
 
     // Background-only image resizing & compression (`Task.detached`, never blocks Main Thread)
-    private static func compressImageForUpload(
+    static func compressImageForUpload(
         _ image: UIImage,
         maxDimension: CGFloat = 1600
     ) async -> (uploadData: Data, previewData: Data?)? {
