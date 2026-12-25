@@ -3142,8 +3142,14 @@ struct PassengerHomeView: View {
     private func paymentAndPromoStepContent(isRTL: Bool) -> some View {
         let tiers = resolvedTierOptions()
         let selectedTier = tiers.first(where: { $0.code.lowercased() == selectedVehicleClassCode.lowercased() }) ?? tiers.first
-        let baseFare = selectedTier?.fareIqd ?? fareQuote?.estimatedFareIqd ?? 0
-        let finalFare = max(0, baseFare - promoDiscountIqd)
+        let vipAdjustedFare = selectedTier?.fareIqd ?? fareQuote?.estimatedFareIqd ?? 0
+        let originalUndiscountedFare = selectedTier?.originalFareIqd ?? vipAdjustedFare
+        let vipDiscountAmount = selectedTier?.vipDiscountIqd ?? max(0, originalUndiscountedFare - vipAdjustedFare)
+        let appliedNonStackingDiscount = max(vipDiscountAmount, promoDiscountIqd)
+        let baseFare = promoDiscountIqd > 0 ? originalUndiscountedFare : vipAdjustedFare
+        let finalFare = promoDiscountIqd > 0
+            ? max(0, originalUndiscountedFare - appliedNonStackingDiscount)
+            : vipAdjustedFare
         let invalidFamilyPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
 
         HStack {
@@ -3216,18 +3222,41 @@ struct PassengerHomeView: View {
                     .font(YabaTypography.labelMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                 Spacer()
-                HStack(spacing: 5) {
-                    Image(systemName: "banknote.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreen)
-                    Text(language.tr("نقداً عند الوصول", "Cash on arrival"))
-                        .font(YabaTypography.labelSmallExtraBold)
-                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                HStack(spacing: 6) {
+                    Button {
+                        selectedPayment = .cash
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "banknote.fill")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(language.tr("نقداً", "Cash"))
+                                .font(YabaTypography.labelSmallExtraBold)
+                        }
+                        .foregroundColor(selectedPayment == .cash ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(selectedPayment == .cash ? YabaColors.baghdadGreen : YabaColors.pureWhite))
+                        .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.32), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        selectedPayment = .wallet
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "wallet.pass.fill")
+                                .font(.system(size: 12, weight: .bold))
+                            Text(language.tr("المحفظة", "Wallet"))
+                                .font(YabaTypography.labelSmallExtraBold)
+                        }
+                        .foregroundColor(selectedPayment == .wallet ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(selectedPayment == .wallet ? YabaColors.baghdadGreen : YabaColors.pureWhite))
+                        .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.32), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(YabaColors.pureWhite))
-                .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.30), lineWidth: 1))
             }
 
             Divider()
@@ -3302,7 +3331,6 @@ struct PassengerHomeView: View {
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
                 .stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1)
         )
-        .onAppear { selectedPayment = .cash }
 
         // Promo Code Row (`WarmIvory` 14pt card matching `YabaJourneyStepCards.kt:1674-1711`)
         Button {
@@ -4623,7 +4651,7 @@ struct PassengerHomeView: View {
         let payload = RequestTripPayload(
             fareQuoteId: quote.id,
             vehicleClass: selectedVehicleClassCode,
-            paymentMethod: "cash",
+            paymentMethod: selectedPayment.rawValue,
             passengerCount: passengerCount,
             preferredCaptainGender: "any",
             passengerNote: trimmedNote.isEmpty ? nil : trimmedNote,
@@ -4757,7 +4785,7 @@ struct PassengerHomeView: View {
                 let payload = RequestTripPayload(
                     fareQuoteId: quote.id,
                     vehicleClass: timedOutTrip.vehicleClass,
-                    paymentMethod: "cash",
+                    paymentMethod: timedOutTrip.paymentMethod.isEmpty ? selectedPayment.rawValue : timedOutTrip.paymentMethod,
                     passengerCount: passengerCount,
                     preferredCaptainGender: "any",
                     passengerNote: nil,

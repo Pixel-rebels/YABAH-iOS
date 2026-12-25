@@ -198,7 +198,7 @@ struct DestinationChangeSheetView: View {
                     }
                     Task { await runPreview(isShortcut: false) }
                 },
-                onPickOnMap: {}
+                onPickOnMap: nil
             )
             .environmentObject(sessionStore)
         }

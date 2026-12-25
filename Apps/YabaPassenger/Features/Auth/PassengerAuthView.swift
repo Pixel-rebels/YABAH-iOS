@@ -725,7 +725,7 @@ struct PassengerAuthView: View {
     @ViewBuilder
     private func otpVerificationView(isRTL: Bool) -> some View {
         let displayPhone = normalizedIraqiPhone ?? "+964 \(phoneInput)"
-        let fixedBoxCount = 6
+        let fixedBoxCount = otpLength == 4 ? 4 : 6
 
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
@@ -891,6 +891,22 @@ struct PassengerAuthView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || remaining > 0)
+
+                    Button {
+                        otpLength = (otpLength == 4) ? 6 : 4
+                        otpCode = String(cleanOtpCode.prefix(otpLength))
+                    } label: {
+                        Text(
+                            otpLength == 4
+                                ? language.tr("لدي رمز من 6 أرقام", "I have a 6-digit code")
+                                : language.tr("لدي رمز من 4 أرقام", "I have a 4-digit code")
+                        )
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .foregroundColor(YabaColors.baghdadGreen)
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
 
                     Button {
                         changePhoneNumber()

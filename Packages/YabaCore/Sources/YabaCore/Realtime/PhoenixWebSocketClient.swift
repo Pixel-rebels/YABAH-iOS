@@ -75,6 +75,7 @@ public actor PhoenixWebSocketClient {
     private var activeCaptainId: String?
     private var reconnectAttempt: Int = 0
     private var isStopped: Bool = true
+    private var streamGeneration: UInt64 = 0
 
     private var eventContinuation: AsyncStream<PhoenixRealtimeEvent>.Continuation?
 
@@ -86,11 +87,13 @@ public actor PhoenixWebSocketClient {
 
     public func watchTrip(tripId: String, captainId: String? = nil) -> AsyncStream<PhoenixRealtimeEvent> {
         if !isStopped && activeTripId == tripId && activeCaptainId == captainId, let existing = eventContinuation {
+            streamGeneration &+= 1
+            let gen = streamGeneration
             let stream = AsyncStream<PhoenixRealtimeEvent> { continuation in
                 existing.finish()
                 self.eventContinuation = continuation
                 continuation.onTermination = { [weak self] _ in
-                    Task { await self?.stop() }
+                    Task { await self?.stopIfCurrent(generation: gen) }
                 }
             }
             return stream
@@ -100,6 +103,8 @@ public actor PhoenixWebSocketClient {
         eventContinuation?.finish()
         eventContinuation = nil
 
+        streamGeneration &+= 1
+        let gen = streamGeneration
         isStopped = false
         activeTripId = tripId
         activeCaptainId = captainId
@@ -111,12 +116,17 @@ public actor PhoenixWebSocketClient {
         let stream = AsyncStream<PhoenixRealtimeEvent> { continuation in
             self.eventContinuation = continuation
             continuation.onTermination = { [weak self] _ in
-                Task { await self?.stop() }
+                Task { await self?.stopIfCurrent(generation: gen) }
             }
         }
 
         Task { await connect() }
         return stream
+    }
+
+    private func stopIfCurrent(generation: UInt64) {
+        guard generation == streamGeneration else { return }
+        stop()
     }
 
     public func stop() {
@@ -363,6 +373,7 @@ public actor TripChatRealtimeClient {
     private var activeTripId: String?
     private var isStopped = true
     private var reconnectAttempt = 0
+    private var streamGeneration: UInt64 = 0
     private var continuation: AsyncStream<TripChatRealtimeEvent>.Continuation?
 
     public init(config: YabaConfig, authInterceptor: AuthInterceptor) {
@@ -372,6 +383,8 @@ public actor TripChatRealtimeClient {
 
     public func watchChat(tripId: String) -> AsyncStream<TripChatRealtimeEvent> {
         stop()
+        streamGeneration &+= 1
+        let gen = streamGeneration
         isStopped = false
         activeTripId = tripId
         activeTopic = "realtime:yabah-trip-chat:\(tripId)"
@@ -380,11 +393,16 @@ public actor TripChatRealtimeClient {
         let stream = AsyncStream<TripChatRealtimeEvent> { cont in
             self.continuation = cont
             cont.onTermination = { [weak self] _ in
-                Task { await self?.stop() }
+                Task { await self?.stopIfCurrent(generation: gen) }
             }
         }
         Task { await connect() }
         return stream
+    }
+
+    private func stopIfCurrent(generation: UInt64) {
+        guard generation == streamGeneration else { return }
+        stop()
     }
 
     public func sendBroadcast(event: String, payload: [String: String]) async {
@@ -586,6 +604,7 @@ public actor FamilyTrackingRealtimeClient {
     private var isStopped = true
     private var reconnectAttempt = 0
     private var unansweredHeartbeats = 0
+    private var streamGeneration: UInt64 = 0
     private var continuation: AsyncStream<FamilyTrackingRealtimeEvent>.Continuation?
 
     public init(config: YabaConfig, authInterceptor: AuthInterceptor) {
@@ -595,6 +614,10 @@ public actor FamilyTrackingRealtimeClient {
 
     public func watchSession(sessionId: String) -> AsyncStream<FamilyTrackingRealtimeEvent> {
         stopInternal()
+        continuation?.finish()
+        continuation = nil
+        streamGeneration &+= 1
+        let gen = streamGeneration
         self.sessionId = sessionId
         self.isStopped = false
         self.reconnectAttempt = 0
@@ -602,10 +625,15 @@ public actor FamilyTrackingRealtimeClient {
         return AsyncStream { continuation in
             self.continuation = continuation
             continuation.onTermination = { [weak self] _ in
-                Task { await self?.stop() }
+                Task { await self?.stopIfCurrent(generation: gen) }
             }
             Task { await self.connect() }
         }
+    }
+
+    private func stopIfCurrent(generation: UInt64) {
+        guard generation == streamGeneration else { return }
+        stop()
     }
 
     public func stop() {
@@ -791,6 +819,7 @@ public actor AppMaintenanceRealtimeClient {
     private var refCounter = 0
     private var isStopped = true
     private var reconnectAttempt = 0
+    private var streamGeneration: UInt64 = 0
     private var continuation: AsyncStream<MaintenanceRealtimeEvent>.Continuation?
 
     public init(config: YabaConfig) {
@@ -799,16 +828,23 @@ public actor AppMaintenanceRealtimeClient {
 
     public func watchMaintenance() -> AsyncStream<MaintenanceRealtimeEvent> {
         stop()
+        streamGeneration &+= 1
+        let gen = streamGeneration
         isStopped = false
         reconnectAttempt = 0
         let stream = AsyncStream<MaintenanceRealtimeEvent> { cont in
             self.continuation = cont
             cont.onTermination = { [weak self] _ in
-                Task { await self?.stop() }
+                Task { await self?.stopIfCurrent(generation: gen) }
             }
         }
         Task { await connect() }
         return stream
+    }
+
+    private func stopIfCurrent(generation: UInt64) {
+        guard generation == streamGeneration else { return }
+        stop()
     }
 
     public func stop() {

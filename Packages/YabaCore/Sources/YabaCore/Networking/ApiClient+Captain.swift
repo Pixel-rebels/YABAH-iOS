@@ -307,6 +307,126 @@ public extension ApiClient {
         return env.details ?? env.trip
     }
 
+    func respondCaptainDestinationChange(
+        changeId: String,
+        accept: Bool,
+        declineReason: String? = nil,
+        idempotencyKey: String = UUID().uuidString
+    ) async throws -> ActiveTripSummary? {
+        struct RespondBody: Encodable {
+            let action: String
+            let changeId: String
+            let accept: Bool
+            let declineReason: String?
+            let idempotencyKey: String
+
+            enum CodingKeys: String, CodingKey {
+                case action
+                case changeId = "change_id"
+                case accept
+                case declineReason = "decline_reason"
+                case idempotencyKey = "idempotency_key"
+            }
+        }
+        let cleanedDecline = declineReason?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let boundedDecline: String? = cleanedDecline.flatMap { $0.isEmpty ? nil : String($0.prefix(300)) }
+        let env: TripActionEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: RespondBody(
+                action: YabaEndpoints.Trips.Action.respondDestinationChange.rawValue,
+                changeId: changeId,
+                accept: accept,
+                declineReason: boundedDecline,
+                idempotencyKey: idempotencyKey
+            ),
+            requireUserToken: true
+        )
+        return env.details ?? env.trip
+    }
+
+    func escalateCaptainEarlyTerminationSupport(tripId: String, reason: String? = nil) async throws {
+        struct Body: Encodable {
+            let action: String
+            let tripId: String
+            let reason: String?
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case reason
+            }
+        }
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: Body(
+                action: YabaEndpoints.Trips.Action.escalateEarlyTerminationSupport.rawValue,
+                tripId: tripId,
+                reason: reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func completeCaptainEarlyTermination(tripId: String) async throws -> ActiveTripSummary? {
+        struct Body: Encodable {
+            let action: String
+            let tripId: String
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+            }
+        }
+        let env: TripActionEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: Body(
+                action: YabaEndpoints.Trips.Action.completeEarlyTermination.rawValue,
+                tripId: tripId
+            ),
+            requireUserToken: true
+        )
+        return env.details ?? env.trip
+    }
+
+    func captainEmergencyTerminateTrip(
+        tripId: String,
+        reasonCode: String,
+        notes: String? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil
+    ) async throws -> ActiveTripSummary? {
+        struct Body: Encodable {
+            let action: String
+            let tripId: String
+            let reasonCode: String
+            let notes: String?
+            let latitude: Double?
+            let longitude: Double?
+            enum CodingKeys: String, CodingKey {
+                case action
+                case tripId = "trip_id"
+                case reasonCode = "reason_code"
+                case notes, latitude, longitude
+            }
+        }
+        let env: TripActionEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: Body(
+                action: YabaEndpoints.Trips.Action.emergencyTerminateTrip.rawValue,
+                tripId: tripId,
+                reasonCode: reasonCode,
+                notes: notes?.trimmingCharacters(in: .whitespacesAndNewlines),
+                latitude: latitude,
+                longitude: longitude
+            ),
+            requireUserToken: true
+        )
+        return env.details ?? env.trip
+    }
+
     // MARK: - 2. Earnings, Financial Calendar, Trip History, Wallet & Tiers
 
     func fetchCaptainFinancialSummary(year: Int? = nil, month: Int? = nil) async throws -> CaptainFinancialSummary {
@@ -1248,6 +1368,37 @@ public extension ApiClient {
                 action: "captain_report_found_item",
                 tripId: tripId,
                 itemDescription: itemDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            requireUserToken: true
+        )
+    }
+
+    func updateCaptainLostItemStatus(
+        itemId: String,
+        status: String,
+        returnNote: String? = nil
+    ) async throws {
+        struct UpdateLostBody: Encodable {
+            let action: String
+            let itemId: String
+            let status: String
+            let returnNote: String?
+            enum CodingKeys: String, CodingKey {
+                case action
+                case itemId = "item_id"
+                case status
+                case returnNote = "return_note"
+            }
+        }
+        let cleanedNote = returnNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let _: EmptyCodable = try await send(
+            path: YabaEndpoints.Assistant.taxiAssistant,
+            method: "POST",
+            body: UpdateLostBody(
+                action: YabaEndpoints.Assistant.Action.updateLostItemStatus.rawValue,
+                itemId: itemId,
+                status: status,
+                returnNote: (cleanedNote?.isEmpty == false) ? cleanedNote : nil
             ),
             requireUserToken: true
         )

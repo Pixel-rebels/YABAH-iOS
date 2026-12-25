@@ -176,6 +176,7 @@ public final class ApiClient: Sendable {
 
             return .authenticated(enriched)
         } catch let apiError as ApiError {
+            let isArabicUI = (UserDefaults.standard.string(forKey: "yaba_app_language") ?? "ar") != "en"
             switch apiError {
             case .unauthorized, .invalidSession:
                 try? await authInterceptor.clearSession()
@@ -187,7 +188,7 @@ public final class ApiClient: Sendable {
                     return .unauthenticated
                 }
                 return .serviceUnavailable(
-                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    reasonAr: apiError.localizedMessage(isArabic: isArabicUI),
                     hasSavedSession: true
                 )
             case .phoneBanned(let reason):
@@ -195,12 +196,12 @@ public final class ApiClient: Sendable {
                 return .accountBanned(phone: saved.phoneE164, reasonAr: reason)
             case .networkUnavailable:
                 return .serviceUnavailable(
-                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    reasonAr: apiError.localizedMessage(isArabic: isArabicUI),
                     hasSavedSession: true
                 )
             default:
                 return .serviceUnavailable(
-                    reasonAr: apiError.localizedMessage(isArabic: true),
+                    reasonAr: apiError.localizedMessage(isArabic: isArabicUI),
                     hasSavedSession: true
                 )
             }

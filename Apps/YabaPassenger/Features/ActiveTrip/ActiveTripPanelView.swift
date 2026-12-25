@@ -1033,10 +1033,11 @@ struct ActiveTripPanelView: View {
     private func displayVehicleClassName(captain: AssignedCaptainSummary?) -> String {
         let code = (captain?.tierCode?.isEmpty == false ? captain?.tierCode : nil) ?? trip.vehicleClass
         switch code.lowercased() {
-        case "economy": return language.tr("توفير", "Economy")
+        case "economy", "eco": return language.tr("أوفر", "Saver")
         case "taxi": return language.tr("تكسي", "Taxi")
-        case "comfort", "plus": return language.tr("بلس", "Plus")
-        case "family", "super": return language.tr("سوبر", "Super")
+        case "comfort", "plus": return language.tr("مريح", "Comfort")
+        case "family", "super": return language.tr("عائلي", "Family")
+        case "tuktuk": return language.tr("تكتوك", "TukTuk")
         default:
             if let tier = captain?.tierNameAr?.trimmingCharacters(in: .whitespacesAndNewlines), !tier.isEmpty {
                 return language.tr(tier, tier)

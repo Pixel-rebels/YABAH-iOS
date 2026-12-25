@@ -635,7 +635,8 @@ struct YabaMaintenanceBlockingView: View {
                             .overlay(Capsule().stroke(YabaColors.maintGold.opacity(0.45), lineWidth: 1))
                         }
 
-                        if status.updateRequired, let rawUrl = status.updateUrl, let url = URL(string: rawUrl) {
+                        if status.updateRequired,
+                           let url = URL(string: (status.updateUrl?.isEmpty == false ? status.updateUrl : nil) ?? "https://apps.apple.com/app/yaba-taxi") {
                             Link(destination: url) {
                                 Text(language.tr("تحديث التطبيق الآن", "Update app now"))
                                     .font(YabaTypography.titleSmallExtraBold)

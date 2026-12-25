@@ -109,15 +109,18 @@ public struct SubmitSubscriptionRequestRow: Codable, Sendable {
         captainId: String,
         plan: SubscriptionPlan,
         receiptObjectPath: String,
-        providerReference: String?
+        providerReference: String?,
+        discountedAmountIqd: Int? = nil,
+        paymentMethodOverride: String? = nil
     ) {
         self.captainId = captainId
         self.planId = plan.id
         self.planCodeSnapshot = plan.code
         self.planNameArSnapshot = plan.nameAr
-        self.amountIqdSnapshot = plan.priceIqd
+        let finalAmount = max(0, discountedAmountIqd ?? plan.priceIqd)
+        self.amountIqdSnapshot = finalAmount
         self.durationDaysSnapshot = plan.durationDays
-        self.paymentMethod = "manual_receipt"
+        self.paymentMethod = paymentMethodOverride ?? (finalAmount == 0 ? "vip_free_grant" : "manual_receipt")
         self.receiptObjectPath = receiptObjectPath
         self.providerReference = providerReference
     }

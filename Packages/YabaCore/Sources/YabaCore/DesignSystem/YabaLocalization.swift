@@ -35,8 +35,8 @@ public enum YabaLocalization {
     }
 
     private static func fallbackEnglish(ar: String, en: String) -> String {
-        // Keep genuine UI text legible rather than silently reverting to raw Arabic when untranslated.
-        en.isEmpty ? ar : en
+        // Match Android `Localization.kt`: fall back to Arabic when a Kurdish Sorani entry is absent.
+        ar.isEmpty ? en : ar
     }
 
     public static let byArabic: [String: String] = [

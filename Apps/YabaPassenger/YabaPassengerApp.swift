@@ -86,6 +86,12 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
                 await self?.sessionStore?.registerPushToken(tokenToUse)
             }
         }
+        #else
+        let hexToken = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
+        guard !hexToken.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            await self?.sessionStore?.registerPushToken(hexToken)
+        }
         #endif
     }
 
@@ -564,15 +570,16 @@ final class PassengerSessionStore: ObservableObject {
 
         switch host {
         case "support":
-            pendingDeepLink = .supportTicket(ticketId: parts.first)
+            let validTicket = parts.first.flatMap { UUID(uuidString: $0) != nil ? $0 : nil }
+            pendingDeepLink = .supportTicket(ticketId: validTicket)
         case "notifications":
             pendingDeepLink = .notifications
         case "family-track":
-            if let sessionId = parts.first, !sessionId.isEmpty {
+            if let sessionId = parts.first, UUID(uuidString: sessionId) != nil {
                 pendingDeepLink = .familyTracking(sessionId: sessionId)
             }
         case "trip":
-            if let tripId = parts.first, !tripId.isEmpty {
+            if let tripId = parts.first, UUID(uuidString: tripId) != nil {
                 let tail = parts.dropFirst().first?.lowercased()
                 pendingDeepLink = .trip(
                     tripId: tripId,
@@ -586,7 +593,7 @@ final class PassengerSessionStore: ObservableObject {
     }
 
     func startPresenceHeartbeat() {
-        guard currentSession != nil else { return }
+        guard config.environment == .dev, currentSession != nil else { return }
         presenceHeartbeatTask?.cancel()
         presenceHeartbeatTask = Task { @MainActor [weak self] in
             var intervalSeconds: TimeInterval = 30
@@ -608,7 +615,7 @@ final class PassengerSessionStore: ObservableObject {
     func stopPresenceHeartbeat(reason: String = "backgrounded", loggedOut: Bool = false) async {
         presenceHeartbeatTask?.cancel()
         presenceHeartbeatTask = nil
-        guard currentSession != nil else { return }
+        guard config.environment == .dev, currentSession != nil else { return }
         await apiClient.sendPresenceDisconnect(reason: reason, loggedOut: loggedOut)
     }
 

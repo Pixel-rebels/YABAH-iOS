@@ -36,7 +36,7 @@ struct PlaceSearchPanelView: View {
     let pinnedPickupLabel: String?
     let onEditPickup: (() -> Void)?
     let onSelectPoint: (LatLngPoint) -> Void
-    let onPickOnMap: () -> Void
+    let onPickOnMap: (() -> Void)?
 
     init(
         target: PlacePickTarget,
@@ -52,7 +52,7 @@ struct PlaceSearchPanelView: View {
         pinnedPickupLabel: String? = nil,
         onEditPickup: (() -> Void)? = nil,
         onSelectPoint: @escaping (LatLngPoint) -> Void,
-        onPickOnMap: @escaping () -> Void
+        onPickOnMap: (() -> Void)? = nil
     ) {
         self.target = target
         self._tripMode = tripMode
@@ -199,28 +199,30 @@ struct PlaceSearchPanelView: View {
                             .buttonStyle(.plain)
                         }
 
-                        Button {
-                            dismiss()
-                            onPickOnMap()
-                        } label: {
-                            Label(
-                                language.tr("تحديد من الخريطة", "Choose on map"),
-                                systemImage: "mappin.and.ellipse"
-                            )
-                            .font(YabaTypography.labelMediumExtraBold)
-                            .foregroundColor(YabaColors.baghdadGreenDeep)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(
-                                Capsule()
-                                    .fill(YabaColors.sandBeige)
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(palette.outline, lineWidth: 1)
-                            )
+                        if let onPickOnMap {
+                            Button {
+                                dismiss()
+                                onPickOnMap()
+                            } label: {
+                                Label(
+                                    language.tr("تحديد من الخريطة", "Choose on map"),
+                                    systemImage: "mappin.and.ellipse"
+                                )
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    Capsule()
+                                        .fill(YabaColors.sandBeige)
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(palette.outline, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
 
                     if let coverageWarning {

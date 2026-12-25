@@ -4,6 +4,32 @@ import Foundation
 /// verified against `YabahRepository.kt`.
 public enum YabaEndpoints {
 
+    /// Validates UUID parameters before interpolating into REST/PostgREST paths so malformed/crafted
+    /// IDs cannot alter query filters or route segments.
+    public static func sanitizedUUID(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsed = UUID(uuidString: trimmed) {
+            return parsed.uuidString.lowercased()
+        }
+        return "00000000-0000-0000-0000-000000000000"
+    }
+
+    private static func sanitizedQueryValue(_ raw: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    private static func sanitizedStorageSegment(_ raw: String, allowSlashes: Bool = false) -> String {
+        let segments = raw
+            .split(separator: "/")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+        let safe = allowSlashes ? segments : Array(segments.prefix(1))
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        return safe.map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }.joined(separator: "/")
+    }
+
     // MARK: - 1. Authentication & Profile (`/auth/v1/*`, `taxi-check-phone`)
     public enum Auth {
         public static let otp = "auth/v1/otp"
@@ -21,19 +47,19 @@ public enum YabaEndpoints {
         public static let phoneVerificationStatus = "rest/v1/rpc/my_phone_verification_status"
 
         public static func profile(userId: String) -> String {
-            "rest/v1/profiles?id=eq.\(userId)"
+            "rest/v1/profiles?id=eq.\(YabaEndpoints.sanitizedUUID(userId))"
         }
 
         public static func profileFullName(userId: String) -> String {
-            "rest/v1/profiles?id=eq.\(userId)&select=full_name"
+            "rest/v1/profiles?id=eq.\(YabaEndpoints.sanitizedUUID(userId))&select=full_name"
         }
 
         public static func profileStatus(userId: String) -> String {
-            "rest/v1/profiles?id=eq.\(userId)&select=account_status,ban_reason_ar,deletion_requested_at,deletion_scheduled_for"
+            "rest/v1/profiles?id=eq.\(YabaEndpoints.sanitizedUUID(userId))&select=account_status,ban_reason_ar,deletion_requested_at,deletion_scheduled_for"
         }
 
         public static func userRoles(userId: String) -> String {
-            "rest/v1/user_roles?user_id=eq.\(userId)&select=role"
+            "rest/v1/user_roles?user_id=eq.\(YabaEndpoints.sanitizedUUID(userId))&select=role"
         }
     }
 
@@ -82,10 +108,13 @@ public enum YabaEndpoints {
             case getDestinationChangeState = "get_destination_change_state"
             case fareRevision = "fare_revision"
             case respondFareRevision = "respond_fare_revision"
+            case respondDestinationChange = "respond_destination_change"
 
             // Early / emergency termination & enforcement
             case requestEarlyTermination = "request_early_termination"
             case confirmEarlyTermination = "confirm_early_termination"
+            case escalateEarlyTerminationSupport = "escalate_early_termination_support"
+            case completeEarlyTermination = "complete_early_termination"
             case emergencyTerminateTrip = "emergency_terminate_trip"
             case enforcementStatus = "enforcement_status"
             case submitEnforcementAppeal = "submit_enforcement_appeal"
@@ -131,7 +160,7 @@ public enum YabaEndpoints {
         public static let submitMissingPlace = "rest/v1/rpc/submit_missing_place"
 
         public static func recentDestinations(passengerId: String, limit: Int = 30) -> String {
-            "rest/v1/trips?select=id,dropoff_address,dropoff_latitude,dropoff_longitude&passenger_id=eq.\(passengerId)&order=requested_at.desc&limit=\(limit)"
+            "rest/v1/trips?select=id,dropoff_address,dropoff_latitude,dropoff_longitude&passenger_id=eq.\(YabaEndpoints.sanitizedUUID(passengerId))&order=requested_at.desc&limit=\(max(1, min(100, limit)))"
         }
 
         public static func nearbyCaptains(lat: Double, lng: Double, radiusM: Int = 5000) -> String {
@@ -154,11 +183,11 @@ public enum YabaEndpoints {
         public static let submitSubscriptionRequest = "rest/v1/subscription_requests?select=id,status,plan_name_ar_snapshot,amount_iqd_snapshot,duration_days_snapshot,submitted_at,rejection_reason"
 
         public static func latestSubscriptionRequest(captainId: String) -> String {
-            "rest/v1/subscription_requests?captain_id=eq.\(captainId)&select=id,status,plan_name_ar_snapshot,amount_iqd_snapshot,duration_days_snapshot,submitted_at,rejection_reason&order=submitted_at.desc&limit=1"
+            "rest/v1/subscription_requests?captain_id=eq.\(YabaEndpoints.sanitizedUUID(captainId))&select=id,status,plan_name_ar_snapshot,amount_iqd_snapshot,duration_days_snapshot,submitted_at,rejection_reason&order=submitted_at.desc&limit=1"
         }
 
         public static func storageObject(bucket: String, path: String) -> String {
-            "storage/v1/object/\(bucket)/\(path)"
+            "storage/v1/object/\(YabaEndpoints.sanitizedStorageSegment(bucket))/\(YabaEndpoints.sanitizedStorageSegment(path, allowSlashes: true))"
         }
     }
 
@@ -169,7 +198,7 @@ public enum YabaEndpoints {
         public static let tickets = "rest/v1/support_tickets?select=*&order=created_at.desc"
 
         public static func messages(ticketId: String) -> String {
-            "rest/v1/support_messages?ticket_id=eq.\(ticketId)&select=*&order=created_at.asc"
+            "rest/v1/support_messages?ticket_id=eq.\(YabaEndpoints.sanitizedUUID(ticketId))&select=*&order=created_at.asc"
         }
     }
 
@@ -187,7 +216,7 @@ public enum YabaEndpoints {
         }
 
         public static func markRead(notificationId: String) -> String {
-            "rest/v1/user_notifications?id=eq.\(notificationId)"
+            "rest/v1/user_notifications?id=eq.\(YabaEndpoints.sanitizedUUID(notificationId))"
         }
     }
 
@@ -209,16 +238,16 @@ public enum YabaEndpoints {
 
     public enum PassengerRest {
         public static func rateTrip(tripId: String) -> String {
-            "trips/\(tripId)/rate"
+            "trips/\(YabaEndpoints.sanitizedUUID(tripId))/rate"
         }
         public static func shareToken(tripId: String) -> String {
-            "trips/\(tripId)/share-token"
+            "trips/\(YabaEndpoints.sanitizedUUID(tripId))/share-token"
         }
         public static func favoriteCaptains(passengerId: String) -> String {
-            "passengers/\(passengerId)/favorite-captains"
+            "passengers/\(YabaEndpoints.sanitizedUUID(passengerId))/favorite-captains"
         }
         public static func deleteFavoriteCaptain(passengerId: String, captainId: String) -> String {
-            "passengers/\(passengerId)/favorite-captains/\(captainId)"
+            "passengers/\(YabaEndpoints.sanitizedUUID(passengerId))/favorite-captains/\(YabaEndpoints.sanitizedUUID(captainId))"
         }
     }
 
@@ -237,7 +266,7 @@ public enum YabaEndpoints {
         public static let restoreMyAccount = "rest/v1/rpc/restore_my_account"
 
         public static func appSetting(key: String) -> String {
-            "rest/v1/app_settings?select=value&key=eq.\(key)"
+            "rest/v1/app_settings?select=value&key=eq.\(YabaEndpoints.sanitizedQueryValue(key))"
         }
     }
 
@@ -248,11 +277,11 @@ public enum YabaEndpoints {
         public static let documentsUpsert = "rest/v1/captain_documents"
 
         public static func presence(captainId: String) -> String {
-            "rest/v1/captain_presence?captain_id=eq.\(captainId)&select=is_online"
+            "rest/v1/captain_presence?captain_id=eq.\(YabaEndpoints.sanitizedUUID(captainId))&select=is_online"
         }
 
         public static func documents(captainId: String) -> String {
-            "rest/v1/captain_documents?select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&captain_id=eq.\(captainId)&order=uploaded_at.desc&limit=100"
+            "rest/v1/captain_documents?select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&captain_id=eq.\(YabaEndpoints.sanitizedUUID(captainId))&order=uploaded_at.desc&limit=100"
         }
     }
 

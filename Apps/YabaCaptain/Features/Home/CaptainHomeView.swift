@@ -12,8 +12,17 @@ struct CaptainHomeView: View {
     @State private var draftSelectAllClasses: Bool = true
     @State private var showTripChatSheet: Bool = false
     @State private var showCancelTripSheet: Bool = false
+    @State private var showEmergencyTermSheet: Bool = false
+    @State private var emergencyReasonCode: String = "safety_issue"
+    @State private var emergencyNotes: String = ""
     @State private var cancelReasonCode: String = "emergency_vehicle"
     @State private var cancelNote: String = ""
+    @State private var pendingAcceptRequest: RadarRequestItem?
+    @State private var focusedRadarIndex: Int = 0
+    @State private var settlementStars: Int = 5
+    @State private var settlementDisputeReason: String = ""
+    @State private var showDisputeBox: Bool = false
+    @State private var showHomeAreaPicker: Bool = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -69,8 +78,15 @@ struct CaptainHomeView: View {
             .padding(.horizontal, 12)
             .padding(.top, 6)
 
-            // 3. Bottom Cockpit: Floating "انطلق" Button + 3-State Bottom Sheet
+            // 3. Bottom Cockpit: Floating "انطلق" Button + Mid-Trip Dest Change Overlay + 3-State Bottom Sheet
             VStack(spacing: 12) {
+                if let pendingChange = store.activeTrip?.pendingDestinationChange,
+                   pendingChange.status.lowercased() == "pending" {
+                    captainDestinationChangeOverlay(pendingChange)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
                 if !store.isOnline && store.activeTrip == nil {
                     floatingGoOnlineButton
                         .transition(.scale.combined(with: .opacity))
@@ -78,6 +94,22 @@ struct CaptainHomeView: View {
 
                 bottomCockpitSheet
             }
+        }
+        .alert(
+            language.tr("تأكيد قبول الطلب", "Confirm Accept Request"),
+            isPresented: Binding(
+                get: { pendingAcceptRequest != nil },
+                set: { if !$0 { pendingAcceptRequest = nil } }
+            ),
+            presenting: pendingAcceptRequest
+        ) { req in
+            Button(language.tr("قبول الآن", "Accept Now")) {
+                Task { await store.acceptRadarTrip(req.tripId) }
+            }
+            Button(language.tr("تراجع", "Cancel"), role: .cancel) {}
+        } message: { req in
+            let fareText = req.fareIqd.map { BaghdadPeriodClock.formatIqd($0, language: language) } ?? ""
+            Text("\(req.classNameAr) • \(req.pickupArea ?? "") ← \(req.dropoffArea ?? "")\n\(fareText)")
         }
         .sheet(isPresented: $store.showRadarClassesSheet, onDismiss: {
             store.showMapAppearanceCard = false
@@ -93,6 +125,37 @@ struct CaptainHomeView: View {
         .sheet(isPresented: $showCancelTripSheet) {
             cancelTripReasonSheet
                 .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showEmergencyTermSheet) {
+            emergencyTerminationSheet
+                .presentationDetents([.medium])
+        }
+        .sheet(item: $store.pendingSettlementTrip) { completed in
+            settlementSheet(completed)
+                .presentationDetents([.medium, .large])
+                .interactiveDismissDisabled(store.isSubmittingSettlement)
+        }
+        .confirmationDialog(
+            language.tr("اختر منطقة «اتجاهي للبيت»", "Choose Toward-Home District"),
+            isPresented: $showHomeAreaPicker
+        ) {
+            ForEach(["المنصور", "الكرادة", "اليرموك", "زيونة", "الأعظمية", "الدورة", "الجادرية"], id: \.self) { zone in
+                Button(zone) {
+                    store.returnHomeDestinationZone = zone
+                    store.returnToHomeEnabled = true
+                    if store.isOnline {
+                        Task { await store.refreshRadar() }
+                    }
+                    store.showToast(language.tr("تم ضبط وجهة البيت: \(zone)", "Go-Home zone: \(zone)"))
+                }
+            }
+            if store.returnToHomeEnabled {
+                Button(language.tr("إيقاف الفلتر", "Disable Filter"), role: .destructive) {
+                    store.returnToHomeEnabled = false
+                    if store.isOnline { Task { await store.refreshRadar() } }
+                }
+            }
+            Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
         }
     }
 
@@ -194,10 +257,10 @@ struct CaptainHomeView: View {
                 }
 
                 CaptainFilterChip(
-                    label: language.tr("أوفر", "Eco"),
-                    selected: store.selectedQuickFilter == "eco"
+                    label: language.tr("أوفر", "Economy"),
+                    selected: store.selectedQuickFilter == "economy"
                 ) {
-                    selectQuickFilter("eco")
+                    selectQuickFilter("economy")
                 }
 
                 CaptainFilterChip(
@@ -210,10 +273,10 @@ struct CaptainHomeView: View {
                 CaptainFilterChip(
                     label: language.tr(
                         store.vipStatus.currentLevel >= 4
-                            ? "اتجاهي للبيت • \(store.returnHomeUsageCount) / 2"
+                            ? (store.returnToHomeEnabled ? "اتجاهي: \(store.returnHomeDestinationZone)" : "اتجاهي للبيت • \(store.returnHomeUsageCount)/2")
                             : "اتجاهي للبيت (VIP 4+)",
                         store.vipStatus.currentLevel >= 4
-                            ? "Toward Home • \(store.returnHomeUsageCount) / 2"
+                            ? (store.returnToHomeEnabled ? "Home: \(store.returnHomeDestinationZone)" : "Toward Home • \(store.returnHomeUsageCount)/2")
                             : "Toward Home (VIP 4+)"
                     ),
                     icon: "house.fill",
@@ -228,12 +291,7 @@ struct CaptainHomeView: View {
                             )
                         )
                     } else {
-                        store.returnToHomeEnabled.toggle()
-                        store.showToast(
-                            store.returnToHomeEnabled
-                                ? language.tr("تم تفعيل فلتر اتجاهي للبيت", "Toward-Home filter enabled")
-                                : language.tr("تم إيقاف فلتر اتجاهي للبيت", "Toward-Home filter disabled")
-                        )
+                        showHomeAreaPicker = true
                     }
                 }
 
@@ -774,9 +832,9 @@ struct CaptainHomeView: View {
                 }
             }
 
-            // Service Filter Chips: الكل | تكسي
+            // Service Filter Chips: الكل | تكسي | توصيل
             HStack(spacing: 8) {
-                ForEach([HotspotServiceFilter.all, HotspotServiceFilter.taxi], id: \.self) { filter in
+                ForEach(HotspotServiceFilter.allCases, id: \.self) { filter in
                     let selected = store.hotspotsServiceFilter == filter
                     Button {
                         CaptainSoundManager.shared.playInteractiveTap()
@@ -870,17 +928,77 @@ struct CaptainHomeView: View {
     // MARK: - Live Radar Requests & Active Trip Panels
 
     private var incomingRadarRequestsSection: some View {
-        VStack(spacing: 10) {
-            ForEach(store.radarSnapshot.requests.prefix(3)) { req in
+        let requests = store.radarSnapshot.requests
+        let safeIndex = min(focusedRadarIndex, max(0, requests.count - 1))
+        return VStack(spacing: 10) {
+            if let rest = store.activeRestriction, rest.isActive {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(CaptainColors.redDanger)
+                    Text(
+                        language.tr(
+                            "حسابك مقيد مؤقتاً (\(BaghdadPeriodClock.formatCountdownMMSS(max(0, rest.remainingSeconds)))) — راجع المخالفات",
+                            "Temporary restriction active (\(BaghdadPeriodClock.formatCountdownMMSS(max(0, rest.remainingSeconds))))"
+                        )
+                    )
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(CaptainColors.redSoftInk)
+                    Spacer()
+                    Button(language.tr("التفاصيل", "Details")) {
+                        store.activeDestination = .violations
+                    }
+                    .font(YabaTypography.labelSmallExtraBold)
+                    .foregroundColor(CaptainColors.cream)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redBg))
+            }
+
+            if !requests.isEmpty {
+                let req = requests[safeIndex]
                 CaptainDarkCard(background: CaptainColors.surfaceElevated, cornerRadius: 16, padding: 14) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(req.classNameAr)
                             .font(YabaTypography.labelMediumBold)
                             .foregroundColor(CaptainColors.creamDarkInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Capsule().fill(CaptainColors.cream))
+
+                        if req.familyRide {
+                            Text(language.tr("عائلة · \(req.passengerCount) ركاب", "Family · \(req.passengerCount)"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(CaptainColors.amberGold)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(CaptainColors.amberBg))
+                        }
+
                         Spacer()
+
+                        if requests.count > 1 {
+                            HStack(spacing: 6) {
+                                Button {
+                                    focusedRadarIndex = (safeIndex - 1 + requests.count) % requests.count
+                                } label: {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(CaptainColors.cream)
+                                }
+                                Text("\(safeIndex + 1)/\(requests.count)")
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.textMuted)
+                                    .yabaTabularNumerals()
+                                Button {
+                                    focusedRadarIndex = (safeIndex + 1) % requests.count
+                                } label: {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(CaptainColors.cream)
+                                }
+                            }
+                        }
+
                         if let fare = req.fareIqd {
                             Text(BaghdadPeriodClock.formatIqd(fare, language: language))
                                 .font(YabaTypography.titleMediumExtraBold)
@@ -889,10 +1007,34 @@ struct CaptainHomeView: View {
                         }
                     }
 
+                    TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                        if let expIso = req.expiresAtIso, let expDate = YabaDateParser.parseISO8601(expIso) {
+                            let remSec = max(0, Int(expDate.timeIntervalSince(context.date)))
+                            HStack(spacing: 6) {
+                                Image(systemName: "clock.fill")
+                                    .font(.system(size: 11))
+                                Text(language.tr("ينتهي العرض خلال \(remSec) ث", "Offer expires in \(remSec)s"))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .yabaTabularNumerals()
+                                Spacer()
+                                Text(req.paymentMethod == "wallet" ? language.tr("محفظة", "Wallet") : language.tr("نقداً", "Cash"))
+                                    .font(YabaTypography.labelSmallBold)
+                            }
+                            .foregroundColor(remSec <= 30 ? CaptainColors.redSoftInk : CaptainColors.amberGold)
+                        }
+                    }
+
                     Text(req.pickupArea ?? language.tr("نقطة انطلاق قريبة", "Nearby pickup"))
                         .font(YabaTypography.titleSmallBold)
                         .foregroundColor(CaptainColors.textPrimary)
                         .lineLimit(1)
+
+                    if let gate = req.pickupGateLabel ?? req.pickupLandmarkNote, !gate.isEmpty {
+                        Text(gate)
+                            .font(YabaTypography.labelSmall)
+                            .foregroundColor(CaptainColors.amberGold)
+                            .lineLimit(1)
+                    }
 
                     if let drop = req.dropoffArea, !drop.isEmpty {
                         Text(language.tr("إلى: \(drop)", "To: \(drop)"))
@@ -901,23 +1043,35 @@ struct CaptainHomeView: View {
                             .lineLimit(1)
                     }
 
-                    Button {
-                        Task { await store.acceptRadarTrip(req.tripId) }
-                    } label: {
-                        HStack {
-                            if store.isAcceptingTripId == req.tripId {
-                                ProgressView().tint(CaptainColors.creamDarkInk)
-                            } else {
-                                Text(language.tr("قبول الطلب", "Accept Request"))
-                                    .font(YabaTypography.titleSmallExtraBold)
-                            }
+                    HStack(spacing: 8) {
+                        Button {
+                            store.dismissRadarRequest(req.tripId)
+                        } label: {
+                            Text(language.tr("تجاهل", "Ignore"))
+                                .font(YabaTypography.titleSmallBold)
+                                .foregroundColor(CaptainColors.redSoftInk)
+                                .frame(width: 84, height: 44)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redBg))
                         }
-                        .foregroundColor(CaptainColors.creamDarkInk)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+
+                        Button {
+                            pendingAcceptRequest = req
+                        } label: {
+                            HStack {
+                                if store.isAcceptingTripId == req.tripId {
+                                    ProgressView().tint(CaptainColors.creamDarkInk)
+                                } else {
+                                    Text(language.tr("قبول الطلب", "Accept Request"))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                }
+                            }
+                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                        }
+                        .disabled(store.isAcceptingTripId != nil)
                     }
-                    .disabled(store.isAcceptingTripId != nil)
                 }
             }
         }
@@ -941,6 +1095,29 @@ struct CaptainHomeView: View {
                     .font(YabaTypography.titleMediumExtraBold)
                     .foregroundColor(CaptainColors.cream)
                     .yabaTabularNumerals()
+            }
+
+            if trip.stage == .arrived {
+                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                    let arrivedDate = YabaDateParser.parseISO8601(trip.arrivedAtIso) ?? context.date
+                    let elapsed = max(0, Int(context.date.timeIntervalSince(arrivedDate)))
+                    let remaining = max(0, 300 - elapsed)
+                    HStack {
+                        Image(systemName: "hourglass")
+                            .foregroundColor(remaining == 0 ? CaptainColors.greenBright : CaptainColors.amberGold)
+                        Text(
+                            remaining > 0
+                                ? language.tr("انتظار الراكب: \(BaghdadPeriodClock.formatCountdownMMSS(remaining))", "Waiting for rider: \(BaghdadPeriodClock.formatCountdownMMSS(remaining))")
+                                : language.tr("انتهى الانتظار المجاني (5 د) — يمكنك الإلغاء لعدم حضور الراكب", "5 min wait elapsed — eligible for no-show cancel")
+                        )
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(remaining == 0 ? CaptainColors.greenBright : CaptainColors.amberGold)
+                        .yabaTabularNumerals()
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.bgDeep))
+                }
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -981,15 +1158,41 @@ struct CaptainHomeView: View {
                         .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
                 }
 
+                if trip.stage == .inProgress {
+                    Button {
+                        showEmergencyTermSheet = true
+                    } label: {
+                        Text(language.tr("طوارئ", "SOS"))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.redSoftInk)
+                            .padding(.horizontal, 12)
+                            .frame(height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                    }
+                } else {
+                    Button {
+                        showCancelTripSheet = true
+                    } label: {
+                        Text(language.tr("إلغاء", "Cancel"))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.redSoftInk)
+                            .padding(.horizontal, 12)
+                            .frame(height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                    }
+                }
+            }
+
+            if trip.stage == .inProgress && trip.earlyEndStatus != nil {
                 Button {
-                    showCancelTripSheet = true
+                    Task { await store.completeEarlyTermination() }
                 } label: {
-                    Text(language.tr("إلغاء", "Cancel"))
-                        .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(CaptainColors.redSoftInk)
-                        .padding(.horizontal, 12)
+                    Text(language.tr("تأكيد الإنهاء المبكر عند الوقفة", "Confirm Early Dropoff"))
+                        .font(YabaTypography.labelLargeExtraBold)
+                        .foregroundColor(CaptainColors.creamDarkInk)
+                        .frame(maxWidth: .infinity)
                         .frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.amberGold))
                 }
             }
 
@@ -1191,6 +1394,214 @@ struct CaptainHomeView: View {
         if let url = URL(string: "https://maps.apple.com/?daddr=\(lat),\(lng)&dirflg=d") {
             UIApplication.shared.open(url)
         }
+    }
+
+    @ViewBuilder
+    private func captainDestinationChangeOverlay(_ change: TripDestinationChangeRecord) -> some View {
+        CaptainDarkCard(background: CaptainColors.surfaceElevated, borderColor: CaptainColors.amberGold, cornerRadius: 18, padding: 14) {
+            HStack {
+                Text(language.tr("طلب تغيير الوجهة من الراكب", "Passenger Destination Change"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(CaptainColors.amberGold)
+                Spacer()
+                Text(BaghdadPeriodClock.formatIqd(change.newTotalFareIqd, language: language))
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(CaptainColors.greenBright)
+                    .yabaTabularNumerals()
+            }
+
+            if let drop = change.dropoff {
+                Text(drop.addressAr.isEmpty ? drop.addressEn : drop.addressAr)
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .lineLimit(2)
+            }
+
+            Text(
+                language.tr(
+                    "السعر السابق: \(BaghdadPeriodClock.formatIqd(change.oldFareIqd, language: language)) • الفرق: +\(BaghdadPeriodClock.formatIqd(change.differenceIqd, language: language))",
+                    "Previous: \(BaghdadPeriodClock.formatIqd(change.oldFareIqd, language: language))"
+                )
+            )
+            .font(YabaTypography.labelSmall)
+            .foregroundColor(CaptainColors.textMuted)
+            .yabaTabularNumerals()
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await store.respondDestinationChange(changeId: change.id, accept: false) }
+                } label: {
+                    Text(language.tr("رفض", "Decline"))
+                        .font(YabaTypography.titleSmallBold)
+                        .foregroundColor(CaptainColors.redSoftInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                }
+                .disabled(store.isRespondingDestChange)
+
+                Button {
+                    Task { await store.respondDestinationChange(changeId: change.id, accept: true) }
+                } label: {
+                    Text(language.tr("موافقة على المسار الجديد", "Accept New Route"))
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(CaptainColors.creamDarkInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.cream))
+                }
+                .disabled(store.isRespondingDestChange)
+            }
+        }
+    }
+
+    private var emergencyTerminationSheet: some View {
+        let reasons: [(code: String, ar: String, en: String)] = [
+            ("safety_issue", "مشكلة أمنية أو سلامة شخصية", "Safety threat"),
+            ("vehicle_breakdown", "عطل ميكانيكي يمنع إكمال المسير", "Vehicle breakdown"),
+            ("medical_emergency", "حالة طبية طارئة", "Medical emergency"),
+            ("passenger_misconduct", "سلوك غير مناسب من الراكب", "Passenger misconduct")
+        ]
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(language.tr("إنهاء طارئ للرحلة", "Emergency Trip Termination"))
+                .font(YabaTypography.headlineSmall)
+                .foregroundColor(CaptainColors.redSoftInk)
+
+            ForEach(reasons, id: \.code) { r in
+                Button {
+                    emergencyReasonCode = r.code
+                } label: {
+                    HStack {
+                        Image(systemName: emergencyReasonCode == r.code ? "largecircle.fill.circle" : "circle")
+                            .foregroundColor(emergencyReasonCode == r.code ? CaptainColors.redDanger : CaptainColors.textMuted)
+                        Text(language.tr(r.ar, r.en))
+                            .font(YabaTypography.bodyMediumBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                }
+            }
+
+            TextField(language.tr("تفاصيل إضافية (اختياري)...", "Optional notes..."), text: $emergencyNotes)
+                .font(YabaTypography.bodyMedium)
+                .foregroundColor(CaptainColors.textPrimary)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
+
+            Button {
+                showEmergencyTermSheet = false
+                let code = emergencyReasonCode
+                let notes = emergencyNotes
+                emergencyNotes = ""
+                Task { await store.emergencyTerminateTrip(reasonCode: code, notes: notes) }
+            } label: {
+                Text(language.tr("تأكيد الإنهاء الطارئ", "Confirm Emergency End"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redDanger))
+            }
+        }
+        .padding(20)
+        .background(CaptainColors.surface.ignoresSafeArea())
+        .environment(\.layoutDirection, language.layoutDirection)
+    }
+
+    private func settlementSheet(_ trip: ActiveTripSummary) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    CaptainDarkCard(background: CaptainColors.greenTintBg, borderColor: CaptainColors.greenBorder) {
+                        Text(language.tr("تم إنهاء الرحلة بنجاح ✓", "Trip Completed ✓"))
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .foregroundColor(CaptainColors.greenBright)
+                        Text(BaghdadPeriodClock.formatIqd(trip.fareIqd, language: language))
+                            .font(YabaTypography.displayLarge)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .yabaTabularNumerals()
+                        Text(
+                            trip.paymentMethod == "wallet"
+                                ? language.tr("مدفوعة عبر محفظة الراكب", "Paid via passenger wallet")
+                                : language.tr("نقداً عند الوصول (0% عمولة)", "Cash on arrival (0% commission)")
+                        )
+                        .font(YabaTypography.bodySmall)
+                        .foregroundColor(CaptainColors.textMuted)
+                    }
+
+                    CaptainDarkCard {
+                        Text(language.tr("تقييم الراكب", "Rate Passenger"))
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                        HStack(spacing: 10) {
+                            ForEach(1...5, id: \.self) { star in
+                                Button {
+                                    settlementStars = star
+                                } label: {
+                                    Image(systemName: star <= settlementStars ? "star.fill" : "star")
+                                        .font(.system(size: 24))
+                                        .foregroundColor(star <= settlementStars ? Color(hex: 0xD4AF37) : CaptainColors.textMuted)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        Button(language.tr("إرسال التقييم", "Submit Rating")) {
+                            Task { await store.rateSettlementPassenger(tripId: trip.tripId, stars: settlementStars, comment: nil) }
+                        }
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(CaptainColors.cream)
+                    }
+
+                    if showDisputeBox {
+                        CaptainDarkCard {
+                            TextField(language.tr("اشرح مشكلة الدفع...", "Describe cash dispute..."), text: $settlementDisputeReason)
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.bgDeep))
+                            Button {
+                                let reason = settlementDisputeReason
+                                settlementDisputeReason = ""
+                                Task { await store.disputeSettlementCash(tripId: trip.tripId, reason: reason) }
+                            } label: {
+                                Text(language.tr("إرسال النزاع للدعم", "Send Dispute"))
+                                    .font(YabaTypography.titleSmallBold)
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redDanger))
+                            }
+                            .disabled(settlementDisputeReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+
+                    Button {
+                        Task { await store.confirmSettlementCash(tripId: trip.tripId) }
+                    } label: {
+                        Text(language.tr("تأكيد استلام المبلغ وإغلاق", "Confirm Payment & Close"))
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(CaptainColors.creamDarkInk)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.cream))
+                    }
+                    .disabled(store.isSubmittingSettlement)
+
+                    Button {
+                        showDisputeBox.toggle()
+                    } label: {
+                        Text(language.tr("الإبلاغ عن نزاع بالدفع", "Report Cash Dispute"))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.redSoftInk)
+                    }
+                }
+                .padding(16)
+            }
+            .background(CaptainColors.bgDeep.ignoresSafeArea())
+            .navigationTitle(language.tr("تسوية الرحلة", "Trip Settlement"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 

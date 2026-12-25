@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
 
       - name: Select Xcode (26+)
         run: |
@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Cache Swift Package Manager Dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .spm-cache
@@ -119,6 +119,10 @@ jobs:
             MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Clean Up Temporary Netrc
+        if: always()
+        run: rm -f ~/.netrc
+
   release-testflight:
     name: Archive & Upload YabaCaptain to TestFlight
     runs-on: macos-26
@@ -126,7 +130,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
 
       - name: Select Xcode (26+)
         run: |
@@ -252,7 +256,7 @@ jobs:
           echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
 
       - name: Cache Swift Package Manager Dependencies (Release)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .spm-cache

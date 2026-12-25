@@ -213,23 +213,46 @@ struct CaptainEarningsAndCalendarView: View {
                         .background(Capsule().fill(CaptainColors.card))
                 }
 
-                let days = language.isRTL
-                    ? ["سبت", "أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة"]
-                    : ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
-                HStack(spacing: 8) {
-                    ForEach(days, id: \.self) { day in
-                        VStack(spacing: 8) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(CaptainColors.cardBorder)
-                                .frame(height: 6)
-                            Text(day)
-                                .font(YabaTypography.labelSmall)
-                                .foregroundColor(CaptainColors.textMuted)
+                let chartPoints = Array((store.financialSummary?.dailyChart ?? []).filter { !$0.isFuture }.suffix(7))
+                let maxChartVal = max(1, chartPoints.map(\.grossRevenueIqd).max() ?? 1)
+                if !chartPoints.isEmpty {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        ForEach(chartPoints) { point in
+                            let ratio = CGFloat(point.grossRevenueIqd) / CGFloat(maxChartVal)
+                            let barHeight = max(6, 54 * ratio)
+                            VStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(point.isToday ? CaptainColors.cream : CaptainColors.amberGold.opacity(0.75))
+                                    .frame(height: barHeight)
+                                Text("\(point.day)")
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(point.isToday ? CaptainColors.cream : CaptainColors.textMuted)
+                                    .yabaTabularNumerals()
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
                     }
+                    .frame(height: 82, alignment: .bottom)
+                    .padding(.top, 4)
+                } else {
+                    let days = language.isRTL
+                        ? ["سبت", "أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة"]
+                        : ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]
+                    HStack(spacing: 8) {
+                        ForEach(days, id: \.self) { day in
+                            VStack(spacing: 8) {
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(CaptainColors.cardBorder)
+                                    .frame(height: 6)
+                                Text(day)
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(CaptainColors.textMuted)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
-                .padding(.top, 4)
 
                 Text(
                     language.tr(

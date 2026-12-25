@@ -255,6 +255,18 @@ public enum BaghdadPeriodClock {
         }
     }
 
+    public static func formatCountdownMMSS(_ totalSeconds: Int) -> String {
+        let clamped = max(0, totalSeconds)
+        let hours = clamped / 3600
+        let minutes = (clamped % 3600) / 60
+        let seconds = clamped % 60
+        if hours > 0 {
+            return String(format: "%02d:%02d:%02d", locale: Locale(identifier: "en_US_POSIX"), hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", locale: Locale(identifier: "en_US_POSIX"), minutes, seconds)
+    }
+    }
+
     public static func walletKindLabel(_ kind: String?, language: YabaAppLanguage) -> String {
         switch kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "ride_earning": return language.tr("إيراد رحلة", "Ride earning", "داهاتی گەشت")
@@ -832,7 +844,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
             ?? c.decodeNonBlankStringIfPresent(forKey: .classCodeAlt)
             ?? "taxi"
         self.classCode = cls
-        self.classNameAr = c.decodeNonBlankStringIfPresent(forKey: .classNameAr) ?? (cls == "eco" ? "أوفر" : "تكسي")
+        self.classNameAr = c.decodeNonBlankStringIfPresent(forKey: .classNameAr) ?? ((cls == "economy" || cls == "eco") ? "أوفر" : "تكسي")
         self.classNameEn = c.decodeNonBlankStringIfPresent(forKey: .classNameEn) ?? cls.capitalized
         self.passengerCount = max(1, c.decodeFlexibleIntIfPresent(forKey: .passengerCount) ?? 1)
         self.approxLat = c.decodeFlexibleDoubleIfPresent(forKey: .approxLat)

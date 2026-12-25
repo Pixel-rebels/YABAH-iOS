@@ -377,15 +377,15 @@ struct CaptainPortalView: View {
                             .foregroundColor(CaptainColors.textMuted)
 
                         let approvedCodes = Set(store.radarClasses.classes.map(\.code))
-                        let allClasses: [(code: String, ar: String, en: String)] = [
-                            ("eco", "أوفر", "Eco"),
-                            ("taxi", "تكسي", "Taxi"),
-                            ("comfort", "مريح", "Comfort"),
-                            ("family", "عائلي", "Family")
+                        let allClasses: [(code: String, altCode: String?, ar: String, en: String)] = [
+                            ("economy", "eco", "أوفر", "Economy"),
+                            ("taxi", nil, "تكسي", "Taxi"),
+                            ("comfort", nil, "مريح", "Comfort"),
+                            ("family", nil, "عائلي", "Family")
                         ]
                         HStack(spacing: 8) {
                             ForEach(allClasses, id: \.code) { item in
-                                let active = approvedCodes.contains(item.code)
+                                let active = approvedCodes.contains(item.code) || item.altCode.map { approvedCodes.contains($0) } == true
                                 Text(language.tr(item.ar, item.en))
                                     .font(YabaTypography.labelMediumBold)
                                     .foregroundColor(active ? CaptainColors.textPrimary : CaptainColors.textMuted.opacity(0.45))

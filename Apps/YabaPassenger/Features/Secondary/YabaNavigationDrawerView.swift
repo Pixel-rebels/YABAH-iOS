@@ -179,6 +179,20 @@ struct YabaNavigationDrawerView: View {
                     }
 
                     drawerItem(
+                        icon: "wallet.pass.fill",
+                        label: language.tr("المحفظة والرصيد", "Wallet & Balance")
+                    ) {
+                        onSelectRoute(.wallet)
+                    }
+
+                    drawerItem(
+                        icon: "tag.fill",
+                        label: language.tr("العروض وأكواد الخصم", "Promos & VIP Discounts")
+                    ) {
+                        onSelectRoute(.promos)
+                    }
+
+                    drawerItem(
                         icon: "bell.fill",
                         label: language.tr("الإشعارات", "Notifications"),
                         badgeCount: unreadNotificationsCount

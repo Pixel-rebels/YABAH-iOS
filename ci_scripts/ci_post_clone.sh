@@ -80,16 +80,23 @@ else
   echo "==> Skipping ~/.netrc setup (MAPBOX_DOWNLOADS_TOKEN is not set)"
 fi
 
-# 4. Inject MAPBOX_ACCESS_TOKEN into YabaPassenger Info.plist when present.
+# 4. Inject MAPBOX_ACCESS_TOKEN into both Info.plists when present.
 # project.yml defines MAPBOX_ACCESS_TOKEN: "" by default, which overrides env vars in $(MAPBOX_ACCESS_TOKEN).
-PASSENGER_INFO_PLIST="Apps/YabaPassenger/Info.plist"
-if [ -n "${MAPBOX_ACCESS_TOKEN:-}" ]; then
-  echo "==> Injecting MAPBOX_ACCESS_TOKEN into $PASSENGER_INFO_PLIST"
-  if /usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$PASSENGER_INFO_PLIST" >/dev/null 2>&1; then
-    /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" "$PASSENGER_INFO_PLIST"
-  else
-    /usr/libexec/PlistBuddy -c "Add :MBXAccessToken string $MAPBOX_ACCESS_TOKEN" "$PASSENGER_INFO_PLIST"
+inject_mapbox_token() {
+  local plist_path="$1"
+  if [ -f "$plist_path" ]; then
+    echo "==> Injecting MAPBOX_ACCESS_TOKEN into $plist_path"
+    if /usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$plist_path" >/dev/null 2>&1; then
+      /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" "$plist_path"
+    else
+      /usr/libexec/PlistBuddy -c "Add :MBXAccessToken string $MAPBOX_ACCESS_TOKEN" "$plist_path"
+    fi
   fi
+}
+
+if [ -n "${MAPBOX_ACCESS_TOKEN:-}" ]; then
+  inject_mapbox_token "Apps/YabaPassenger/Info.plist"
+  inject_mapbox_token "Apps/YabaCaptain/Info.plist"
 else
   echo "==> Skipping MBXAccessToken injection (MAPBOX_ACCESS_TOKEN is not set)"
 fi

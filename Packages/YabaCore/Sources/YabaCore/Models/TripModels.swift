@@ -1213,6 +1213,15 @@ public enum YabaDateParser {
 
         let standard = ISO8601DateFormatter()
         standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
+        if let d = standard.date(from: raw) { return d }
+
+        let fallbackFormats = ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss"]
+        for pattern in fallbackFormats {
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = pattern
+            if let d = df.date(from: raw) { return d }
+        }
+        return nil
     }
 }

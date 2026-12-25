@@ -3,6 +3,7 @@ import Foundation
 import os
 import SwiftUI
 import UIKit
+import UserNotifications
 import YabaCore
 
 private let captainStoreLogger = Logger(subsystem: "Captain.Yaba.Taxi", category: "Store")
@@ -61,9 +62,13 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var is3DMapEnabled: Bool = UserDefaults.standard.object(forKey: "yaba_cap_3d_map") as? Bool ?? false {
         didSet { UserDefaults.standard.set(is3DMapEnabled, forKey: "yaba_cap_3d_map") }
     }
-    @Published var selectedQuickFilter: String = "all" // "all", "eco", "taxi"
+    @Published var selectedQuickFilter: String = "all" // "all", "economy", "taxi"
     @Published var returnToHomeEnabled: Bool = false
     @Published var returnHomeUsageCount: Int = 2
+    @Published var returnHomeDestinationZone: String = UserDefaults.standard.string(forKey: "yaba_cap_home_zone") ?? "المنصور" {
+        didSet { UserDefaults.standard.set(returnHomeDestinationZone, forKey: "yaba_cap_home_zone") }
+    }
+    @Published var dismissedRadarTripIds: Set<String> = []
     @Published var showYearCountdownBanner: Bool = true
     @Published var showMapAppearanceCard: Bool = false
     @Published var showRadarClassesSheet: Bool = false
@@ -96,7 +101,7 @@ final class CaptainStore: NSObject, ObservableObject {
         seatCount: 4,
         allSelected: true,
         classes: [
-            RadarClassOption(code: "eco", nameAr: "أوفر", nameEn: "Eco", maxPassengers: 4, selected: true),
+            RadarClassOption(code: "economy", nameAr: "أوفر", nameEn: "Economy", maxPassengers: 4, selected: true),
             RadarClassOption(code: "taxi", nameAr: "تكسي", nameEn: "Taxi", maxPassengers: 4, selected: true)
         ]
     )
@@ -104,6 +109,12 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var isSavingRadarClasses: Bool = false
     @Published var isAcceptingTripId: String?
     @Published var activeTrip: ActiveTripSummary?
+    @Published var pendingSettlementTrip: ActiveTripSummary?
+    @Published var isSubmittingSettlement: Bool = false
+    @Published var isRespondingDestChange: Bool = false
+    @Published var isSubmittingTripSafetyAction: Bool = false
+    @Published var activeRestriction: CaptainTemporaryRestriction?
+    @Published var isSubmittingAppeal: Bool = false
     @Published var tripChatMessages: [TripChatMessage] = []
     @Published var isSendingTripChat: Bool = false
 
@@ -215,14 +226,17 @@ final class CaptainStore: NSObject, ObservableObject {
     let config: YabaConfig
     let apiClient: ApiClient
     let realtimeClient: PhoenixWebSocketClient
+    let chatRealtimeClient: TripChatRealtimeClient
 
     private var locationManager: CLLocationManager?
     private var radarPollingTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var tripRealtimeTask: Task<Void, Never>?
+    private var tripChatRealtimeTask: Task<Void, Never>?
     private var isBootstrapping = false
     private var isUpdatingLocation = false
     private var lastStatusRefreshAt: Date?
+    private let pushDeviceIdKey = "yaba_captain_push_device_id"
 
     override init() {
         let cfg = YabaConfig(
@@ -234,6 +248,10 @@ final class CaptainStore: NSObject, ObservableObject {
         self.config = cfg
         self.apiClient = client
         self.realtimeClient = PhoenixWebSocketClient(
+            config: cfg,
+            authInterceptor: client.authInterceptor
+        )
+        self.chatRealtimeClient = TripChatRealtimeClient(
             config: cfg,
             authInterceptor: client.authInterceptor
         )
@@ -294,12 +312,8 @@ final class CaptainStore: NSObject, ObservableObject {
             rootGate = .banned(phone: phone, reasonAr: reasonAr)
         case .pendingDeletion(_, let remainingDays, let scheduledFor):
             rootGate = .pendingDeletion(remainingDays: remainingDays, scheduledFor: scheduledFor)
-        case .serviceUnavailable(let reasonAr, let hasSavedSession):
-            if hasSavedSession, let cached = await apiClient.currentSession() {
-                await activateAuthenticatedSession(cached)
-            } else {
-                rootGate = .offline(reasonAr: reasonAr)
-            }
+        case .serviceUnavailable(let reasonAr, _):
+            rootGate = .offline(reasonAr: reasonAr)
         case .authenticated(let session):
             await activateAuthenticatedSession(session)
         }
@@ -334,6 +348,7 @@ final class CaptainStore: NSObject, ObservableObject {
         }
         rootGate = .authenticated
         requestLocationUpdates()
+        requestPushAuthorizationIfNeeded()
         startPresenceHeartbeatLoop()
         await refreshAllCoreData()
         startRadarLoop()
@@ -420,7 +435,11 @@ final class CaptainStore: NSObject, ObservableObject {
         async let tierTask: () = refreshTierStatus()
         async let vipTask: () = refreshVipStatus()
         async let summaryTask: () = loadFinancialSummary()
-        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, vipTask, summaryTask)
+        async let enforcementTask: () = loadEnforcementAndViolations()
+        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, vipTask, summaryTask, enforcementTask)
+        if isOnline {
+            await loadDemandHotspots()
+        }
     }
 
     func refreshVipStatus() async {
@@ -446,6 +465,9 @@ final class CaptainStore: NSObject, ObservableObject {
         do {
             let status = try await apiClient.fetchCaptainStatus()
             profileStatus = status
+            if let rest = status.temporaryRestriction {
+                activeRestriction = rest
+            }
             if !isTogglingOnline {
                 isOnline = status.isOnline && !(status.temporaryRestriction?.isActive ?? false)
             }
@@ -474,11 +496,30 @@ final class CaptainStore: NSObject, ObservableObject {
             activeTrip = nil
             tripRealtimeTask?.cancel()
             tripRealtimeTask = nil
+            tripChatRealtimeTask?.cancel()
+            tripChatRealtimeTask = nil
         }
     }
 
     func toggleOnline(_ desiredOnline: Bool) async {
         guard !isTogglingOnline else { return }
+        if desiredOnline {
+            if activeRestriction?.isActive == true {
+                showToast(
+                    language.tr("حسابك مقيد مؤقتاً ولا يمكنك استقبال طلبات حالياً.", "Your account is temporarily restricted from going online."),
+                    isError: true
+                )
+                return
+            }
+            guard hasGpsFix else {
+                requestLocationUpdates()
+                showToast(
+                    language.tr("يرجى تفعيل الموقع (GPS) أولاً قبل الاتصال بالرادار.", "Waiting for a valid GPS location fix before going online."),
+                    isError: true
+                )
+                return
+            }
+        }
         isTogglingOnline = true
         defer { isTogglingOnline = false }
         CaptainSoundManager.shared.playInteractiveTap()
@@ -507,11 +548,24 @@ final class CaptainStore: NSObject, ObservableObject {
         }
     }
 
+    func dismissRadarRequest(_ tripId: String) {
+        dismissedRadarTripIds.insert(tripId)
+        radarSnapshot = RadarSnapshot(
+            requests: radarSnapshot.requests.filter { $0.tripId != tripId },
+            radiusM: radarSnapshot.radiusM,
+            restricted: radarSnapshot.restricted,
+            restriction: radarSnapshot.restriction
+        )
+        if selectedRadarRequestId == tripId {
+            selectedRadarRequestId = radarSnapshot.requests.first?.tripId
+        }
+    }
+
     func refreshRadar() async {
         guard isOnline else { return }
         let filterCodes: [String]? = {
             switch selectedQuickFilter {
-            case "eco": return ["eco"]
+            case "economy", "eco": return ["economy"]
             case "taxi": return ["taxi"]
             default:
                 let sel = radarClasses.selectedCodes
@@ -521,11 +575,31 @@ final class CaptainStore: NSObject, ObservableObject {
         do {
             let prevIds = Set(radarSnapshot.requests.map(\.tripId))
             let snap = try await apiClient.fetchRadarRequests(classCodes: filterCodes)
-            radarSnapshot = snap
+            var visible = snap.requests.filter { !dismissedRadarTripIds.contains($0.tripId) }
+            if returnToHomeEnabled {
+                let targetZone = returnHomeDestinationZone.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !targetZone.isEmpty {
+                    let homeMatches = visible.filter {
+                        ($0.dropoffArea ?? "").localizedCaseInsensitiveContains(targetZone)
+                    }
+                    if !homeMatches.isEmpty {
+                        visible = homeMatches
+                    }
+                }
+            }
+            radarSnapshot = RadarSnapshot(
+                requests: visible,
+                radiusM: snap.radiusM,
+                restricted: snap.restricted,
+                restriction: snap.restriction
+            )
+            if let restriction = snap.restriction {
+                activeRestriction = restriction
+            }
             lastAreaUpdatedTime = BaghdadPeriodClock.currentTimeHHMM()
             if snap.restricted {
                 isOnline = false
-            } else if let firstNew = snap.requests.first(where: { !prevIds.contains($0.tripId) }) {
+            } else if let firstNew = visible.first(where: { !prevIds.contains($0.tripId) }) {
                 CaptainSoundManager.shared.playIncomingTripAlert(dedupTripId: firstNew.tripId)
             }
         } catch {
@@ -596,16 +670,127 @@ final class CaptainStore: NSObject, ObservableObject {
             if let updated, updated.stage.isActive {
                 activeTrip = updated
             } else {
-                await refreshActiveTrip()
                 if action == "complete" {
+                    pendingSettlementTrip = updated ?? trip
                     CaptainSoundManager.shared.playTripCompleted()
                     await loadFinancialSummary()
                 }
+                await refreshActiveTrip()
             }
         } catch let apiError as ApiError {
             showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
         } catch {
             showToast(language.tr("تعذر تنفيذ العملية على الرحلة.", "Could not update trip."), isError: true)
+        }
+    }
+
+    func respondDestinationChange(changeId: String, accept: Bool, declineReason: String? = nil) async {
+        guard !isRespondingDestChange else { return }
+        isRespondingDestChange = true
+        defer { isRespondingDestChange = false }
+        CaptainSoundManager.shared.playInteractiveTap()
+        do {
+            let updated = try await apiClient.respondCaptainDestinationChange(
+                changeId: changeId,
+                accept: accept,
+                declineReason: declineReason
+            )
+            if let updated, updated.stage.isActive {
+                activeTrip = updated
+            } else {
+                await refreshActiveTrip()
+            }
+            showToast(
+                accept
+                    ? language.tr("تمت الموافقة على تغيير الوجهة ✓", "Destination change accepted ✓")
+                    : language.tr("تم رفض تغيير الوجهة", "Destination change declined")
+            )
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر الرد على تغيير الوجهة.", "Could not respond to destination change."), isError: true)
+        }
+    }
+
+    func confirmSettlementCash(tripId: String) async {
+        guard !isSubmittingSettlement else { return }
+        isSubmittingSettlement = true
+        defer { isSubmittingSettlement = false }
+        do {
+            _ = try await apiClient.confirmCashCollection(tripId: tripId)
+            pendingSettlementTrip = nil
+            await loadFinancialSummary()
+            showToast(language.tr("تم تأكيد استلام الأجرة ✓", "Cash collection confirmed ✓"))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر تأكيد استلام النقد.", "Could not confirm cash receipt."), isError: true)
+        }
+    }
+
+    func disputeSettlementCash(tripId: String, reason: String) async {
+        guard !isSubmittingSettlement else { return }
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSubmittingSettlement = true
+        defer { isSubmittingSettlement = false }
+        do {
+            _ = try await apiClient.reportCashDispute(tripId: tripId, reason: trimmed)
+            pendingSettlementTrip = nil
+            showToast(language.tr("تم فتح بلاغ نزاع مالي للدعم ✓", "Cash dispute ticket submitted ✓"))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر إرسال النزاع.", "Could not report dispute."), isError: true)
+        }
+    }
+
+    func rateSettlementPassenger(tripId: String, stars: Int, comment: String?) async {
+        do {
+            try await apiClient.rateCompletedTrip(tripId: tripId, stars: stars, comment: comment)
+            showToast(language.tr("شكراً لتقييمك الراكب ✓", "Passenger rating submitted ✓"))
+        } catch {
+            // Non-blocking feedback
+        }
+    }
+
+    func completeEarlyTermination() async {
+        guard let trip = activeTrip, !isSubmittingTripSafetyAction else { return }
+        isSubmittingTripSafetyAction = true
+        defer { isSubmittingTripSafetyAction = false }
+        do {
+            let updated = try await apiClient.completeCaptainEarlyTermination(tripId: trip.tripId)
+            pendingSettlementTrip = updated ?? trip
+            CaptainSoundManager.shared.playTripCompleted()
+            await refreshActiveTrip()
+            await loadFinancialSummary()
+            showToast(language.tr("تم إنهاء الرحلة مبكراً وحفظ التسوية.", "Early termination completed."))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر إتمام الإنهاء المبكر.", "Could not complete early dropoff."), isError: true)
+        }
+    }
+
+    func emergencyTerminateTrip(reasonCode: String, notes: String? = nil) async {
+        guard let trip = activeTrip, !isSubmittingTripSafetyAction else { return }
+        isSubmittingTripSafetyAction = true
+        defer { isSubmittingTripSafetyAction = false }
+        do {
+            _ = try await apiClient.captainEmergencyTerminateTrip(
+                tripId: trip.tripId,
+                reasonCode: reasonCode,
+                notes: notes,
+                latitude: hasGpsFix ? captainCoordinate.latitude : nil,
+                longitude: hasGpsFix ? captainCoordinate.longitude : nil
+            )
+            await refreshActiveTrip()
+            await loadEnforcementAndViolations()
+            showToast(language.tr("تم تنفيذ الإنهاء الطارئ وإشعار الدعم.", "Emergency termination sent."))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر تنفيذ الإنهاء الطارئ.", "Could not submit emergency termination."), isError: true)
         }
     }
 
@@ -1143,9 +1328,7 @@ final class CaptainStore: NSObject, ObservableObject {
             captainProfileDraft.applicationStatus = "submitted"
             await refreshCaptainStatus()
             await loadDocuments()
-            tierStatus = CaptainTierStatusResponse()
-        vipStatus = UserVipStatus(role: "captain")
-        showOnboardingWizardSheet = false
+            showOnboardingWizardSheet = false
             showToast(language.tr("تم إرسال طلب الكابتن للمراجعة الإدارية بنجاح ✓", "Captain application submitted for review ✓"))
         } catch let apiError as ApiError {
             captainStoreLogger.error("submitCaptainApplication failed: \(apiError.localizedDescription, privacy: .public)")
@@ -1245,23 +1428,34 @@ final class CaptainStore: NSObject, ObservableObject {
 
     func submitSubscriptionRequest() async {
         guard let plan = subscriptionPlans.first(where: { $0.id == selectedPlanId }) ?? subscriptionPlans.first,
-              let receiptData = selectedReceiptData,
               let session = currentSession else {
+            return
+        }
+        let vip = vipStatus
+        let effectiveDiscountPct = (vip.currentLevel == 10 && vip.monthlyCaptainInvites >= 5) ? 100 : vip.captainSubDiscountPct
+        let finalAmountIqd = max(0, plan.priceIqd - (plan.priceIqd * effectiveDiscountPct) / 100)
+        if finalAmountIqd > 0 && selectedReceiptData == nil {
             return
         }
         isSubmittingSubscription = true
         defer { isSubmittingSubscription = false }
         do {
-            let uploadedPath = try await apiClient.uploadCaptainSubscriptionReceipt(
-                data: receiptData,
-                fileExtension: selectedReceiptExt,
-                contentType: selectedReceiptMime
-            )
+            let uploadedPath: String
+            if let receiptData = selectedReceiptData {
+                uploadedPath = try await apiClient.uploadCaptainSubscriptionReceipt(
+                    data: receiptData,
+                    fileExtension: selectedReceiptExt,
+                    contentType: selectedReceiptMime
+                )
+            } else {
+                uploadedPath = "vip10-free-referral/\(session.userId)/\(Int(Date().timeIntervalSince1970))"
+            }
             let row = SubmitSubscriptionRequestRow(
                 captainId: session.userId,
                 plan: plan,
                 receiptObjectPath: uploadedPath,
-                providerReference: CaptainSubscriptionRules.cleanReference(transferReferenceInput)
+                providerReference: CaptainSubscriptionRules.cleanReference(transferReferenceInput),
+                discountedAmountIqd: finalAmountIqd
             )
             latestSubscriptionRequest = try await apiClient.submitSubscriptionRequest(row)
             selectedReceiptData = nil
@@ -1302,6 +1496,43 @@ final class CaptainStore: NSObject, ObservableObject {
         if let snap = try? await apiClient.fetchCaptainEnforcementSnapshot() {
             violations = snap.violations
             appeals = snap.appeals
+            activeRestriction = snap.restriction ?? profileStatus?.temporaryRestriction
+        }
+    }
+
+    func submitEnforcementAppeal(restrictionId: String, tripId: String? = nil, reasonText: String) async {
+        let trimmed = reasonText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSubmittingAppeal else { return }
+        isSubmittingAppeal = true
+        defer { isSubmittingAppeal = false }
+        do {
+            try await apiClient.submitCaptainEnforcementAppeal(
+                restrictionId: restrictionId,
+                tripId: tripId,
+                reasonText: trimmed
+            )
+            await loadEnforcementAndViolations()
+            showToast(language.tr("تم إرسال الاعتراض للإدارة ✓", "Appeal submitted for review ✓"))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر إرسال الاعتراض.", "Could not submit appeal."), isError: true)
+        }
+    }
+
+    func updateLostItemStatus(itemId: String, status: String, returnNote: String? = nil) async {
+        do {
+            try await apiClient.updateCaptainLostItemStatus(
+                itemId: itemId,
+                status: status,
+                returnNote: returnNote
+            )
+            await loadLostItems()
+            showToast(language.tr("تم تحديث حالة الغرض ✓", "Lost item status updated ✓"))
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+        } catch {
+            showToast(language.tr("تعذر تحديث حالة الغرض.", "Could not update lost item status."), isError: true)
         }
     }
 
@@ -1440,6 +1671,61 @@ final class CaptainStore: NSObject, ObservableObject {
                 }
             }
         }
+        tripChatRealtimeTask?.cancel()
+        tripChatRealtimeTask = Task { [weak self] in
+            guard let self else { return }
+            let chatStream = await self.chatRealtimeClient.watchChat(tripId: tripId)
+            for await chatEvent in chatStream {
+                if Task.isCancelled { break }
+                switch chatEvent {
+                case .newMessage, .subscribed:
+                    await self.loadTripChatMessages()
+                case .typing, .disconnected:
+                    break
+                }
+            }
+        }
+    }
+
+    func requestPushAuthorizationIfNeeded() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            Task { @MainActor in
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    func registerPushToken(_ token: String) async {
+        guard currentSession != nil, !token.isEmpty else { return }
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let req = RegisterPushDeviceRequest(
+            deviceToken: token,
+            appType: .captain,
+            deviceLabel: UIDevice.current.name,
+            appVersion: appVersion,
+            notificationsPermitted: true
+        )
+        if let deviceId = try? await apiClient.registerPushDevice(req), !deviceId.isEmpty {
+            UserDefaults.standard.set(deviceId, forKey: pushDeviceIdKey)
+        }
+    }
+
+    func refreshMaintenanceOnForeground() async {
+        if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode),
+           maint.isActive || maint.updateRequired {
+            if maint.isActive {
+                rootGate = .maintenance(
+                    titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
+                    messageAr: language == .english ? maint.messageEn : maint.messageAr
+                )
+            } else if maint.updateRequired {
+                rootGate = .forceUpdate(
+                    messageAr: language == .english ? maint.messageEn : maint.messageAr,
+                    storeUrl: maint.updateUrl
+                )
+            }
+        }
     }
 
     private func stopBackgroundLoops() {
@@ -1449,6 +1735,8 @@ final class CaptainStore: NSObject, ObservableObject {
         heartbeatTask = nil
         tripRealtimeTask?.cancel()
         tripRealtimeTask = nil
+        tripChatRealtimeTask?.cancel()
+        tripChatRealtimeTask = nil
     }
 
     func requestLocationUpdates() {

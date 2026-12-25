@@ -4,12 +4,22 @@ import UserNotifications
 import YabaCore
 
 final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    weak var captainStore: CaptainStore?
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hexToken = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
+        guard !hexToken.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            await self?.captainStore?.registerPushToken(hexToken)
+        }
     }
 
     func userNotificationCenter(
@@ -52,7 +62,7 @@ struct YabaCaptainApp: App {
                                 .frame(width: min(320, UIScreen.main.bounds.width * 0.82))
                             Spacer(minLength: 0)
                         }
-                        .transition(.move(edge: store.language.isRTL ? .leading : .trailing))
+                        .transition(.move(edge: .leading))
                         .zIndex(20)
                     }
 
@@ -71,11 +81,15 @@ struct YabaCaptainApp: App {
                 }
                 .animation(DesignSystem.Motion.sheetSpring, value: store.isDrawerOpen)
                 .task {
+                    appDelegate.captainStore = store
                     await store.bootstrap()
                 }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active, case .authenticated = store.rootGate {
-                        Task { await store.refreshCaptainStatusIfStale() }
+                        Task {
+                            await store.refreshCaptainStatusIfStale()
+                            await store.refreshMaintenanceOnForeground()
+                        }
                     }
                 }
             }

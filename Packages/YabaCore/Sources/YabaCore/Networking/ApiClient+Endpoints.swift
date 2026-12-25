@@ -136,9 +136,14 @@ public extension ApiClient {
             ),
             requireUserToken: true
         )
+        let resolvedUserId = (authResponse.user?.id ?? existing?.userId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanToken = authResponse.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanToken.isEmpty, !resolvedUserId.isEmpty else {
+            throw ApiError.invalidSession
+        }
         let session = UserSession(
-            userId: authResponse.user?.id ?? existing?.userId ?? "",
-            accessToken: authResponse.accessToken,
+            userId: resolvedUserId,
+            accessToken: cleanToken,
             refreshToken: authResponse.refreshToken ?? existing?.refreshToken,
             fullName: authResponse.user?.userMetadata?.fullName ?? existing?.fullName ?? "",
             phoneE164: normalized,

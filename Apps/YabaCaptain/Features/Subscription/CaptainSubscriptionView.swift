@@ -206,8 +206,8 @@ struct CaptainSubscriptionView: View {
 
                         Text(
                             language.tr(
-                                "المبلغ: \(BaghdadPeriodClock.formatIqd(fallbackPrice, language: language))",
-                                "Amount: \(BaghdadPeriodClock.formatIqd(fallbackPrice, language: language))"
+                                "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
+                                "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
                             )
                         )
                         .font(YabaTypography.titleSmallExtraBold)
@@ -285,7 +285,8 @@ struct CaptainSubscriptionView: View {
 
                         let planLabel = selectedPlan.map { language.tr($0.nameAr, $0.nameEn) }
                             ?? language.tr("الاشتراك الشهري لكابتن يابه", "Captain Monthly Subscription")
-                        let canSubmit = store.selectedReceiptData != nil && !store.isSubmittingSubscription
+                        let netPrice = effectiveSubPrice(base: fallbackPrice)
+                        let canSubmit = (netPrice == 0 || store.selectedReceiptData != nil) && !store.isSubmittingSubscription
 
                         Button {
                             Task { await store.submitSubscriptionRequest() }
@@ -365,6 +366,12 @@ struct CaptainSubscriptionView: View {
                 }
             }
         }
+    }
+
+    private func effectiveSubPrice(base: Int) -> Int {
+        let vip = store.vipStatus
+        let effectiveDiscountPct = (vip.currentLevel == 10 && vip.monthlyCaptainInvites >= 5) ? 100 : vip.captainSubDiscountPct
+        return max(0, base - (base * effectiveDiscountPct) / 100)
     }
 
     private func stepHeader(number: String, title: String) -> some View {

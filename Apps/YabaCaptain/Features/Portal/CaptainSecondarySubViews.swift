@@ -327,6 +327,7 @@ struct CaptainVehicleAndProfileView: View {
 struct CaptainViolationsView: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
+    @State private var appealReason: String = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -342,18 +343,103 @@ struct CaptainViolationsView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    CaptainDarkCard(background: CaptainColors.greenTintBg, borderColor: CaptainColors.greenBorder) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(CaptainColors.greenBright)
-                                .font(.system(size: 24))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(language.tr("حسابك خالٍ من أي إيقاف مؤقت", "No active restrictions"))
+                    if let rest = store.activeRestriction, rest.isActive {
+                        CaptainDarkCard(background: CaptainColors.redBg, borderColor: CaptainColors.redDanger.opacity(0.75)) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(CaptainColors.redDanger)
+                                    .font(.system(size: 24))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(language.tr("تقييد مؤقت فعّال (المستوى \(rest.levelNumber))", "Active Restriction (Level \(rest.levelNumber))"))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                    Text(rest.reasonAr ?? rest.reasonCode ?? language.tr("مخالفة قواعد الرحلات", "Policy violation"))
+                                        .font(YabaTypography.bodySmall)
+                                        .foregroundColor(CaptainColors.redSoftInk)
+                                }
+                                Spacer()
+                                Text(BaghdadPeriodClock.formatCountdownMMSS(max(0, rest.remainingSeconds)))
                                     .font(YabaTypography.titleSmallExtraBold)
-                                    .foregroundColor(CaptainColors.textPrimary)
-                                Text(language.tr("شكراً لالتزامك بقواعد الرحلات في يابه.", "Thank you for following YABA rules."))
-                                    .font(YabaTypography.bodySmall)
-                                    .foregroundColor(CaptainColors.textMuted)
+                                    .foregroundColor(CaptainColors.amberGold)
+                                    .yabaTabularNumerals()
+                            }
+
+                            TextField(
+                                language.tr("اكتب سبب الاعتراض أو التوضيح للإدارة...", "Write appeal reason for admin review..."),
+                                text: $appealReason
+                            )
+                            .font(YabaTypography.bodyMedium)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.bgDeep))
+
+                            Button {
+                                let text = appealReason
+                                appealReason = ""
+                                Task {
+                                    await store.submitEnforcementAppeal(
+                                        restrictionId: rest.id,
+                                        tripId: rest.tripId,
+                                        reasonText: text
+                                    )
+                                }
+                            } label: {
+                                Text(
+                                    store.isSubmittingAppeal
+                                        ? language.tr("جاري الإرسال...", "Submitting...")
+                                        : language.tr("تقديم اعتراض رسمي", "Submit Official Appeal")
+                                )
+                                .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(CaptainColors.creamDarkInk)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.cream))
+                            }
+                            .disabled(store.isSubmittingAppeal || appealReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    } else {
+                        CaptainDarkCard(background: CaptainColors.greenTintBg, borderColor: CaptainColors.greenBorder) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(CaptainColors.greenBright)
+                                    .font(.system(size: 24))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(language.tr("حسابك خالٍ من أي إيقاف مؤقت", "No active restrictions"))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                    Text(language.tr("شكراً لالتزامك بقواعد الرحلات في يابه.", "Thank you for following YABA rules."))
+                                        .font(YabaTypography.bodySmall)
+                                        .foregroundColor(CaptainColors.textMuted)
+                                }
+                            }
+                        }
+                    }
+
+                    if !store.appeals.isEmpty {
+                        CaptainDarkCard {
+                            Text(language.tr("طلبات الاعتراض (\(store.appeals.count))", "Appeals (\(store.appeals.count))"))
+                                .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                            ForEach(store.appeals) { appeal in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(appeal.reasonText)
+                                            .font(YabaTypography.bodyMediumBold)
+                                            .foregroundColor(CaptainColors.textPrimary)
+                                        Spacer()
+                                        Text(appeal.status)
+                                            .font(YabaTypography.labelSmallBold)
+                                            .foregroundColor(CaptainColors.amberGold)
+                                    }
+                                    if let reply = appeal.adminResponseAr, !reply.isEmpty {
+                                        Text(reply)
+                                            .font(YabaTypography.bodySmall)
+                                            .foregroundColor(CaptainColors.greenBright)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
                             }
                         }
                     }
@@ -579,6 +665,7 @@ struct CaptainLostItemsSheet: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
     @State private var itemDescription = ""
+    @State private var tripIdInput = ""
 
     var body: some View {
         NavigationStack {
@@ -588,13 +675,27 @@ struct CaptainLostItemsSheet: View {
                         Text(language.tr("الإبلاغ عن غرض مفقود في المركبة", "Report Found Item in Vehicle"))
                             .font(YabaTypography.titleSmallExtraBold)
                             .foregroundColor(CaptainColors.textPrimary)
+                        TextField(language.tr("رقم الرحلة (اختياري)", "Trip ID (optional)"), text: $tripIdInput)
+                            .font(YabaTypography.bodyMedium)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
                         TextField(language.tr("وصف الغرض (مثلاً: هاتف أو محفظة)", "Item description"), text: $itemDescription)
+                            .font(YabaTypography.bodyMedium)
+                            .foregroundColor(CaptainColors.textPrimary)
                             .padding(12)
                             .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.bgDeep))
                         Button {
                             let desc = itemDescription
+                            let cleanTrip = tripIdInput.trimmingCharacters(in: .whitespacesAndNewlines)
                             itemDescription = ""
-                            Task { await store.reportFoundItem(description: desc) }
+                            tripIdInput = ""
+                            Task {
+                                await store.reportFoundItem(
+                                    description: desc,
+                                    tripId: cleanTrip.isEmpty ? nil : cleanTrip
+                                )
+                            }
                         } label: {
                             Text(language.tr("إرسال البلاغ", "Submit Report"))
                                 .font(YabaTypography.titleSmallExtraBold)
@@ -608,12 +709,36 @@ struct CaptainLostItemsSheet: View {
 
                     ForEach(store.lostItems) { item in
                         CaptainDarkCard {
-                            Text(item.itemDescription)
-                                .font(YabaTypography.bodyMediumBold)
-                                .foregroundColor(CaptainColors.textPrimary)
-                            Text(item.status)
-                                .font(YabaTypography.labelSmallBold)
-                                .foregroundColor(CaptainColors.cream)
+                            HStack {
+                                Text(item.itemDescription)
+                                    .font(YabaTypography.bodyMediumBold)
+                                    .foregroundColor(CaptainColors.textPrimary)
+                                Spacer()
+                                Text(localizedLostStatus(item.status))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.cream)
+                            }
+                            if let code = item.tripShortCode, !code.isEmpty {
+                                Text(language.tr("الرحلة: \(code)", "Trip: \(code)"))
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(CaptainColors.textMuted)
+                            }
+                            HStack(spacing: 8) {
+                                if item.status.uppercased() != "RETURNED" {
+                                    if item.status.uppercased() != "RETURN_ARRANGED" {
+                                        Button(language.tr("تحديد موعد التسليم", "Arrange Return")) {
+                                            Task { await store.updateLostItemStatus(itemId: item.id, status: "RETURN_ARRANGED") }
+                                        }
+                                        .font(YabaTypography.labelSmallBold)
+                                        .foregroundColor(CaptainColors.amberGold)
+                                    }
+                                    Button(language.tr("تم التسليم للراكب ✓", "Returned ✓")) {
+                                        Task { await store.updateLostItemStatus(itemId: item.id, status: "RETURNED") }
+                                    }
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.greenBright)
+                                }
+                            }
                         }
                     }
                 }
@@ -629,5 +754,14 @@ struct CaptainLostItemsSheet: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
+    }
+
+    private func localizedLostStatus(_ raw: String) -> String {
+        switch raw.uppercased() {
+        case "FOUND_CONFIRMED": return language.tr("تم العثور", "Found")
+        case "RETURN_ARRANGED": return language.tr("تم ترتيب التسليم", "Return Arranged")
+        case "RETURNED": return language.tr("تم التسليم ✓", "Returned ✓")
+        default: return raw
+        }
     }
 }
