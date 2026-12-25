@@ -203,7 +203,7 @@ struct YabaPassengerApp: App {
                 }
                 .task {
                     appDelegate.sessionStore = sessionStore
-                    await sessionStore.bootstrap()
+                    sessionStore.startBootstrapIfNeeded()
                 }
             }
         }
@@ -318,6 +318,8 @@ final class PassengerSessionStore: ObservableObject {
     let placesSearchService = BaghdadPlacesSearchService()
 
     private let pushDeviceIdKey = "yaba_registered_push_device_id"
+    private var hasStartedBootstrap: Bool = false
+    private var bootstrapTask: Task<Void, Never>?
     private var maintenanceWatchTask: Task<Void, Never>?
     private var presenceHeartbeatTask: Task<Void, Never>?
 
@@ -368,16 +370,28 @@ final class PassengerSessionStore: ObservableObject {
         UserDefaults.standard.set(newLanguage.rawValue, forKey: "yaba_app_language")
     }
 
+    func startBootstrapIfNeeded() {
+        guard !hasStartedBootstrap else { return }
+        hasStartedBootstrap = true
+        bootstrapTask = Task { [weak self] in
+            await self?.bootstrap()
+        }
+    }
+
     func bootstrap() async {
         Task { await placesSearchService.preload() }
+        Task { await refreshRemoteMapTokenIfMissing() }
         startMaintenanceMonitor()
-        await refreshRemoteMapTokenIfMissing()
         await restoreSession()
     }
 
     func restoreSession() async {
         gateState = .restoring
-        let outcome = await apiClient.restoreOrVerifySession()
+        let hasSavedSession = await apiClient.authInterceptor.currentSession() != nil
+        let outcome = await restoreSessionWithWatchdog(
+            timeoutSeconds: 10,
+            hasSavedSession: hasSavedSession
+        )
         switch outcome {
         case .unauthenticated:
             currentSession = nil
@@ -390,8 +404,38 @@ final class PassengerSessionStore: ObservableObject {
         case .pendingDeletion(let session, let remainingDays, let scheduledFor):
             currentSession = session
             gateState = .pendingDeletion(session: session, remainingDays: remainingDays, scheduledFor: scheduledFor)
-        case .serviceUnavailable(let reasonAr, let hasSavedSession):
-            gateState = .serviceUnavailable(reasonAr: reasonAr, hasSavedSession: hasSavedSession)
+        case .serviceUnavailable(let reasonAr, let hasSaved):
+            gateState = .serviceUnavailable(reasonAr: reasonAr, hasSavedSession: hasSaved)
+        }
+    }
+
+    private func restoreSessionWithWatchdog(
+        timeoutSeconds: UInt64,
+        hasSavedSession: Bool
+    ) async -> SessionRestoreOutcome {
+        let client = apiClient
+        let fallbackReason = ApiError.networkUnavailable.localizedMessage(for: language)
+
+        return await withTaskGroup(of: SessionRestoreOutcome.self) { group in
+            group.addTask {
+                await client.restoreOrVerifySession()
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutSeconds * 1_000_000_000)
+                if hasSavedSession {
+                    return .serviceUnavailable(reasonAr: fallbackReason, hasSavedSession: true)
+                }
+                return .unauthenticated
+            }
+
+            let first = await group.next()
+            group.cancelAll()
+            if let first {
+                return first
+            }
+            return hasSavedSession
+                ? .serviceUnavailable(reasonAr: fallbackReason, hasSavedSession: true)
+                : .unauthenticated
         }
     }
 
@@ -411,7 +455,7 @@ final class PassengerSessionStore: ObservableObject {
             gateState = .pendingDeletion(session: session, remainingDays: 30, scheduledFor: nil)
             return
         }
-        await refreshRemoteMapTokenIfMissing()
+        Task { await refreshRemoteMapTokenIfMissing() }
         gateState = .authenticated(session)
         startPresenceHeartbeat()
 

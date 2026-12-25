@@ -22,7 +22,7 @@ public final class ApiClient: Sendable {
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
         configuration.timeoutIntervalForRequest = DesignSystem.Network.requestTimeoutSeconds
         configuration.timeoutIntervalForResource = DesignSystem.Network.resourceTimeoutSeconds
-        configuration.waitsForConnectivity = true
+        configuration.waitsForConnectivity = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         // Memory-only URLCache (`diskCapacity: 0`) avoids synchronous SQLite disk init on startup
         // and prevents unencrypted disk caching of sensitive trip/auth JSON payloads.
