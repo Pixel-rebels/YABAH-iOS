@@ -14,7 +14,7 @@ public enum YabaBadgeTier: String, Codable, Sendable {
     case emerald
     case midnight
 
-    public var accentHex: UInt {
+    public var accentHex: UInt32 {
         switch self {
         case .diamond: return 0x67E8F9
         case .gold: return 0xF5D061
