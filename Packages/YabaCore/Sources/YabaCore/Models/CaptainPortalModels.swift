@@ -265,7 +265,6 @@ public enum BaghdadPeriodClock {
         }
         return String(format: "%02d:%02d", locale: Locale(identifier: "en_US_POSIX"), minutes, seconds)
     }
-    }
 
     public static func walletKindLabel(_ kind: String?, language: YabaAppLanguage) -> String {
         switch kind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
