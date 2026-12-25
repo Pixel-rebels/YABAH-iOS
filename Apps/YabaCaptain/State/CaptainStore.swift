@@ -1678,9 +1678,9 @@ final class CaptainStore: NSObject, ObservableObject {
             for await chatEvent in chatStream {
                 if Task.isCancelled { break }
                 switch chatEvent {
-                case .newMessage, .subscribed:
+                case .messageRow, .messagePing, .readReceipt, .subscribed:
                     await self.loadTripChatMessages()
-                case .typing, .disconnected:
+                case .disconnected:
                     break
                 }
             }
