@@ -162,6 +162,7 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
     public let vehicleBodyStyle: String?
     public let vehicleColorCode: String?
     public let vehicleMarkerIcon: String?
+    public let badges: [String]?
 
     public init(
         captainId: String,
@@ -181,7 +182,8 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
         locationUpdatedSecondsAgo: Int? = nil,
         vehicleBodyStyle: String? = nil,
         vehicleColorCode: String? = nil,
-        vehicleMarkerIcon: String? = nil
+        vehicleMarkerIcon: String? = nil,
+        badges: [String]? = nil
     ) {
         self.captainId = captainId
         self.fullName = fullName
@@ -201,6 +203,7 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
         self.vehicleBodyStyle = vehicleBodyStyle
         self.vehicleColorCode = vehicleColorCode
         self.vehicleMarkerIcon = vehicleMarkerIcon
+        self.badges = badges
     }
 
     enum CodingKeys: String, CodingKey {
@@ -222,6 +225,10 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
         case tierCode = "tier_code"
         case tierNameAr = "tier_name_ar"
         case lat, lng, locationAgeS = "location_age_s"
+        case vehicleBodyStyle = "vehicle_body_style"
+        case vehicleColorCode = "vehicle_color_code"
+        case vehicleMarkerIcon = "vehicle_marker_icon"
+        case badges
     }
 
     public init(from decoder: Decoder) throws {
@@ -257,9 +264,10 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
         self.lastLocationLat = c.decodeFlexibleDoubleIfPresent(forKey: .lat)
         self.lastLocationLng = c.decodeFlexibleDoubleIfPresent(forKey: .lng)
         self.locationUpdatedSecondsAgo = c.decodeFlexibleIntIfPresent(forKey: .locationAgeS)
-        self.vehicleBodyStyle = nil
-        self.vehicleColorCode = nil
-        self.vehicleMarkerIcon = nil
+        self.vehicleBodyStyle = c.decodeNonBlankStringIfPresent(forKey: .vehicleBodyStyle)
+        self.vehicleColorCode = c.decodeNonBlankStringIfPresent(forKey: .vehicleColorCode)
+        self.vehicleMarkerIcon = c.decodeNonBlankStringIfPresent(forKey: .vehicleMarkerIcon)
+        self.badges = try? c.decodeIfPresent([String].self, forKey: .badges)
     }
 
     public func encode(to encoder: Encoder) throws {

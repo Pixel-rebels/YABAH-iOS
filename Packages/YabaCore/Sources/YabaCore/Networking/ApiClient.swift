@@ -304,6 +304,35 @@ public final class ApiClient: Sendable {
 
     // MARK: - Storage Upload & Authenticated Image Download
 
+    private static func sanitizedStoragePath(_ raw: String, allowSlashes: Bool) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("\\"),
+              !trimmed.contains("?"),
+              !trimmed.contains("#") else {
+            return nil
+        }
+        let lowered = trimmed.lowercased()
+        guard !lowered.contains("%2e"),
+              !lowered.contains("%2f"),
+              !lowered.contains("%5c") else {
+            return nil
+        }
+        guard trimmed.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7F }) else {
+            return nil
+        }
+        let clean = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !clean.isEmpty else { return nil }
+        let segments = clean.split(separator: "/", omittingEmptySubsequences: false)
+        if !allowSlashes && segments.count != 1 { return nil }
+        for seg in segments {
+            if seg.isEmpty || seg == "." || seg == ".." {
+                return nil
+            }
+        }
+        return clean
+    }
+
     public func uploadStorageObject(
         bucket: String,
         objectPath: String,
@@ -314,8 +343,10 @@ public final class ApiClient: Sendable {
         guard !config.publishableKey.isEmpty else {
             throw ApiError.invalidConfiguration
         }
-        let cleanBucket = bucket.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let cleanObject = objectPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let cleanBucket = Self.sanitizedStoragePath(bucket, allowSlashes: false),
+              let cleanObject = Self.sanitizedStoragePath(objectPath, allowSlashes: true) else {
+            throw ApiError.invalidURL
+        }
         let path = YabaEndpoints.Wallet.storageObject(bucket: cleanBucket, path: cleanObject)
         guard let url = URL(string: path, relativeTo: config.baseURL)?.absoluteURL else {
             throw ApiError.invalidURL
@@ -336,14 +367,20 @@ public final class ApiClient: Sendable {
     }
 
     public func downloadAuthenticatedStorageData(bucket: String, objectPath: String) async -> Data? {
-        guard !objectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let cleanObject = objectPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let path = "storage/v1/object/authenticated/\(bucket)/\(cleanObject)"
+        guard let cleanBucket = Self.sanitizedStoragePath(bucket, allowSlashes: false),
+              let cleanObject = Self.sanitizedStoragePath(objectPath, allowSlashes: true) else {
+            return nil
+        }
+        let path = "storage/v1/object/authenticated/\(cleanBucket)/\(cleanObject)"
         guard let url = URL(string: path, relativeTo: config.baseURL)?.absoluteURL else { return nil }
 
         var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: DesignSystem.Network.requestTimeoutSeconds)
         request.httpMethod = "GET"
-        try? await authInterceptor.authorize(&request, requireUserToken: true)
+        do {
+            try await authInterceptor.authorize(&request, requireUserToken: true)
+        } catch {
+            return nil
+        }
         guard let (data, response) = try? await perform(request),
               (200..<300).contains(response.statusCode),
               !data.isEmpty else {

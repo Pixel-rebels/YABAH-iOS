@@ -16,6 +16,7 @@
 	<array>
 		<string>ar</string>
 		<string>en</string>
+		<string>ckb</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>YabaCaptain</string>
@@ -47,6 +48,10 @@
 	</array>
 	<key>MBXAccessToken</key>
 	<string>$(MAPBOX_ACCESS_TOKEN)</string>
+	<key>YABA_ENVIRONMENT</key>
+	<string>$(YABA_ENVIRONMENT)</string>
+	<key>YABA_PUBLISHABLE_KEY</key>
+	<string>$(YABA_PUBLISHABLE_KEY)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

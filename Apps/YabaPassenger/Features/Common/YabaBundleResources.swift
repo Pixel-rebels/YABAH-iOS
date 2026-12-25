@@ -22,6 +22,36 @@ enum YabaBundleResources {
         return img
     }
 
+    /// Resolves studio 3D vehicle tier artwork (`Assets.xcassets/tier_car_*`) with fallback to
+    /// the bundled 36-angle `.webp` 3D sprite sheet (`markers_3d/*.webp` at a 3/4 showroom angle).
+    static func tierShowcaseCarImage(for vehicleClass: String?) -> UIImage? {
+        let code = (vehicleClass ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let assetName: String = {
+            if code.contains("taxi") { return "tier_car_taxi" }
+            if code.contains("family") || code.contains("super") || code.contains("xl") || code.contains("van") {
+                return "tier_car_family"
+            }
+            if code.contains("comfort") || code.contains("plus") || code.contains("vip") || code.contains("prime") {
+                return "tier_car_comfort"
+            }
+            if code.contains("captain") || code.contains("hero") {
+                return "tier_car_captain"
+            }
+            return "tier_car_saver"
+        }()
+
+        if let studioAsset = UIImage(named: assetName) {
+            return studioAsset
+        }
+        return vehicle3dFrameImage(
+            vehicleClass: vehicleClass,
+            bodyStyle: nil,
+            colorCode: nil,
+            colorAr: nil,
+            relativeBearingDegrees: 50
+        )
+    }
+
     static func vehicle3dFrameImage(
         vehicleClass: String?,
         bodyStyle: String?,

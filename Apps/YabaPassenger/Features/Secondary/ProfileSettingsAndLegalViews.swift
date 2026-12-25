@@ -1,3 +1,4 @@
+import AudioToolbox
 import SwiftUI
 import UIKit
 import YabaCore
@@ -159,6 +160,30 @@ struct ProfileSettingsAndLegalView: View {
                     }
                     .buttonStyle(.plain)
 
+                    // App Appearance / Dual-Theme Card (`تلقائي`, `نهاري`, `ليلي`)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "paintbrush.pointed.fill")
+                                .foregroundColor(palette.accentText)
+                            Text(language.tr("مظهر التطبيق", "App appearance", "ڕووکاری ئەپ"))
+                                .font(YabaTypography.titleSmallExtraBold)
+                        }
+
+                        YabaThemeModePicker()
+
+                        Text(
+                            language.tr(
+                                "يتكيف كامل التطبيق والخريطة والبطاقات الزجاجية تلقائياً مع الوضع المختار.",
+                                "All screens, frosted glass cards, and maps adapt seamlessly to your selected theme.",
+                                "هەموو شاشەکان و نەخشە و کارتەکان لەگەڵ ڕووکاری هەڵبژێردراو دەگونجێن."
+                            )
+                        )
+                        .font(YabaTypography.labelSmall)
+                        .foregroundColor(palette.onSurfaceVariant)
+                    }
+                    .padding(14)
+                    .yabaGlassCard(cornerRadius: YabaMetrics.Radius.button)
+
                     // Language Card (`العربية`, `کوردی`, `English`)
                     VStack(alignment: .leading, spacing: 10) {
                         Text(language.tr("لغة التطبيق", "App language"))
@@ -175,15 +200,14 @@ struct ProfileSettingsAndLegalView: View {
                                         .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 9)
-                                        .background(RoundedRectangle(cornerRadius: 12).fill(active ? YabaColors.turquoise : palette.surfaceVariant))
+                                        .background(RoundedRectangle(cornerRadius: 12).fill(active ? YabaColors.baghdadGreen : palette.surfaceVariant))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
                     .padding(14)
-                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
+                    .yabaGlassCard(cornerRadius: YabaMetrics.Radius.button)
 
                     // Sounds & Vibration Card
                     VStack(alignment: .leading, spacing: 10) {
@@ -200,6 +224,9 @@ struct ProfileSettingsAndLegalView: View {
                             }
                         }
                         .tint(YabaColors.turquoise)
+                        .onChange(of: sessionStore.interactiveSoundsEnabled) { enabled in
+                            if enabled { AudioServicesPlaySystemSound(1104) }
+                        }
 
                         Divider()
 
@@ -213,6 +240,9 @@ struct ProfileSettingsAndLegalView: View {
                             }
                         }
                         .tint(YabaColors.turquoise)
+                        .onChange(of: sessionStore.tripNotificationSoundsEnabled) { enabled in
+                            if enabled { AudioServicesPlaySystemSound(1007) }
+                        }
 
                         Button(language.tr("إعدادات إشعارات النظام", "System notification settings")) {
                             if let url = URL(string: UIApplication.openSettingsURLString) {

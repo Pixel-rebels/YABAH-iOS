@@ -3,6 +3,9 @@ import MapKit
 import SwiftUI
 import UIKit
 import YabaCore
+#if canImport(MapboxMaps)
+import MapboxMaps
+#endif
 
 /// Stable MKMapView wrapper for YabaCaptain supporting:
 /// - Day/Night map style (`overrideUserInterfaceStyle` + optional Mapbox tile overlay when token exists)
@@ -11,6 +14,7 @@ import YabaCore
 /// - Custom double-ring Captain Car pin + nearby radar pins + active trip markers
 struct CaptainInteractiveMapView: UIViewRepresentable {
     let captainCoordinate: CLLocationCoordinate2D
+    var captainHeading: Double = 0
     let isDarkMap: Bool
     let is3DEnabled: Bool
     let isOnline: Bool
@@ -98,6 +102,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         coord.syncAnnotations(
             on: mapView,
             captainCoordinate: safeCoord,
+            captainHeading: captainHeading,
             requests: radarRequests,
             hotspots: hotspots,
             activeTrip: activeTrip
@@ -126,6 +131,9 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         private var currentRequestIds: [String] = []
         private var currentHotspotIds: [String] = []
         private var currentTripId: String?
+        private var currentRouteSignature: String = ""
+        private var activeDirections: MKDirections?
+        private var lastCaptainHeading: Double = 0
         private var activeTileOverlay: MKTileOverlay?
         private static let cachedMapboxTokenValue: String? = resolvedMapboxToken()
         private static let cachedCarPuckImage: UIImage = makeCaptainCarPuckImage()
@@ -189,14 +197,21 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         func syncAnnotations(
             on mapView: MKMapView,
             captainCoordinate: CLLocationCoordinate2D,
+            captainHeading: Double = 0,
             requests: [RadarRequestItem],
             hotspots: [DemandHotspotZone],
             activeTrip: ActiveTripSummary?
         ) {
+            lastCaptainHeading = captainHeading
             if let existingCap = captainAnnotation {
                 if abs(existingCap.coordinate.latitude - captainCoordinate.latitude) > 0.00001
                     || abs(existingCap.coordinate.longitude - captainCoordinate.longitude) > 0.00001 {
                     existingCap.coordinate = captainCoordinate
+                }
+                if let capView = mapView.view(for: existingCap) {
+                    UIView.animate(withDuration: 0.25) {
+                        capView.transform = CGAffineTransform(rotationAngle: CGFloat(captainHeading * .pi / 180.0))
+                    }
                 }
             } else {
                 let cap = CaptainVehicleAnnotation(coordinate: captainCoordinate)
@@ -207,16 +222,20 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             let newReqIds = requests.map(\.tripId)
             let newHotIds = hotspots.map(\.zoneId)
             let newTripId = activeTrip?.tripId
+            let newRouteSig = activeTrip.map { "\($0.tripId):\($0.stage.rawValue)" } ?? ""
 
-            if newReqIds != currentRequestIds || newHotIds != currentHotspotIds || newTripId != currentTripId {
+            if newReqIds != currentRequestIds || newHotIds != currentHotspotIds || newTripId != currentTripId || newRouteSig != currentRouteSignature {
                 currentRequestIds = newReqIds
                 currentHotspotIds = newHotIds
                 currentTripId = newTripId
+                currentRouteSignature = newRouteSig
+                activeDirections?.cancel()
+                activeDirections = nil
 
                 let toRemove = mapView.annotations.filter { !($0 is CaptainVehicleAnnotation) }
                 mapView.removeAnnotations(toRemove)
-                let routeOverlays = mapView.overlays.filter { $0 is MKPolyline }
-                mapView.removeOverlays(routeOverlays)
+                let dynamicOverlays = mapView.overlays.filter { $0 is MKPolyline || $0 is MKCircle }
+                mapView.removeOverlays(dynamicOverlays)
 
                 if let trip = activeTrip {
                     let pLat = trip.pickup.lat
@@ -237,12 +256,13 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                                 kind: .dropoff
                             )
                             mapView.addAnnotation(drop)
-                            let coords = [
-                                CLLocationCoordinate2D(latitude: pLat, longitude: pLng),
-                                CLLocationCoordinate2D(latitude: dLat, longitude: dLng)
-                            ]
-                            let line = MKPolyline(coordinates: coords, count: 2)
-                            mapView.addOverlay(line, level: .aboveRoads)
+                            let originCoord = (trip.stage == .accepted || trip.stage == .arrived)
+                                ? captainCoordinate
+                                : CLLocationCoordinate2D(latitude: pLat, longitude: pLng)
+                            let destCoord = (trip.stage == .accepted || trip.stage == .arrived)
+                                ? CLLocationCoordinate2D(latitude: pLat, longitude: pLng)
+                                : CLLocationCoordinate2D(latitude: dLat, longitude: dLng)
+                            drawStreetRoute(on: mapView, from: originCoord, to: destCoord, fallbackPickup: CLLocationCoordinate2D(latitude: pLat, longitude: pLng), fallbackDropoff: CLLocationCoordinate2D(latitude: dLat, longitude: dLng))
                         }
                     }
                 } else {
@@ -254,14 +274,45 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                         )
                         mapView.addAnnotation(ann)
                     }
-                    for zone in hotspots {
+                    for zone in hotspots.prefix(15) {
+                        let center = CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng)
                         let ann = CaptainMarkerAnnotation(
-                            coordinate: CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng),
+                            coordinate: center,
                             title: "\(zone.zoneNameAr) (\(zone.waitingRequestsCount))",
                             kind: .hotspot(rank: zone.rank)
                         )
                         mapView.addAnnotation(ann)
+                        let radius = CLLocationDistance(min(1200, max(380, 350 + zone.waitingRequestsCount * 45)))
+                        let circle = MKCircle(center: center, radius: radius)
+                        circle.title = "\(zone.waitingRequestsCount)"
+                        mapView.addOverlay(circle, level: .aboveRoads)
                     }
+                }
+            }
+        }
+
+        private func drawStreetRoute(
+            on mapView: MKMapView,
+            from origin: CLLocationCoordinate2D,
+            to destination: CLLocationCoordinate2D,
+            fallbackPickup: CLLocationCoordinate2D,
+            fallbackDropoff: CLLocationCoordinate2D
+        ) {
+            let req = MKDirections.Request()
+            req.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+            req.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+            req.transportType = .automobile
+            let directions = MKDirections(request: req)
+            activeDirections = directions
+            directions.calculate { [weak self, weak mapView] response, _ in
+                guard let mapView else { return }
+                let existing = mapView.overlays.filter { $0 is MKPolyline }
+                mapView.removeOverlays(existing)
+                if let route = response?.routes.first {
+                    mapView.addOverlay(route.polyline, level: .aboveRoads)
+                } else if self != nil {
+                    let coords = [fallbackPickup, fallbackDropoff]
+                    mapView.addOverlay(MKPolyline(coordinates: coords, count: 2), level: .aboveRoads)
                 }
             }
         }
@@ -271,8 +322,9 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                 return nil
             }
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Security Gate: strictly accept public `pk.` tokens ONLY; never allow secret `sk.` tokens in client.
             guard !trimmed.isEmpty,
-                  trimmed.hasPrefix("pk.") || trimmed.hasPrefix("sk."),
+                  trimmed.hasPrefix("pk."),
                   !trimmed.contains("YOUR_") else {
                 return nil
             }
@@ -284,6 +336,18 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let tile = overlay as? MKTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tile)
+            }
+            if let circle = overlay as? MKCircle {
+                let renderer = MKCircleRenderer(circle: circle)
+                let count = Int(circle.title ?? "1") ?? 1
+                let isHighSurge = count >= 5
+                let baseColor = isHighSurge
+                    ? UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)
+                    : UIColor(red: 0.0, green: 0.71, blue: 0.65, alpha: 1.0)
+                renderer.fillColor = baseColor.withAlphaComponent(isHighSurge ? 0.20 : 0.14)
+                renderer.strokeColor = baseColor.withAlphaComponent(0.52)
+                renderer.lineWidth = 1.5
+                return renderer
             }
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
@@ -413,10 +477,10 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                 circle.lineWidth = 2.2
                 circle.stroke()
 
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.boldSystemFont(ofSize: 13),
-                    .foregroundColor: UIColor(white: 0.08, alpha: 1.0)
-                ]
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: YabaTypography.uiFont(size: 13, weight: .bold),
+                .foregroundColor: UIColor(white: 0.08, alpha: 1.0)
+            ]
                 let ns = label as NSString
                 let textSize = ns.size(withAttributes: attrs)
                 ns.draw(

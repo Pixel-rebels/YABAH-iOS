@@ -144,6 +144,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          YABA_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
         run: |
           for var in \
             MAPBOX_ACCESS_TOKEN \
@@ -154,7 +155,8 @@ jobs:
             BUILD_PROVISION_PROFILE_BASE64 \
             ASC_KEY_ID \
             ASC_ISSUER_ID \
-            ASC_KEY_P8; do
+            ASC_KEY_P8 \
+            YABA_PUBLISHABLE_KEY; do
             if [ -z "${!var}" ]; then
               echo "::error::Missing required secret: $var"
               exit 1
@@ -255,6 +257,7 @@ jobs:
       - name: Archive YabaPassenger (Release - yaba.taxi)
         env:
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          YABA_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
         run: |
           AUTO_BUILD_NUMBER=$((50 + ${GITHUB_RUN_NUMBER:-1}))
           echo "Using monotonically increasing CFBundleVersion=$AUTO_BUILD_NUMBER"
@@ -268,7 +271,9 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=yaba.taxi \
             CURRENT_PROJECT_VERSION="$AUTO_BUILD_NUMBER" \
             YABA_PROVISIONING_PROFILE_NAME="$PROFILE_NAME" \
-            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN"
+            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
+            YABA_ENVIRONMENT=prod \
+            YABA_PUBLISHABLE_KEY="$YABA_PUBLISHABLE_KEY"
 
       - name: Export IPA
         run: |
@@ -319,6 +324,17 @@ jobs:
           APP_FB_PROJ=$(/usr/libexec/PlistBuddy -c "Print :PROJECT_ID" "$TMP_CHECK_DIR/GoogleService-Info.plist" 2>/dev/null || true)
           APP_CF_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
           APP_MBX=$(/usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          APP_ENV=$(/usr/libexec/PlistBuddy -c "Print :YABA_ENVIRONMENT" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          APP_PUBKEY=$(/usr/libexec/PlistBuddy -c "Print :YABA_PUBLISHABLE_KEY" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          if [ "$APP_ENV" != "prod" ]; then
+            echo "::error::YABA_ENVIRONMENT in YabaPassenger.app/Info.plist must be 'prod' (got '$APP_ENV')"
+            exit 1
+          fi
+          if [ -z "$APP_PUBKEY" ] || [[ "$APP_PUBKEY" == *'$('* ]] || [ "$APP_PUBKEY" = "yaba-aws-dev-public-client-token" ]; then
+            echo "::error::YABA_PUBLISHABLE_KEY was not injected properly into YabaPassenger.app/Info.plist"
+            exit 1
+          fi
+          unset APP_PUBKEY
           echo "Verified IPA GoogleService-Info.plist (BUNDLE_ID=$APP_FB_BUNDLE, PROJECT_ID=$APP_FB_PROJ, CFBundleVersion=$APP_CF_VER)"
           if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaPassenger.app/Assets.car"; then
             echo "::error::Compiled Assets.car (AppIcon-1024) is MISSING from YabaPassenger.app inside $IPA_FILE"

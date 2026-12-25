@@ -1,8 +1,10 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Official YABA | يابه Brand Palette (`vc23` — `#03 Baghdad Green on Sand Beige` + Warm Ivory)
-/// Mirrored 1:1 from `Yaba-Dev-v1.3.19-dev-vc23` (`Color.kt`, `YabaThemeTokens.kt`, `Theme.kt`,
-/// `AppMaintenanceOverlay.kt`, `SmartUpdateOverlay.kt`, `YabahMapStyle.kt`, `YabaMapMarkers.kt`).
+/// with full Dual-Theme (Light & Dark) semantic adaptation.
 public enum YabaColors {
     // MARK: - Official #03 Baghdad Green on Sand Beige Palette
     public static let baghdadGreen = Color(hex: 0x0F4D3F)
@@ -10,6 +12,8 @@ public enum YabaColors {
     public static let baghdadGreenLight = Color(hex: 0x1B6C59)
     public static let baghdadGreenDeep = Color(hex: 0x072B23)
     public static let historicGold = Color(hex: 0xB88A4B)
+    public static let vipGoldBright = Color(hex: 0xF5D061)
+    public static let vipGoldDeep = Color(hex: 0xC89B3C)
     public static let antiqueBrown = Color(hex: 0x4A3728)
     public static let sandBeige = Color(hex: 0xE7D7B1)
     public static let sandBeigeLight = Color(hex: 0xF4EAD1)
@@ -20,10 +24,12 @@ public enum YabaColors {
     public static let ivoryElevated = Color(hex: 0xEFE7D4)
     public static let mintSoft = Color(hex: 0xE7F1EC)
 
-    // MARK: - Dark Theme Surfaces (`Theme.kt`)
+    // MARK: - Dark Theme Surfaces (`Theme.kt` + Obsidian Emerald Depth)
     public static let midnightNavy = Color(hex: 0x0D3B30)
     public static let deepNavySurface = Color(hex: 0x0A241E)
+    public static let darkCanvasDeep = Color(hex: 0x071915)
     public static let navyCard = Color(hex: 0x11352C)
+    public static let navyElevated = Color(hex: 0x164237)
     public static let pureWhite = Color(hex: 0xFFFFFF)
 
     // MARK: - Accent & Typography Neutrals
@@ -37,14 +43,15 @@ public enum YabaColors {
 
     // MARK: - Semantic Status Tokens
     public static let dangerRed = Color(hex: 0xDC2626)
-    public static let dangerSurface = Color(hex: 0xFDECEC)
+    public static let dangerRedDark = Color(hex: 0xF87171)
+    public static let dangerSurface = Color.yabaAdaptive(lightHex: 0xFDECEC, darkHex: 0x2E1417)
     public static let successGreen = Color(hex: 0x158458)
     public static let successBright = Color(hex: 0x15803D)
-    public static let successSurface = Color(hex: 0xE6F4ED)
+    public static let successSurface = Color.yabaAdaptive(lightHex: 0xE6F4ED, darkHex: 0x113528)
     public static let warningAmber = Color(hex: 0xC87A24)
-    public static let warningSurface = Color(hex: 0xFFFBEB)
+    public static let warningSurface = Color.yabaAdaptive(lightHex: 0xFFFBEB, darkHex: 0x33240C)
 
-    // MARK: - Splash & Overlay Tokens (`AppMaintenanceOverlay.kt`, `SmartUpdateOverlay.kt`, `themes.xml`)
+    // MARK: - Splash & Overlay Tokens
     public static let splashDeepBg = Color(hex: 0x07231C)
     public static let splashTopScrim = Color(hex: 0x051C16)
     public static let maintGreenTop = Color(hex: 0x1B6C59)
@@ -67,7 +74,7 @@ public enum YabaColors {
     public static let lightWarnBg = Color(hex: 0xFFFBEB)
     public static let lightWarnFg = Color(hex: 0x8C642E)
 
-    // MARK: - Map, Route & Marker Colors (`YabahMapStyle.kt` & `YabaMapMarkers.kt`)
+    // MARK: - Map, Route & Marker Colors
     public static let mapLightBg = Color(hex: 0xF4F1EA)
     public static let mapDarkBg = Color(hex: 0x141E1C)
     public static let routeCasingDark = Color(hex: 0x0A1412)
@@ -88,7 +95,7 @@ public enum YabaColors {
     public static let dropoffStemDark = Color(hex: 0xE7D7B1)
     public static let userLocationBlue = Color(hex: 0x1D74F5)
 
-    // MARK: - Backward-Compatible Semantic Aliases (zero breaks in Captain & existing call sites)
+    // MARK: - Backward-Compatible Semantic Aliases
     public static let turquoise = baghdadGreen
     public static let turquoiseBright = baghdadGreenBright
     public static let turquoiseDeep = baghdadGreenDeep
@@ -105,7 +112,8 @@ public enum YabaColors {
     public static let parkTint = Color(hex: 0xD5E8DC)
 }
 
-/// Adaptive light/dark semantic colors matching `YabahPassengerLightScheme` & `YabahPassengerDarkScheme` (`Theme.kt` vc23).
+/// Adaptive light/dark semantic colors matching `YabahPassengerLightScheme` & `YabahPassengerDarkScheme`
+/// plus Glassmorphism specular border and elevation tokens.
 public struct YabaSemanticPalette: Sendable, Equatable {
     public let isDark: Bool
     public let primary: Color
@@ -116,6 +124,7 @@ public struct YabaSemanticPalette: Sendable, Equatable {
     public let tertiary: Color
     public let background: Color
     public let surface: Color
+    public let surfaceElevated: Color
     public let surfaceVariant: Color
     public let subtleBg: Color
     public let accentBg: Color
@@ -132,6 +141,8 @@ public struct YabaSemanticPalette: Sendable, Equatable {
     public let warnBg: Color
     public let warnBorder: Color
     public let warnFg: Color
+    public let glassTopHighlight: Color
+    public let glassBottomHighlight: Color
 
     public static let light = YabaSemanticPalette(
         isDark: false,
@@ -143,6 +154,7 @@ public struct YabaSemanticPalette: Sendable, Equatable {
         tertiary: YabaColors.historicGold,
         background: YabaColors.warmIvoryBg,
         surface: YabaColors.pureWhite,
+        surfaceElevated: YabaColors.pureWhite,
         surfaceVariant: YabaColors.sandBeigeSoft,
         subtleBg: YabaColors.warmIvoryBg,
         accentBg: YabaColors.mintSoft,
@@ -153,12 +165,14 @@ public struct YabaSemanticPalette: Sendable, Equatable {
         outline: YabaColors.borderLight,
         border: YabaColors.borderLight,
         error: YabaColors.dangerRed,
-        errorSurface: YabaColors.dangerSurface,
+        errorSurface: Color(hex: 0xFDECEC),
         success: YabaColors.successGreen,
         warning: YabaColors.warningAmber,
         warnBg: YabaColors.lightWarnBg,
         warnBorder: YabaColors.historicGold,
-        warnFg: YabaColors.lightWarnFg
+        warnFg: YabaColors.lightWarnFg,
+        glassTopHighlight: Color.white.opacity(0.90),
+        glassBottomHighlight: YabaColors.borderLight.opacity(0.55)
     )
 
     public static let dark = YabaSemanticPalette(
@@ -169,24 +183,27 @@ public struct YabaSemanticPalette: Sendable, Equatable {
         onPrimaryContainer: YabaColors.pureWhite,
         secondary: YabaColors.historicGold,
         tertiary: YabaColors.sandBeigeLight,
-        background: YabaColors.deepNavySurface,
+        background: YabaColors.darkCanvasDeep,
         surface: YabaColors.deepNavySurface,
+        surfaceElevated: YabaColors.navyCard,
         surfaceVariant: YabaColors.navyCard,
         subtleBg: YabaColors.navyCard,
         accentBg: YabaColors.darkSheetAccentBg,
         accentBorder: YabaColors.sandBeige,
         accentText: YabaColors.sandBeige,
         onSurface: YabaColors.pureWhite,
-        onSurfaceVariant: YabaColors.sandBeige.opacity(0.85),
+        onSurfaceVariant: YabaColors.sandBeige.opacity(0.86),
         outline: YabaColors.borderDark,
         border: YabaColors.borderDark,
-        error: YabaColors.dangerRed,
-        errorSurface: YabaColors.dangerSurface,
-        success: YabaColors.successGreen,
-        warning: YabaColors.warningAmber,
+        error: YabaColors.dangerRedDark,
+        errorSurface: Color(hex: 0x2E1417),
+        success: Color(hex: 0x34D399),
+        warning: Color(hex: 0xFBBF24),
         warnBg: YabaColors.darkWarnBg,
         warnBorder: YabaColors.darkWarnBorder,
-        warnFg: YabaColors.darkWarnFg
+        warnFg: YabaColors.darkWarnFg,
+        glassTopHighlight: Color.white.opacity(0.22),
+        glassBottomHighlight: Color.white.opacity(0.05)
     )
 
     public static func resolve(for colorScheme: ColorScheme) -> YabaSemanticPalette {
@@ -200,5 +217,30 @@ public extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+
+    /// Dynamic trait-aware color resolving seamlessly between Light and Dark `ColorScheme`s.
+    static func yabaAdaptive(
+        lightHex: UInt32,
+        lightAlpha: Double = 1.0,
+        darkHex: UInt32,
+        darkAlpha: Double = 1.0
+    ) -> Color {
+        #if canImport(UIKit)
+        return Color(
+            uiColor: UIColor { traits in
+                let hex = (traits.userInterfaceStyle == .dark) ? darkHex : lightHex
+                let alpha = (traits.userInterfaceStyle == .dark) ? darkAlpha : lightAlpha
+                return UIColor(
+                    red: CGFloat((hex >> 16) & 0xFF) / 255.0,
+                    green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+                    blue: CGFloat(hex & 0xFF) / 255.0,
+                    alpha: CGFloat(alpha)
+                )
+            }
+        )
+        #else
+        return Color(hex: lightHex, alpha: lightAlpha)
+        #endif
     }
 }

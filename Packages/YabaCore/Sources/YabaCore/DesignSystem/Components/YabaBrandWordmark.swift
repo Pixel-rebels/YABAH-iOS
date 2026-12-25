@@ -8,22 +8,28 @@ public struct YabaBrandWordmark: View {
     private let isEnglish: Bool
     private let width: CGFloat
     private let height: CGFloat
+    private let customColor: Color?
 
     public init(
         lightOnDark: Bool = false,
         isEnglish: Bool = false,
         width: CGFloat = 160,
-        height: CGFloat = 74
+        height: CGFloat = 74,
+        customColor: Color? = nil
     ) {
         self.lightOnDark = lightOnDark
         self.isEnglish = isEnglish
         self.width = width
         self.height = height
+        self.customColor = customColor
     }
 
     public var body: some View {
         Group {
-            if lightOnDark {
+            if let customColor {
+                wordmarkShape
+                    .fill(customColor, style: FillStyle(eoFill: isEnglish))
+            } else if lightOnDark {
                 wordmarkShape
                     .fill(YabaColors.pureWhite, style: FillStyle(eoFill: isEnglish))
             } else {

@@ -91,6 +91,7 @@ final class CaptainStore: NSObject, ObservableObject {
 
     // Live Location
     @Published var captainCoordinate: CLLocationCoordinate2D = GeoMath.baghdadCenter.coordinate
+    @Published var captainHeading: Double = 0
     @Published var hasGpsFix: Bool = false
     @Published var locationAuthorized: Bool = true
 
@@ -182,6 +183,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var awaitingExpiryDocTypes: Set<String> = []
     @Published var activePickerDocType: String?
     @Published var showOnboardingWizardSheet: Bool = false
+    @Published var showVipHubSheet: Bool = false
     @Published var pendingNewCaptainOnboarding: Bool = false
     @Published var isLoadingDocuments: Bool = false
     @Published var isSavingProfile: Bool = false
@@ -230,6 +232,8 @@ final class CaptainStore: NSObject, ObservableObject {
 
     private var locationManager: CLLocationManager?
     private var radarPollingTask: Task<Void, Never>?
+    private var radarPollSeq: UInt64 = 0
+    private var arrivalObservedAtByTripId: [String: Date] = [:]
     private var heartbeatTask: Task<Void, Never>?
     private var tripRealtimeTask: Task<Void, Never>?
     private var tripChatRealtimeTask: Task<Void, Never>?
@@ -240,7 +244,7 @@ final class CaptainStore: NSObject, ObservableObject {
 
     override init() {
         let cfg = YabaConfig(
-            environment: YabaConfig.resolvedEnvironment(default: .dev),
+            environment: YabaConfig.resolvedBuildEnvironment(),
             appTarget: .captain,
             bundleIdentifier: "Captain.Yaba.Taxi"
         )
@@ -266,6 +270,8 @@ final class CaptainStore: NSObject, ObservableObject {
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.distanceFilter = 8
+        manager.allowsBackgroundLocationUpdates = true
+        manager.pausesLocationUpdatesAutomatically = false
         locationManager = manager
         return manager
     }
@@ -353,11 +359,40 @@ final class CaptainStore: NSObject, ObservableObject {
         await refreshAllCoreData()
         startRadarLoop()
 
-        if pendingNewCaptainOnboarding {
+        await loadOnboardingDraft()
+        await loadDocuments()
+
+        let appStatus = (savedCaptainProfileDraft?.applicationStatus ?? profileStatus?.approvalStatus ?? "incomplete")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let requiredDocs = CaptainDocumentContract.types.filter(\.isRequired)
+        let hasRejectedDocs = requiredDocs.contains { documentStatus(for: $0.docType) == .rejected }
+
+        if appStatus == "approved" && !hasRejectedDocs {
             pendingNewCaptainOnboarding = false
-            await loadDocuments()
+            activeDestination = .home
+            showOnboardingWizardSheet = false
+        } else if ["submitted", "under_review", "pending_review", "pending"].contains(appStatus) && !hasRejectedDocs {
+            pendingNewCaptainOnboarding = false
             activeDestination = .portalAndDocs
-            captainOnboardingStep = 1
+            showOnboardingWizardSheet = false
+        } else if appStatus == "rejected" || appStatus == "requires_correction" || hasRejectedDocs {
+            pendingNewCaptainOnboarding = false
+            activeDestination = .portalAndDocs
+            captainOnboardingStep = 3
+            showOnboardingWizardSheet = false
+        } else {
+            pendingNewCaptainOnboarding = false
+            activeDestination = .portalAndDocs
+            if savedCaptainProfileDraft == nil {
+                captainOnboardingStep = 1
+            } else if savedCaptainVehicleDraft == nil {
+                captainOnboardingStep = 2
+            } else if requiredDocs.contains(where: { !documentStatus(for: $0.docType).isRegistered }) {
+                captainOnboardingStep = 3
+            } else {
+                captainOnboardingStep = 4
+            }
             showOnboardingWizardSheet = true
         }
     }
@@ -377,6 +412,13 @@ final class CaptainStore: NSObject, ObservableObject {
         stopBackgroundLoops()
         locationManager?.stopUpdatingLocation()
         isUpdatingLocation = false
+        if isOnline {
+            _ = try? await apiClient.updateCaptainPresence(
+                online: false,
+                latitude: captainCoordinate.latitude,
+                longitude: captainCoordinate.longitude
+            )
+        }
         await apiClient.sendPresenceDisconnect(reason: "sign_out", loggedOut: true)
         try? await apiClient.signOut()
         await realtimeClient.stop()
@@ -572,18 +614,18 @@ final class CaptainStore: NSObject, ObservableObject {
                 return sel.isEmpty ? nil : sel
             }
         }()
+        radarPollSeq &+= 1
+        let mySeq = radarPollSeq
         do {
             let prevIds = Set(radarSnapshot.requests.map(\.tripId))
             let snap = try await apiClient.fetchRadarRequests(classCodes: filterCodes)
+            guard mySeq == radarPollSeq else { return }
             var visible = snap.requests.filter { !dismissedRadarTripIds.contains($0.tripId) }
             if returnToHomeEnabled {
                 let targetZone = returnHomeDestinationZone.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !targetZone.isEmpty {
-                    let homeMatches = visible.filter {
+                    visible = visible.filter {
                         ($0.dropoffArea ?? "").localizedCaseInsensitiveContains(targetZone)
-                    }
-                    if !homeMatches.isEmpty {
-                        visible = homeMatches
                     }
                 }
             }
@@ -650,9 +692,15 @@ final class CaptainStore: NSObject, ObservableObject {
             )
             CaptainSoundManager.shared.playOnlineReady()
         } catch let apiError as ApiError {
-            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+            await refreshActiveTrip()
+            if activeTrip == nil {
+                showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+            }
         } catch {
-            showToast(language.tr("تعذر قبول الطلب.", "Could not accept request."), isError: true)
+            await refreshActiveTrip()
+            if activeTrip == nil {
+                showToast(language.tr("تعذر قبول الطلب.", "Could not accept request."), isError: true)
+            }
         }
     }
 
@@ -1135,6 +1183,9 @@ final class CaptainStore: NSObject, ObservableObject {
                     let preview = await Self.makeThumbnailData(from: rawData)
                     return (true, nil, preview)
                 }
+                if let heicOrImage = UIImage(data: rawData) {
+                    return (true, heicOrImage, nil)
+                }
                 return (false, nil, nil)
             }.value
 
@@ -1217,7 +1268,12 @@ final class CaptainStore: NSObject, ObservableObject {
                 docType: docType,
                 data: data,
                 expiresAt: expiresAt,
-                retryObjectPath: retryObjectPath
+                retryObjectPath: retryObjectPath,
+                onStorageUploaded: { [weak self] uploadedPath in
+                    Task { @MainActor [weak self] in
+                        self?.unregisteredPathByType[docType] = uploadedPath
+                    }
+                }
             ) { [weak self] stage in
                 Task { @MainActor [weak self] in
                     self?.documentStageByType[docType] = stage
@@ -1739,13 +1795,69 @@ final class CaptainStore: NSObject, ObservableObject {
         tripChatRealtimeTask = nil
     }
 
+    func arrivalDate(for trip: ActiveTripSummary) -> Date {
+        if let parsed = YabaDateParser.parseISO8601(trip.arrivedAtIso) {
+            arrivalObservedAtByTripId[trip.tripId] = parsed
+            return parsed
+        }
+        if let existing = arrivalObservedAtByTripId[trip.tripId] {
+            return existing
+        }
+        let now = Date()
+        arrivalObservedAtByTripId[trip.tripId] = now
+        return now
+    }
+
+    func toggleReturnToHome(zone: String) {
+        let clean = zone.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else {
+            returnToHomeEnabled = false
+            return
+        }
+        if !returnToHomeEnabled {
+            guard returnHomeUsageCount > 0 else {
+                showToast(language.tr("انتهت محاولات اتجاهي للبيت لهذا اليوم", "Daily Heading Home uses exhausted"), isError: true)
+                return
+            }
+            returnHomeUsageCount = max(0, returnHomeUsageCount - 1)
+            returnHomeDestinationZone = clean
+            returnToHomeEnabled = true
+        } else {
+            returnToHomeEnabled = false
+        }
+    }
+
+    func handleScenePhaseChange(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            stopBackgroundLoops()
+        case .active:
+            guard case .authenticated = rootGate else { return }
+            if heartbeatTask == nil {
+                startPresenceHeartbeatLoop()
+            }
+            if radarPollingTask == nil {
+                startRadarLoop()
+            }
+        default:
+            break
+        }
+    }
+
     func requestLocationUpdates() {
         let manager = ensureLocationManager()
         let status = manager.authorizationStatus
         switch status {
         case .notDetermined:
-            manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestAlwaysAuthorization()
+        case .authorizedWhenInUse:
+            manager.requestAlwaysAuthorization()
+            locationAuthorized = true
+            if !isUpdatingLocation {
+                isUpdatingLocation = true
+                manager.startUpdatingLocation()
+            }
+        case .authorizedAlways:
             locationAuthorized = true
             if !isUpdatingLocation {
                 isUpdatingLocation = true
@@ -1795,8 +1907,12 @@ extension CaptainStore: CLLocationManagerDelegate {
             return
         }
         let coord = loc.coordinate
+        let course = (loc.course >= 0 && loc.course.isFinite) ? loc.course : nil
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if let course {
+                self.captainHeading = course
+            }
             if !self.hasGpsFix {
                 self.hasGpsFix = true
                 self.captainCoordinate = coord

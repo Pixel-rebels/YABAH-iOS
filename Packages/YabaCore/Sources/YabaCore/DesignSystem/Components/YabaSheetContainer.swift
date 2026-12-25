@@ -1,7 +1,11 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
-/// Bottom sheet surface matching Android `DraggableThreeStateSheet.kt` and `YabaJourneyScreen.kt`
-/// (top rounded corners `24pt`/`28pt`, centered `40x4` drag pill, hairline border, and adaptive Light/Dark surface).
+/// Frosted Glass Bottom Sheet surface matching Figma `UberBottomSheet`:
+/// top rounded corners `28pt`, centered `42x4` drag pill, `.regularMaterial` frosted depth,
+/// `1pt` top specular light-catch hairline, and multi-layered realistic grounding shadow.
 public struct YabaSheetContainer<Content: View>: View {
     @Environment(\.yabaPalette) private var palette
 
@@ -23,10 +27,18 @@ public struct YabaSheetContainer<Content: View>: View {
     }
 
     public var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: topCornerRadius,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: topCornerRadius,
+            style: .continuous
+        )
+
         VStack(spacing: 0) {
             if showHandle {
                 Capsule()
-                    .fill(palette.isDark ? YabaColors.pureWhite.opacity(0.28) : YabaColors.sandBeige)
+                    .fill(palette.isDark ? YabaColors.pureWhite.opacity(0.30) : YabaColors.sandBeige)
                     .frame(
                         width: YabaMetrics.Size.sheetHandleWidth,
                         height: YabaMetrics.Size.sheetHandleHeight
@@ -41,32 +53,38 @@ public struct YabaSheetContainer<Content: View>: View {
         }
         .frame(maxWidth: .infinity)
         .background(
-            UnevenRoundedRectangle(
-                topLeadingRadius: topCornerRadius,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: topCornerRadius,
-                style: .continuous
-            )
-            .fill(palette.surface)
+            ZStack {
+                shape.fill(.regularMaterial)
+                shape.fill(
+                    LinearGradient(
+                        colors: palette.isDark
+                            ? [palette.surfaceElevated.opacity(0.90), palette.surface.opacity(0.94)]
+                            : [palette.surface.opacity(0.93), palette.surface.opacity(0.97)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
             .ignoresSafeArea(edges: .bottom)
         )
         .overlay(
-            UnevenRoundedRectangle(
-                topLeadingRadius: topCornerRadius,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: topCornerRadius,
-                style: .continuous
-            )
-            .stroke(palette.outline.opacity(palette.isDark ? 1.0 : 0.7), lineWidth: 1)
-            .ignoresSafeArea(edges: .bottom)
+            shape
+                .stroke(
+                    LinearGradient(
+                        colors: [palette.glassTopHighlight, palette.outline.opacity(palette.isDark ? 0.55 : 0.65)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+                .ignoresSafeArea(edges: .bottom)
         )
-        .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.12), radius: 18, y: -4)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.05), radius: 6, y: -2)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.48 : 0.11), radius: 26, y: -8)
     }
 }
 
-/// Pickup (Baghdad Green ringed circle) / Dropoff (Historic Gold square/pin) marker matching Android `PlaceDot` (`YabaDesignSystem.kt`).
+/// Pickup (Baghdad Green ringed circle) / Dropoff (Historic Gold square/pin) marker.
 public struct YabaPlaceDot: View {
     @Environment(\.yabaPalette) private var palette
 
@@ -81,12 +99,12 @@ public struct YabaPlaceDot: View {
     public var body: some View {
         if isPickup {
             Circle()
-                .fill(YabaColors.baghdadGreen)
+                .fill(palette.isDark ? YabaColors.trafficNormalDark : YabaColors.baghdadGreen)
                 .frame(width: size, height: size)
                 .overlay(Circle().stroke(YabaColors.pureWhite, lineWidth: 2))
                 .background(
                     Circle()
-                        .fill(YabaColors.mintSoft)
+                        .fill((palette.isDark ? YabaColors.trafficNormalDark : YabaColors.baghdadGreen).opacity(0.22))
                         .frame(width: size + 8, height: size + 8)
                 )
         } else {
@@ -101,51 +119,108 @@ public struct YabaPlaceDot: View {
     }
 }
 
-/// Vehicle silhouette badge matching Android `YabaVehicleSilhouette` (`YabaDesignSystem.kt:611-676`).
+/// 3D Studio Vehicle Showcase Badge with graceful vector fallback for ride tier selection cards.
 public struct YabaVehicleSilhouetteView: View {
     @Environment(\.yabaPalette) private var palette
 
     private let vehicleClass: String
     private let selected: Bool
+    #if canImport(UIKit)
+    private let previewImage: UIImage?
+    #endif
 
+    #if canImport(UIKit)
+    public init(vehicleClass: String, selected: Bool, previewImage: UIImage? = nil) {
+        self.vehicleClass = vehicleClass
+        self.selected = selected
+        self.previewImage = previewImage
+    }
+    #else
     public init(vehicleClass: String, selected: Bool) {
         self.vehicleClass = vehicleClass
         self.selected = selected
     }
+    #endif
 
     public var body: some View {
         let code = vehicleClass.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let isDark = palette.isDark
         let isTaxi = (code == "taxi")
         let isComfort = (code == "comfort" || code == "plus")
-        let isFamily = (code == "family" || code == "super")
-
-        let iconName: String = {
-            if isTaxi { return "car.fill" }
-            if isFamily { return "car.2.fill" }
-            if isComfort { return "car.side.fill" }
-            return "car.fill"
-        }()
+        let isFamily = (code == "family" || code == "super" || code == "vip")
 
         let badgeBg: Color = {
-            if selected && !isDark { return YabaColors.pureWhite.opacity(0.16) }
-            if selected && isDark { return YabaColors.baghdadGreen.opacity(0.24) }
-            if isDark { return YabaColors.navyCard }
-            if isTaxi { return YabaColors.sandBeigeLight }
-            return YabaColors.mintSoft
+            if selected && !isDark { return YabaColors.pureWhite.opacity(0.18) }
+            if selected && isDark { return YabaColors.pureWhite.opacity(0.14) }
+            if isDark { return YabaColors.navyElevated }
+            if isTaxi { return YabaColors.sandBeigeLight.opacity(0.75) }
+            return YabaColors.mintSoft.opacity(0.85)
         }()
 
         let badgeBorder: Color = {
-            if selected && !isDark { return YabaColors.sandBeige.opacity(0.35) }
-            if selected && isDark { return YabaColors.sandBeige.opacity(0.45) }
+            if selected { return YabaColors.sandBeige.opacity(0.45) }
             if isDark { return YabaColors.borderDark }
-            if isTaxi || isComfort { return YabaColors.historicGold.opacity(0.48) }
+            if isTaxi || isComfort { return YabaColors.historicGold.opacity(0.42) }
             return YabaColors.borderLight
         }()
 
+        #if canImport(UIKit)
+        if let previewImage {
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                    .fill(badgeBg)
+                    .frame(width: 78, height: 52)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                            .stroke(badgeBorder, lineWidth: 1)
+                    )
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: 2)
+                    Image(uiImage: previewImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .scaledToFit()
+                        .frame(width: 72, height: 42)
+                        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.22), radius: 5, x: 0, y: 3)
+                    Spacer(minLength: 2)
+                }
+                .frame(width: 78, height: 52)
+
+                if isComfort {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(selected ? YabaColors.vipGoldBright : YabaColors.historicGold)
+                        .padding(5)
+                }
+            }
+            .frame(width: 78, height: 52)
+        } else {
+            fallbackBadge(isDark: isDark, isTaxi: isTaxi, isComfort: isComfort, isFamily: isFamily, badgeBg: badgeBg, badgeBorder: badgeBorder)
+        }
+        #else
+        fallbackBadge(isDark: isDark, isTaxi: isTaxi, isComfort: isComfort, isFamily: isFamily, badgeBg: badgeBg, badgeBorder: badgeBorder)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackBadge(
+        isDark: Bool,
+        isTaxi: Bool,
+        isComfort: Bool,
+        isFamily: Bool,
+        badgeBg: Color,
+        badgeBorder: Color
+    ) -> some View {
+        let iconName: String = {
+            if isFamily { return "suv.side.fill" }
+            if isComfort || isTaxi { return "car.side.fill" }
+            return "car.side.fill"
+        }()
+
         let iconTint: Color = {
-            if selected && !isDark { return isTaxi ? YabaColors.sandBeigeLight : YabaColors.pureWhite }
-            if selected && isDark { return YabaColors.sandBeigeLight }
+            if selected { return isTaxi ? YabaColors.sandBeigeLight : YabaColors.pureWhite }
             if isDark { return YabaColors.sandBeige }
             if isTaxi { return YabaColors.historicGold }
             return YabaColors.baghdadGreen
@@ -154,15 +229,16 @@ public struct YabaVehicleSilhouetteView: View {
         ZStack(alignment: .topTrailing) {
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
                 .fill(badgeBg)
-                .frame(width: 44, height: 44)
+                .frame(width: 58, height: 48)
                 .overlay(
                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
                         .stroke(badgeBorder, lineWidth: 1)
                 )
                 .overlay(
                     Image(systemName: iconName)
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundColor(iconTint)
+                        .shadow(color: Color.black.opacity(0.16), radius: 3, y: 2)
                 )
 
             if isComfort {
@@ -172,11 +248,11 @@ public struct YabaVehicleSilhouetteView: View {
                     .padding(4)
             }
         }
-        .frame(width: 44, height: 44)
+        .frame(width: 58, height: 48)
     }
 }
 
-/// Authentic 2-tier Iraqi Baghdad license plate graphic matching Android `IraqiBaghdadPlateGraphic` (`YabaJourneyTripCards.kt:557-597`).
+/// Authentic 2-tier Iraqi Baghdad license plate graphic.
 public struct YabaIraqiPlateGraphic: View {
     @Environment(\.yabaLanguage) private var language
     private let plateNumber: String?
@@ -215,18 +291,24 @@ public struct YabaIraqiPlateGraphic: View {
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.badge, style: .continuous)
                 .stroke(YabaColors.iraqiCharcoal, lineWidth: 1.5)
         )
-        .shadow(color: Color.black.opacity(0.08), radius: 2, y: 1)
+        .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
         .environment(\.layoutDirection, .leftToRight)
     }
 }
 
-/// Architectural Sand Beige mini route bezier preview matching Android `MiniRouteMapPreview` (`YabaJourneyTripCards.kt:1279-1345`).
+/// Adaptive mini route bezier preview supporting both Light and Dark modes.
 public struct YabaMiniRouteMapPreview: View {
     @Environment(\.yabaPalette) private var palette
+    private let pickup: LatLngPoint?
+    private let dropoff: LatLngPoint?
 
-    public init() {}
+    public init(pickup: LatLngPoint? = nil, dropoff: LatLngPoint? = nil) {
+        self.pickup = pickup
+        self.dropoff = dropoff
+    }
 
     public var body: some View {
+        let routeColor = palette.isDark ? YabaColors.trafficNormalDark : YabaColors.baghdadGreen
         Canvas { context, size in
             var bgArc1 = Path()
             bgArc1.move(to: CGPoint(x: 0, y: size.height * 0.34))
@@ -242,27 +324,51 @@ public struct YabaMiniRouteMapPreview: View {
                 control1: CGPoint(x: size.width * 0.36, y: size.height * 0.56),
                 control2: CGPoint(x: size.width * 0.64, y: size.height * 0.44)
             )
-            let contourColor = palette.outline.opacity(0.75)
+            let contourColor = palette.outline.opacity(0.65)
             context.stroke(bgArc1, with: .color(contourColor), style: StrokeStyle(lineWidth: 1, lineCap: .round))
             context.stroke(bgArc2, with: .color(contourColor), style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
-            let startPt = CGPoint(x: size.width * 0.14, y: size.height * 0.66)
-            let endPt = CGPoint(x: size.width * 0.86, y: size.height * 0.36)
+            let (startPt, endPt): (CGPoint, CGPoint) = {
+                guard let p = pickup, let d = dropoff,
+                      p.lat.isFinite, p.lng.isFinite, d.lat.isFinite, d.lng.isFinite,
+                      abs(p.lat - d.lat) > 0.0001 || abs(p.lng - d.lng) > 0.0001 else {
+                    return (
+                        CGPoint(x: size.width * 0.14, y: size.height * 0.66),
+                        CGPoint(x: size.width * 0.86, y: size.height * 0.36)
+                    )
+                }
+                let minLat = min(p.lat, d.lat)
+                let maxLat = max(p.lat, d.lat)
+                let minLng = min(p.lng, d.lng)
+                let maxLng = max(p.lng, d.lng)
+                let spanLat = max(0.002, maxLat - minLat)
+                let spanLng = max(0.002, maxLng - minLng)
+                let padX = size.width * 0.14
+                let padY = size.height * 0.24
+                let usableW = max(20, size.width - padX * 2)
+                let usableH = max(16, size.height - padY * 2)
+                let px = padX + CGFloat((p.lng - minLng) / spanLng) * usableW
+                let py = padY + CGFloat(1.0 - (p.lat - minLat) / spanLat) * usableH
+                let dx = padX + CGFloat((d.lng - minLng) / spanLng) * usableW
+                let dy = padY + CGFloat(1.0 - (d.lat - minLat) / spanLat) * usableH
+                return (CGPoint(x: px, y: py), CGPoint(x: dx, y: dy))
+            }()
+            let midX = (startPt.x + endPt.x) * 0.5
+            let arcLift = min(14.0, abs(endPt.x - startPt.x) * 0.15)
             var routePath = Path()
             routePath.move(to: startPt)
-            routePath.addCurve(
+            routePath.addQuadCurve(
                 to: endPt,
-                control1: CGPoint(x: size.width * 0.38, y: size.height * 0.14),
-                control2: CGPoint(x: size.width * 0.62, y: size.height * 0.86)
+                control: CGPoint(x: midX, y: max(10, min(startPt.y, endPt.y) - arcLift))
             )
-            context.stroke(routePath, with: .color(YabaColors.baghdadGreen.opacity(0.16)), style: StrokeStyle(lineWidth: 10, lineCap: .round))
-            context.stroke(routePath, with: .color(YabaColors.baghdadGreen), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            context.stroke(routePath, with: .color(routeColor.opacity(0.24)), style: StrokeStyle(lineWidth: 11, lineCap: .round))
+            context.stroke(routePath, with: .color(routeColor), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
 
-            context.fill(Path(ellipseIn: CGRect(x: startPt.x - 10, y: startPt.y - 10, width: 20, height: 20)), with: .color(YabaColors.baghdadGreen.opacity(0.22)))
+            context.fill(Path(ellipseIn: CGRect(x: startPt.x - 10, y: startPt.y - 10, width: 20, height: 20)), with: .color(routeColor.opacity(0.25)))
             context.fill(Path(ellipseIn: CGRect(x: startPt.x - 6.5, y: startPt.y - 6.5, width: 13, height: 13)), with: .color(YabaColors.pureWhite))
-            context.fill(Path(ellipseIn: CGRect(x: startPt.x - 4.5, y: startPt.y - 4.5, width: 9, height: 9)), with: .color(YabaColors.baghdadGreen))
+            context.fill(Path(ellipseIn: CGRect(x: startPt.x - 4.5, y: startPt.y - 4.5, width: 9, height: 9)), with: .color(routeColor))
 
-            context.fill(Path(ellipseIn: CGRect(x: endPt.x - 10, y: endPt.y - 10, width: 20, height: 20)), with: .color(YabaColors.historicGold.opacity(0.24)))
+            context.fill(Path(ellipseIn: CGRect(x: endPt.x - 10, y: endPt.y - 10, width: 20, height: 20)), with: .color(YabaColors.historicGold.opacity(0.28)))
             context.fill(Path(ellipseIn: CGRect(x: endPt.x - 6.5, y: endPt.y - 6.5, width: 13, height: 13)), with: .color(YabaColors.pureWhite))
             context.fill(Path(ellipseIn: CGRect(x: endPt.x - 4.5, y: endPt.y - 4.5, width: 9, height: 9)), with: .color(YabaColors.historicGold))
         }
@@ -270,7 +376,7 @@ public struct YabaMiniRouteMapPreview: View {
         .frame(height: 72)
         .background(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                .fill(YabaColors.sandBeigeSoft)
+                .fill(palette.surfaceVariant)
         )
         .overlay(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
@@ -279,7 +385,7 @@ public struct YabaMiniRouteMapPreview: View {
     }
 }
 
-/// Floating map pill matching Android `route_distance_time_floating_pill` and `in_trip_eta_floating_pill`.
+/// Frosted Glass floating map pill with specular border and dual-layer realistic elevation.
 public struct YabaMapFloatingPill: View {
     @Environment(\.yabaPalette) private var palette
 
@@ -292,11 +398,13 @@ public struct YabaMapFloatingPill: View {
     }
 
     public var body: some View {
+        let radius: CGFloat = showLiveDot ? 20 : 16
         HStack(spacing: YabaMetrics.Spacing.sm) {
             if showLiveDot {
                 Circle()
-                    .fill(palette.primary)
+                    .fill(palette.isDark ? YabaColors.trafficNormalDark : palette.primary)
                     .frame(width: 9, height: 9)
+                    .shadow(color: (palette.isDark ? YabaColors.trafficNormalDark : palette.primary).opacity(0.55), radius: 4)
             }
             Text(text)
                 .font(YabaTypography.labelLargeExtraBold)
@@ -305,23 +413,11 @@ public struct YabaMapFloatingPill: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: showLiveDot ? 18 : 16, style: .continuous)
-                .fill(palette.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: showLiveDot ? 18 : 16, style: .continuous)
-                .stroke(
-                    showLiveDot ? palette.primary.opacity(0.45) : palette.outline,
-                    lineWidth: showLiveDot ? 1.5 : 1
-                )
-        )
-        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+        .yabaGlassCard(cornerRadius: radius, tintOpacity: palette.isDark ? 0.82 : 0.88)
     }
 }
 
-/// Consistent RTL-aware back button (`arrow.right` for Arabic/Kurdish, `arrow.left` for English)
-/// for all sheets and pushed subscreens.
+/// Consistent RTL-aware frosted glass back button (`arrow.right` for Arabic/Kurdish, `arrow.left` for English).
 public struct YabaBackButton: View {
     @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
@@ -344,16 +440,17 @@ public struct YabaBackButton: View {
                     Text(title)
                         .font(YabaTypography.labelLargeBold)
                 } else {
-                    Text(isRTL ? "رجوع" : "Back")
+                    Text(language.tr("رجوع", "Back", "گەڕانەوە"))
                         .font(YabaTypography.labelLargeBold)
                 }
             }
             .foregroundColor(palette.accentText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(palette.accentBg.opacity(0.85)))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(palette.accentBg.opacity(0.90)))
+            .overlay(Capsule().stroke(palette.outline.opacity(0.65), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isRTL ? "رجوع" : "Back")
+        .accessibilityLabel(language.tr("رجوع", "Back", "گەڕانەوە"))
     }
 }

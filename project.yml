@@ -11,6 +11,9 @@ packages:
   MapboxMaps:
     url: https://github.com/mapbox/mapbox-maps-ios.git
     from: "11.0.0"
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    from: "11.0.0"
 
 targets:
   YabaPassenger:
@@ -54,9 +57,15 @@ targets:
         MARKETING_VERSION: "1.3.19"
         CURRENT_PROJECT_VERSION: "33"
         MAPBOX_ACCESS_TOKEN: ""
+        YABA_PUBLISHABLE_KEY: ""
         YABA_PROVISIONING_PROFILE_NAME: ""
       configs:
+        Debug:
+          YABA_ENVIRONMENT: dev
+          CODE_SIGN_ENTITLEMENTS: Apps/YabaPassenger/YabaPassenger.Debug.entitlements
         Release:
+          YABA_ENVIRONMENT: prod
+          CODE_SIGN_ENTITLEMENTS: Apps/YabaPassenger/YabaPassenger.entitlements
           DEVELOPMENT_TEAM: 67C32WZ44R
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Apple Distribution"
@@ -64,6 +73,10 @@ targets:
     dependencies:
       - package: YabaCore
       - package: MapboxMaps
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseMessaging
 
   YabaCaptain:
     type: application
@@ -106,15 +119,25 @@ targets:
         MARKETING_VERSION: "1.3.16"
         CURRENT_PROJECT_VERSION: "20"
         MAPBOX_ACCESS_TOKEN: ""
+        YABA_PUBLISHABLE_KEY: ""
         YABA_CAPTAIN_PROVISIONING_PROFILE_NAME: ""
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: Captain.Yaba.Taxi
+          YABA_ENVIRONMENT: dev
+          CODE_SIGN_ENTITLEMENTS: Apps/YabaCaptain/YabaCaptain.Debug.entitlements
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: Captain.Yaba.Taxi
+          YABA_ENVIRONMENT: prod
+          CODE_SIGN_ENTITLEMENTS: Apps/YabaCaptain/YabaCaptain.entitlements
           DEVELOPMENT_TEAM: 67C32WZ44R
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: "Apple Distribution"
           PROVISIONING_PROFILE_SPECIFIER: "$(YABA_CAPTAIN_PROVISIONING_PROFILE_NAME)"
     dependencies:
       - package: YabaCore
+      - package: MapboxMaps
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseMessaging

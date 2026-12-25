@@ -798,6 +798,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
     public let familyRide: Bool
     public let bookingForOther: Bool
     public let radarSummaryAr: String?
+    public let passengerBadges: [String]?
+    public let passengerRating: Double?
 
     enum CodingKeys: String, CodingKey {
         case tripId = "trip_id"
@@ -832,6 +834,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         case familyRide = "family_ride"
         case bookingForOther = "booking_for_other"
         case radarSummaryAr = "radar_summary_ar"
+        case passengerBadges = "passenger_badges"
+        case passengerRating = "passenger_rating"
     }
 
     public init(from decoder: Decoder) throws {
@@ -875,6 +879,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         self.familyRide = c.decodeFlexibleBoolIfPresent(forKey: .familyRide) ?? false
         self.bookingForOther = c.decodeFlexibleBoolIfPresent(forKey: .bookingForOther) ?? false
         self.radarSummaryAr = c.decodeNonBlankStringIfPresent(forKey: .radarSummaryAr)
+        self.passengerBadges = try? c.decodeIfPresent([String].self, forKey: .passengerBadges)
+        self.passengerRating = c.decodeFlexibleDoubleIfPresent(forKey: .passengerRating)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -902,6 +908,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         try c.encode(familyRide, forKey: .familyRide)
         try c.encode(bookingForOther, forKey: .bookingForOther)
         try c.encodeIfPresent(radarSummaryAr, forKey: .radarSummaryAr)
+        try c.encodeIfPresent(passengerBadges, forKey: .passengerBadges)
+        try c.encodeIfPresent(passengerRating, forKey: .passengerRating)
     }
 }
 

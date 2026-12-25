@@ -5,8 +5,10 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Registers bundled `ibm_plex_sans_arabic_*.ttf` fonts from `Bundle.module` and exposes the exact
-/// YABA typography scale mirrored from `Yaba-Dev-v1.3.19-dev-vc23` (`Type.kt`).
+/// Registers bundled `ibm_plex_sans_arabic_*.ttf` fonts and exposes the unified
+/// YABA `IBM Plex Sans Arabic` typography scale across `YabaPassenger` and `YabaCaptain`.
+/// All scale accessors are computed (`static var`) so fonts never freeze onto a system fallback
+/// before CoreText registration completes.
 public enum YabaTypography {
     public enum IBMPlexWeight: String, CaseIterable, Sendable {
         case light = "IBMPlexSansArabic-Light"
@@ -26,7 +28,7 @@ public enum YabaTypography {
             }
         }
 
-        fileprivate var postScriptName: String {
+        public var postScriptName: String {
             switch self {
             case .light: return "IBMPlexSansArabic-Light"
             case .regular: return "IBMPlexSansArabic-Regular"
@@ -45,6 +47,18 @@ public enum YabaTypography {
             case .bold, .extraBold: return .bold
             }
         }
+
+        #if canImport(UIKit)
+        fileprivate var uiFontWeight: UIFont.Weight {
+            switch self {
+            case .light: return .light
+            case .regular: return .regular
+            case .medium: return .medium
+            case .semiBold: return .semibold
+            case .bold, .extraBold: return .bold
+            }
+        }
+        #endif
     }
 
     /// Backwards-compatible alias mirroring Android `val TajawalFamily = IbmPlexSansArabicFamily`.
@@ -52,8 +66,8 @@ public enum YabaTypography {
 
     private final class FontCache: @unchecked Sendable {
         let lock = NSLock()
-        var hasSeededUIAppFonts = false
-        var hasScheduledBackgroundRegistration = false
+        var hasRegisteredIBMPlex = false
+        var hasScheduledLegacyFonts = false
         var availableFontNames: Set<String> = []
     }
 
@@ -86,150 +100,152 @@ public enum YabaTypography {
         return nil
     }
 
-    /// Fast lock-guarded check against fonts already loaded by UIKit from `Info.plist` (`UIAppFonts`),
-    /// deferring any missing `.ttf` CoreText disk registration to a background task so cold launch never stalls.
+    /// Synchronously guarantees all 5 `IBM Plex Sans Arabic` weights are registered with CoreText
+    /// on first typography access so no view ever caches or flashes a system fallback font.
     public static func registerBundledFontsIfNeeded() {
-        var missingVariants: [IBMPlexWeight] = []
+        var shouldScheduleLegacy = false
 
         fontCache.lock.lock()
-        if !fontCache.hasSeededUIAppFonts {
-            fontCache.hasSeededUIAppFonts = true
-            #if canImport(UIKit)
-            for variant in IBMPlexWeight.allCases {
-                if UIFont(name: variant.postScriptName, size: 12) != nil {
-                    fontCache.availableFontNames.insert(variant.postScriptName)
-                } else {
-                    missingVariants.append(variant)
+        if !fontCache.hasRegisteredIBMPlex {
+            fontCache.hasRegisteredIBMPlex = true
+            let uniqueWeights: [IBMPlexWeight] = [.light, .regular, .medium, .semiBold, .bold]
+            for variant in uniqueWeights {
+                let psName = variant.postScriptName
+                #if canImport(UIKit)
+                if UIFont(name: psName, size: 12) != nil {
+                    fontCache.availableFontNames.insert(psName)
+                    continue
+                }
+                #endif
+                if let url = safeFontURL(fileName: variant.fileName) {
+                    var errorRef: Unmanaged<CFError>?
+                    let ok = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+                    if ok {
+                        fontCache.availableFontNames.insert(psName)
+                    } else {
+                        #if canImport(UIKit)
+                        if UIFont(name: psName, size: 12) != nil {
+                            fontCache.availableFontNames.insert(psName)
+                        }
+                        #endif
+                    }
                 }
             }
-            #else
-            missingVariants = Array(IBMPlexWeight.allCases)
-            #endif
         }
-        let shouldSchedule = !missingVariants.isEmpty && !fontCache.hasScheduledBackgroundRegistration
-        if shouldSchedule {
-            fontCache.hasScheduledBackgroundRegistration = true
+        if !fontCache.hasScheduledLegacyFonts {
+            fontCache.hasScheduledLegacyFonts = true
+            shouldScheduleLegacy = true
         }
         fontCache.lock.unlock()
 
-        if shouldSchedule {
-            scheduleBackgroundFontRegistration(variants: missingVariants)
+        if shouldScheduleLegacy {
+            Task.detached(priority: .utility) {
+                for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
+                    if let url = safeFontURL(fileName: extraFont) {
+                        var errorRef: Unmanaged<CFError>?
+                        _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
+                    }
+                }
+            }
         }
     }
 
-    /// Pre-warms bundled fonts strictly on a background queue so `App.init()` returns immediately.
+    /// Pre-warms bundled fonts on a background queue during early app initialization.
     public static func prewarmFontsInBackground() {
         Task.detached(priority: .userInitiated) {
             registerBundledFontsIfNeeded()
         }
     }
 
-    private static func scheduleBackgroundFontRegistration(variants: [IBMPlexWeight]) {
-        Task.detached(priority: .userInitiated) {
-            var discovered: [String] = []
-            for variant in variants {
-                guard let url = safeFontURL(fileName: variant.fileName) else {
-                    continue
-                }
-                var errorRef: Unmanaged<CFError>?
-                let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
-                if registered {
-                    discovered.append(variant.postScriptName)
-                } else if let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-                          let first = descriptors.first,
-                          let name = CTFontDescriptorCopyAttribute(first, kCTFontNameAttribute) as? String {
-                    discovered.append(name)
-                }
-            }
-
-            for extraFont in ["tajawal_regular", "tajawal_medium", "tajawal_bold", "tajawal_extrabold"] {
-                if let url = safeFontURL(fileName: extraFont) {
-                    var errorRef: Unmanaged<CFError>?
-                    _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &errorRef)
-                }
-            }
-
-            if !discovered.isEmpty {
-                fontCache.lock.lock()
-                for name in discovered {
-                    fontCache.availableFontNames.insert(name)
-                }
-                fontCache.lock.unlock()
-            }
-        }
-    }
-
     public static func font(size: CGFloat, weight: IBMPlexWeight = .regular) -> Font {
         registerBundledFontsIfNeeded()
-        fontCache.lock.lock()
         let psName = weight.postScriptName
-        let hasFont = fontCache.availableFontNames.contains(psName)
+        fontCache.lock.lock()
+        var hasFont = fontCache.availableFontNames.contains(psName)
+        #if canImport(UIKit)
+        if !hasFont, UIFont(name: psName, size: size) != nil {
+            fontCache.availableFontNames.insert(psName)
+            hasFont = true
+        }
+        #endif
         fontCache.lock.unlock()
+
         if hasFont {
             return .custom(psName, size: size)
         }
         return .system(size: size, weight: weight.swiftUIWeight, design: .default)
     }
 
-    // MARK: - Material 3 Equivalent Scale (exact sizes & weights from Android `Type.kt` vc23)
+    #if canImport(UIKit)
+    public static func uiFont(size: CGFloat, weight: IBMPlexWeight = .regular) -> UIFont {
+        registerBundledFontsIfNeeded()
+        let psName = weight.postScriptName
+        if let custom = UIFont(name: psName, size: size) {
+            return custom
+        }
+        return UIFont.systemFont(ofSize: size, weight: weight.uiFontWeight)
+    }
+    #endif
+
+    // MARK: - Unified IBM Plex Sans Arabic Scale (Computed properties prevent stale static caching)
     /// 32pt Bold (lineHeight 40pt)
-    public static let displayLarge = font(size: 32, weight: .bold)
+    public static var displayLarge: Font { font(size: 32, weight: .bold) }
     /// 26pt Bold (lineHeight 34pt)
-    public static let headlineLarge = font(size: 26, weight: .bold)
+    public static var headlineLarge: Font { font(size: 26, weight: .bold) }
     /// 22pt Bold (lineHeight 30pt)
-    public static let headlineMedium = font(size: 22, weight: .bold)
+    public static var headlineMedium: Font { font(size: 22, weight: .bold) }
     /// 22pt Bold
-    public static let headlineMediumExtraBold = font(size: 22, weight: .bold)
+    public static var headlineMediumExtraBold: Font { font(size: 22, weight: .bold) }
     /// 20pt Bold (lineHeight 28pt)
-    public static let headlineSmall = font(size: 20, weight: .bold)
+    public static var headlineSmall: Font { font(size: 20, weight: .bold) }
     /// 20pt Bold
-    public static let headlineSmallExtraBold = font(size: 20, weight: .bold)
+    public static var headlineSmallExtraBold: Font { font(size: 20, weight: .bold) }
     /// 19pt Bold + tnum (lineHeight 26pt)
-    public static let titleLarge = font(size: 19, weight: .bold)
+    public static var titleLarge: Font { font(size: 19, weight: .bold) }
     /// 19pt Bold
-    public static let titleLargeExtraBold = font(size: 19, weight: .bold)
+    public static var titleLargeExtraBold: Font { font(size: 19, weight: .bold) }
     /// 16pt SemiBold + tnum (lineHeight 23pt)
-    public static let titleMedium = font(size: 16, weight: .semiBold)
+    public static var titleMedium: Font { font(size: 16, weight: .semiBold) }
     /// 16pt Bold
-    public static let titleMediumExtraBold = font(size: 16, weight: .bold)
+    public static var titleMediumExtraBold: Font { font(size: 16, weight: .bold) }
     /// 14pt Medium + tnum (lineHeight 20pt)
-    public static let titleSmall = font(size: 14, weight: .medium)
+    public static var titleSmall: Font { font(size: 14, weight: .medium) }
     /// 14pt SemiBold
-    public static let titleSmallBold = font(size: 14, weight: .semiBold)
+    public static var titleSmallBold: Font { font(size: 14, weight: .semiBold) }
     /// 14pt Bold
-    public static let titleSmallExtraBold = font(size: 14, weight: .bold)
+    public static var titleSmallExtraBold: Font { font(size: 14, weight: .bold) }
     /// 15pt Regular (lineHeight 22pt)
-    public static let bodyLarge = font(size: 15, weight: .regular)
+    public static var bodyLarge: Font { font(size: 15, weight: .regular) }
     /// 15pt Medium
-    public static let bodyLargeMedium = font(size: 15, weight: .medium)
+    public static var bodyLargeMedium: Font { font(size: 15, weight: .medium) }
     /// 15pt Bold
-    public static let bodyLargeBold = font(size: 15, weight: .bold)
+    public static var bodyLargeBold: Font { font(size: 15, weight: .bold) }
     /// 13pt Regular (lineHeight 19pt)
-    public static let bodyMedium = font(size: 13, weight: .regular)
+    public static var bodyMedium: Font { font(size: 13, weight: .regular) }
     /// 13pt SemiBold
-    public static let bodyMediumBold = font(size: 13, weight: .semiBold)
+    public static var bodyMediumBold: Font { font(size: 13, weight: .semiBold) }
     /// 12pt Regular (lineHeight 17pt)
-    public static let bodySmall = font(size: 12, weight: .regular)
+    public static var bodySmall: Font { font(size: 12, weight: .regular) }
     /// 12pt SemiBold
-    public static let bodySmallBold = font(size: 12, weight: .semiBold)
+    public static var bodySmallBold: Font { font(size: 12, weight: .semiBold) }
     /// 14pt SemiBold + tnum (lineHeight 20pt)
-    public static let labelLarge = font(size: 14, weight: .semiBold)
+    public static var labelLarge: Font { font(size: 14, weight: .semiBold) }
     /// 14pt Bold
-    public static let labelLargeBold = font(size: 14, weight: .bold)
+    public static var labelLargeBold: Font { font(size: 14, weight: .bold) }
     /// 14pt Bold
-    public static let labelLargeExtraBold = font(size: 14, weight: .bold)
+    public static var labelLargeExtraBold: Font { font(size: 14, weight: .bold) }
     /// 12pt Medium + tnum (lineHeight 16pt)
-    public static let labelMedium = font(size: 12, weight: .medium)
+    public static var labelMedium: Font { font(size: 12, weight: .medium) }
     /// 12pt SemiBold
-    public static let labelMediumBold = font(size: 12, weight: .semiBold)
+    public static var labelMediumBold: Font { font(size: 12, weight: .semiBold) }
     /// 12pt Bold
-    public static let labelMediumExtraBold = font(size: 12, weight: .bold)
+    public static var labelMediumExtraBold: Font { font(size: 12, weight: .bold) }
     /// 11pt Medium + tnum (lineHeight 15pt)
-    public static let labelSmall = font(size: 11, weight: .medium)
+    public static var labelSmall: Font { font(size: 11, weight: .medium) }
     /// 11pt SemiBold
-    public static let labelSmallBold = font(size: 11, weight: .semiBold)
+    public static var labelSmallBold: Font { font(size: 11, weight: .semiBold) }
     /// 11pt Bold
-    public static let labelSmallExtraBold = font(size: 11, weight: .bold)
+    public static var labelSmallExtraBold: Font { font(size: 11, weight: .bold) }
 }
 
 public extension View {

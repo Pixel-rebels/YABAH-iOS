@@ -107,22 +107,30 @@ public struct CheckPhoneRequest: Encodable, Sendable {
 public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
     public let exists: Bool
     public let nextStep: PhoneNextStep
+    public let captainExists: Bool?
     public let usedEndpointFallback: Bool
+
+    public var isNewCaptainForCaptainApp: Bool {
+        !exists || nextStep == .signup || captainExists == false
+    }
 
     enum CodingKeys: String, CodingKey {
         case exists
         case nextStep = "next_step"
+        case captainExists = "captain_exists"
     }
 
-    public init(exists: Bool, nextStep: PhoneNextStep? = nil, usedEndpointFallback: Bool = false) {
+    public init(exists: Bool, nextStep: PhoneNextStep? = nil, captainExists: Bool? = nil, usedEndpointFallback: Bool = false) {
         self.exists = exists
         self.nextStep = nextStep ?? (exists ? .login : .signup)
+        self.captainExists = captainExists
         self.usedEndpointFallback = usedEndpointFallback
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let parsedExists = c.decodeFlexibleBoolIfPresent(forKey: .exists)
+        let parsedCaptainExists = c.decodeFlexibleBoolIfPresent(forKey: .captainExists)
         let rawNext = c.decodeNonBlankStringIfPresent(forKey: .nextStep)?.lowercased()
         let parsedNext: PhoneNextStep?
         switch rawNext {
@@ -134,10 +142,12 @@ public struct PhoneCheckStatus: Decodable, Sendable, Equatable {
         if let parsedExists {
             self.exists = parsedExists
             self.nextStep = parsedNext ?? (parsedExists ? .login : .signup)
+            self.captainExists = parsedCaptainExists
             self.usedEndpointFallback = false
         } else if let parsedNext {
             self.exists = (parsedNext == .login)
             self.nextStep = parsedNext
+            self.captainExists = parsedCaptainExists
             self.usedEndpointFallback = false
         } else {
             throw DecodingError.dataCorruptedError(

@@ -60,7 +60,9 @@ struct PassengerAuthView: View {
 
         ZStack {
             LinearGradient(
-                colors: [YabaColors.sandBeigeLight, YabaColors.sandBeige, YabaColors.warmIvoryBg],
+                colors: palette.isDark
+                    ? [YabaColors.darkCanvasDeep, YabaColors.deepNavySurface, YabaColors.splashDeepBg]
+                    : [YabaColors.sandBeigeLight, YabaColors.sandBeige, YabaColors.warmIvoryBg],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -140,15 +142,40 @@ struct PassengerAuthView: View {
     private func welcomeLoginView(isRTL: Bool) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
-                // Official #03 Baghdad Green Vector Wordmark (`160x74dp`)
+                HStack {
+                    YabaThemeQuickPill()
+                    Spacer()
+                    Menu {
+                        ForEach(YabaAppLanguage.allCases, id: \.self) { lang in
+                            Button(lang.displayName) {
+                                sessionStore.setLanguage(lang)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(palette.accentText)
+                            Text(language.displayName)
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.onSurface)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .yabaGlassCard(cornerRadius: 99, tintOpacity: palette.isDark ? 0.80 : 0.88)
+                    }
+                }
+
+                // Official #03 Baghdad Green / Warm Cream Vector Wordmark (`160x74dp`)
                 YabaBrandWordmark(
-                    lightOnDark: false,
+                    lightOnDark: palette.isDark,
                     isEnglish: language == .english,
                     width: 160,
-                    height: 74
+                    height: 74,
+                    customColor: palette.isDark ? YabaColors.sandBeigeLight : nil
                 )
 
-                // Stylized Baghdad Route Car Illustration Card (`142dp` height, `24dp` radius)
+                // Stylized Baghdad Route + Studio 3D Car Illustration Card
                 YabaCarIllustrationCard()
 
                 Text(language.tr("وين وجهتك اليوم؟", "Where to today?"))
@@ -192,7 +219,7 @@ struct PassengerAuthView: View {
                         } label: {
                             Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
                                 .font(.system(size: 19, weight: .bold))
-                                .foregroundColor(acceptedTerms ? YabaColors.baghdadGreen : YabaColors.historicGold)
+                                .foregroundColor(acceptedTerms ? palette.accentText : YabaColors.historicGold)
                         }
                         .buttonStyle(.plain)
 
@@ -207,7 +234,7 @@ struct PassengerAuthView: View {
                                 Text(language.tr("الشروط والخصوصية", "Terms & Privacy"))
                                     .font(YabaTypography.labelSmallBold)
                                     .underline()
-                                    .foregroundColor(YabaColors.baghdadGreen)
+                                    .foregroundColor(palette.accentText)
                             }
                             .buttonStyle(.plain)
                         }
@@ -242,15 +269,7 @@ struct PassengerAuthView: View {
                     }
                 }
                 .padding(18)
-                .background(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
-                        .fill(palette.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
-                        .stroke(palette.outline, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 10, y: 4)
+                .yabaGlassCard(cornerRadius: YabaMetrics.Radius.authCard, prominent: true)
 
                 Button {
                     showLostItemSheet = true
@@ -258,7 +277,7 @@ struct PassengerAuthView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "briefcase")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                         Text(
                             language.tr(
                                 "فقدت غرضك؟ بلّغ من جهاز آخر",
@@ -266,7 +285,7 @@ struct PassengerAuthView: View {
                             )
                         )
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                     }
                 }
                 .buttonStyle(.plain)
@@ -286,24 +305,24 @@ struct PassengerAuthView: View {
         let startsWithNonSeven = !sanitizedPhoneDigits.isEmpty && !sanitizedPhoneDigits.hasPrefix("7")
         let showInvalid = startsWithNonSeven || (!isPhoneFieldFocused && !trimmedRaw.isEmpty && trimmedRaw != "0" && !isPhoneValid)
         let borderColor: Color = showInvalid
-            ? YabaColors.dangerRed
-            : (isPhoneFieldFocused ? YabaColors.baghdadGreen : palette.outline)
+            ? palette.error
+            : (isPhoneFieldFocused ? palette.accentBorder : palette.outline)
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
 
-                // Always-visible `+964 🇮🇶` SandBeigeSoft prefix pill matching `AuthFlowScreens.kt`
+                // Always-visible `+964 🇮🇶` adaptive prefix pill
                 Text("+964 🇮🇶")
                     .font(YabaTypography.labelLargeExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(YabaColors.sandBeigeSoft)
+                            .fill(palette.accentBg)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -526,9 +545,9 @@ struct PassengerAuthView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "person.badge.plus")
                             .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                             .frame(width: 42, height: 42)
-                            .background(Circle().fill(YabaColors.mintSoft))
+                            .background(Circle().fill(palette.accentBg))
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(language.tr("رقم غير مسجل مسبقاً", "New Iraqi Mobile Number"))
@@ -536,7 +555,7 @@ struct PassengerAuthView: View {
                                 .foregroundColor(palette.onSurface)
                             Text(displayPhone)
                                 .font(YabaTypography.labelLargeExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                                 .yabaTabularNumerals()
                                 .environment(\.layoutDirection, .leftToRight)
                         }
@@ -548,10 +567,10 @@ struct PassengerAuthView: View {
                         } label: {
                             Text(language.tr("تغيير الرقم", "Change"))
                                 .font(YabaTypography.labelMediumExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(Capsule().fill(YabaColors.mintSoft))
+                                .background(Capsule().fill(palette.accentBg))
                         }
                         .buttonStyle(.plain)
                         .disabled(isLoading)
@@ -751,15 +770,15 @@ struct PassengerAuthView: View {
 
                 VStack(spacing: YabaMetrics.Spacing.lg) {
                     Circle()
-                        .fill(YabaColors.mintSoft)
+                        .fill(palette.accentBg)
                         .frame(width: YabaMetrics.Size.shieldBadge, height: YabaMetrics.Size.shieldBadge)
                         .overlay(
-                            Circle().stroke(YabaColors.baghdadGreen.opacity(0.22), lineWidth: 1)
+                            Circle().stroke(palette.accentBorder.opacity(0.32), lineWidth: 1)
                         )
                         .overlay(
                             Image(systemName: "shield.fill")
                                 .font(.system(size: 26, weight: .bold))
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                         )
 
                     Text(
@@ -801,7 +820,7 @@ struct PassengerAuthView: View {
                                             .yabaTabularNumerals()
                                     } else if isCurrentTarget {
                                         RoundedRectangle(cornerRadius: 1)
-                                            .fill(YabaColors.baghdadGreen)
+                                            .fill(palette.accentText)
                                             .frame(width: 2, height: 22)
                                     }
                                 }
@@ -809,14 +828,19 @@ struct PassengerAuthView: View {
                                 .frame(height: YabaMetrics.Size.otpBox)
                                 .background(
                                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.otpBox, style: .continuous)
-                                        .fill(isFilled ? YabaColors.mintSoft : palette.subtleBg)
+                                        .fill(isFilled ? palette.accentBg : palette.subtleBg)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.otpBox, style: .continuous)
                                         .stroke(
-                                            (isFilled || isCurrentTarget) ? YabaColors.baghdadGreen : palette.outline,
-                                            lineWidth: (isFilled || isCurrentTarget) ? 2 : 1
+                                            (isFilled || isCurrentTarget) ? palette.accentBorder : palette.outline,
+                                            lineWidth: (isFilled || isCurrentTarget) ? 1.8 : 1
                                         )
+                                )
+                                .shadow(
+                                    color: isCurrentTarget ? palette.accentBorder.opacity(0.25) : Color.clear,
+                                    radius: 6,
+                                    y: 2
                                 )
                             }
                         }
@@ -877,14 +901,14 @@ struct PassengerAuthView: View {
                                 : language.tr("إعادة إرسال الرمز", "Resend code")
                         )
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(remaining == 0 ? YabaColors.baghdadGreen : palette.onSurfaceVariant)
+                        .foregroundColor(remaining == 0 ? palette.accentText : palette.onSurfaceVariant)
                         .yabaTabularNumerals()
                         .frame(maxWidth: .infinity)
                         .frame(height: YabaMetrics.Height.resendButton)
                         .background(
                             RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
                                 .stroke(
-                                    remaining == 0 ? YabaColors.baghdadGreen.opacity(0.42) : palette.outline,
+                                    remaining == 0 ? palette.accentBorder.opacity(0.45) : palette.outline,
                                     lineWidth: 1
                                 )
                         )
@@ -902,7 +926,7 @@ struct PassengerAuthView: View {
                                 : language.tr("لدي رمز من 4 أرقام", "I have a 4-digit code")
                         )
                         .font(YabaTypography.labelMediumExtraBold)
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                         .padding(.vertical, 2)
                     }
                     .buttonStyle(.plain)
@@ -913,22 +937,14 @@ struct PassengerAuthView: View {
                     } label: {
                         Text(language.tr("تغيير الرقم", "Change phone number"))
                             .font(YabaTypography.labelLargeExtraBold)
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                             .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading)
                 }
                 .padding(YabaMetrics.Spacing.xl)
-                .background(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
-                        .fill(palette.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.authCard, style: .continuous)
-                        .stroke(palette.outline, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.06), radius: 10, y: 4)
+                .yabaGlassCard(cornerRadius: YabaMetrics.Radius.authCard, prominent: true)
             }
             .padding(.horizontal, YabaMetrics.Spacing.authHorizontal)
             .padding(.vertical, YabaMetrics.Spacing.xl)
@@ -1301,28 +1317,38 @@ private struct YabaCarIllustrationCard: View {
                 context.fill(Path(ellipseIn: endCore), with: .color(YabaColors.historicGold))
             }
 
-            VStack(spacing: 10) {
-                Circle()
-                    .fill(YabaColors.baghdadGreen)
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        Circle().stroke(YabaColors.pureWhite, lineWidth: 3)
-                    )
-                    .overlay(
-                        Image(systemName: "car.fill")
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundColor(YabaColors.sandBeigeLight)
-                    )
-                    .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
+            VStack(spacing: 8) {
+                if let heroCar = YabaBundleResources.tierShowcaseCarImage(for: "comfort") {
+                    Image(uiImage: heroCar)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 158, height: 78)
+                        .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.22), radius: 8, x: 0, y: 5)
+                } else {
+                    Circle()
+                        .fill(YabaColors.baghdadGreen)
+                        .frame(width: 64, height: 64)
+                        .overlay(Circle().stroke(YabaColors.pureWhite, lineWidth: 3))
+                        .overlay(
+                            Image(systemName: "car.side.fill")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundColor(YabaColors.sandBeigeLight)
+                        )
+                        .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
+                }
 
                 Text(language.tr("بغداد والعراق • مشاوير سريعة وآمنة", "Baghdad & Iraq • Fast & safe rides"))
                     .font(YabaTypography.labelSmallExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .foregroundColor(palette.isDark ? YabaColors.sandBeigeLight : YabaColors.baghdadGreenDeep)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.94)))
+                    .background(
+                        Capsule()
+                            .fill(palette.isDark ? YabaColors.deepNavySurface.opacity(0.88) : YabaColors.pureWhite.opacity(0.94))
+                    )
                     .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.06), radius: 3, y: 1)
+                    .shadow(color: Color.black.opacity(0.08), radius: 4, y: 2)
             }
             .padding(.horizontal, 16)
         }
@@ -1330,13 +1356,28 @@ private struct YabaCarIllustrationCard: View {
         .frame(height: YabaMetrics.Height.carIllustration)
         .background(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.illustration, style: .continuous)
-                .fill(LinearGradient(colors: [YabaColors.sandBeigeLight, YabaColors.sandBeige], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(
+                    LinearGradient(
+                        colors: palette.isDark
+                            ? [YabaColors.navyElevated.opacity(0.90), YabaColors.deepNavySurface.opacity(0.95)]
+                            : [YabaColors.sandBeigeLight, YabaColors.sandBeige],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.illustration, style: .continuous)
-                .stroke(palette.outline, lineWidth: 1)
+                .stroke(
+                    LinearGradient(
+                        colors: [palette.glassTopHighlight, palette.outline],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
         )
-        .shadow(color: Color.black.opacity(0.07), radius: 6, y: 3)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.08), radius: 14, y: 6)
     }
 }
 
@@ -1656,14 +1697,7 @@ private struct OtpBackingTextField: UIViewRepresentable {
         }
 
         func textFieldDidChangeSelection(_ textField: UITextField) {
-            guard !isAdjustingSelection, textField.window != nil, textField.isFirstResponder else { return }
-            let end = textField.endOfDocument
-            if let range = textField.textRange(from: end, to: end),
-               textField.selectedTextRange != range {
-                isAdjustingSelection = true
-                textField.selectedTextRange = range
-                isAdjustingSelection = false
-            }
+            // Respect cursor position for cursor-aware insertion and backspace editing.
         }
 
         func textField(
@@ -1673,20 +1707,26 @@ private struct OtpBackingTextField: UIViewRepresentable {
         ) -> Bool {
             let current = textField.text ?? ""
             let candidate: String
+            var targetCursorOffset: Int?
             if string.isEmpty && range.length == 0 && !current.isEmpty {
                 candidate = String(current.dropLast())
-            } else if string.isEmpty && !current.isEmpty {
-                candidate = String(current.dropLast())
+                targetCursorOffset = candidate.count
             } else if let swiftRange = Range(range, in: current) {
-                candidate = current.replacingCharacters(in: swiftRange, with: string)
+                let asciiReplacement = Self.asciiDigits(string, maxLength: parent.maxLength)
+                candidate = current.replacingCharacters(in: swiftRange, with: asciiReplacement)
+                let prefixLen = current.distance(from: current.startIndex, to: swiftRange.lowerBound)
+                targetCursorOffset = prefixLen + asciiReplacement.count
             } else {
                 return false
             }
             let normalized = Self.asciiDigits(candidate, maxLength: parent.maxLength)
             isAdjustingSelection = true
             textField.text = normalized
-            let end = textField.endOfDocument
-            textField.selectedTextRange = textField.textRange(from: end, to: end)
+            let clampedOffset = min(normalized.count, max(0, targetCursorOffset ?? normalized.count))
+            if let cursorPos = textField.position(from: textField.beginningOfDocument, offset: clampedOffset),
+               let newRange = textField.textRange(from: cursorPos, to: cursorPos) {
+                textField.selectedTextRange = newRange
+            }
             isAdjustingSelection = false
             if parent.text != normalized {
                 pendingText = normalized
@@ -1707,10 +1747,6 @@ private final class OtpNoMenuTextField: UITextField {
         if window != nil {
             onMoveToWindow?()
         }
-    }
-
-    override func closestPosition(to point: CGPoint) -> UITextPosition? {
-        endOfDocument
     }
 
     override func caretRect(for position: UITextPosition) -> CGRect { .zero }

@@ -2,6 +2,12 @@ import SwiftUI
 import UIKit
 import UserNotifications
 import YabaCore
+#if canImport(FirebaseCore)
+import FirebaseCore
+#endif
+#if canImport(FirebaseMessaging)
+import FirebaseMessaging
+#endif
 
 final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     weak var captainStore: CaptainStore?
@@ -10,16 +16,52 @@ final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        #if canImport(FirebaseCore)
+        if let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let plistDict = NSDictionary(contentsOfFile: plistPath),
+           let googleAppId = plistDict["GOOGLE_APP_ID"] as? String,
+           !googleAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !googleAppId.contains("REPLACE_WITH_"),
+           let options = FirebaseOptions(contentsOfFile: plistPath) {
+            if FirebaseApp.app() == nil {
+                FirebaseApp.configure(options: options)
+            }
+            #if canImport(FirebaseMessaging)
+            Messaging.messaging().delegate = self
+            #endif
+        }
+        #endif
         UNUserNotificationCenter.current().delegate = self
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        #if canImport(FirebaseMessaging) && canImport(FirebaseCore)
+        guard FirebaseApp.app() != nil else { return }
+        Messaging.messaging().apnsToken = deviceToken
+        Messaging.messaging().token { [weak self] fcmToken, _ in
+            guard let tokenToUse = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !tokenToUse.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                await self?.captainStore?.registerPushToken(tokenToUse)
+            }
+        }
+        #elseif canImport(FirebaseMessaging)
+        Messaging.messaging().apnsToken = deviceToken
+        Messaging.messaging().token { [weak self] fcmToken, _ in
+            guard let tokenToUse = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !tokenToUse.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                await self?.captainStore?.registerPushToken(tokenToUse)
+            }
+        }
+        #else
         let hexToken = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
         guard !hexToken.isEmpty else { return }
         Task { @MainActor [weak self] in
             await self?.captainStore?.registerPushToken(hexToken)
         }
+        #endif
     }
 
     func userNotificationCenter(
@@ -30,6 +72,18 @@ final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     }
 }
 
+#if canImport(FirebaseMessaging)
+extension YabaCaptainAppDelegate: MessagingDelegate {
+    func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+        guard let clean = fcmToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !clean.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            await self?.captainStore?.registerPushToken(clean)
+        }
+    }
+}
+#endif
+
 @main
 struct YabaCaptainApp: App {
     @UIApplicationDelegateAdaptor(YabaCaptainAppDelegate.self) private var appDelegate
@@ -37,46 +91,49 @@ struct YabaCaptainApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        YabaTypography.prewarmFontsInBackground()
+        YabaTypography.registerBundledFontsIfNeeded()
     }
 
     var body: some Scene {
         WindowGroup {
-            YabaTheme(language: store.language, colorScheme: .dark) {
-                ZStack {
-                    rootContent
+            // Centralized reactive Dual-Theme (`system` / `light` / `dark`) persisted via `yaba_app_theme`.
+            YabaTheme(language: store.language) {
+                GeometryReader { proxy in
+                    ZStack {
+                        rootContent
 
-                    if case .authenticated = store.rootGate, store.isDrawerOpen {
-                        Color.black.opacity(0.55)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation(DesignSystem.Motion.sheetSpring) {
-                                    store.isDrawerOpen = false
+                        if case .authenticated = store.rootGate, store.isDrawerOpen {
+                            Color.black.opacity(0.55)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    withAnimation(DesignSystem.Motion.sheetSpring) {
+                                        store.isDrawerOpen = false
+                                    }
                                 }
-                            }
-                            .transition(.opacity)
+                                .transition(.opacity)
 
-                        HStack(spacing: 0) {
-                            CaptainNavigationDrawerView()
-                                .environmentObject(store)
-                                .frame(width: min(320, UIScreen.main.bounds.width * 0.82))
-                            Spacer(minLength: 0)
-                        }
-                        .transition(.move(edge: .leading))
-                        .zIndex(20)
-                    }
-
-                    if let toast = store.toastMessage {
-                        VStack {
-                            Spacer()
-                            CaptainBannerToast(message: toast, isError: store.toastIsError) {
-                                store.toastMessage = nil
+                            HStack(spacing: 0) {
+                                CaptainNavigationDrawerView()
+                                    .environmentObject(store)
+                                    .frame(width: min(320, proxy.size.width * 0.82))
+                                Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 22)
+                            .transition(.move(edge: .leading))
+                            .zIndex(20)
                         }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .zIndex(30)
+
+                        if let toast = store.toastMessage {
+                            VStack {
+                                Spacer()
+                                CaptainBannerToast(message: toast, isError: store.toastIsError) {
+                                    store.toastMessage = nil
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 22)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .zIndex(30)
+                        }
                     }
                 }
                 .animation(DesignSystem.Motion.sheetSpring, value: store.isDrawerOpen)
@@ -85,6 +142,7 @@ struct YabaCaptainApp: App {
                     await store.bootstrap()
                 }
                 .onChange(of: scenePhase) { phase in
+                    store.handleScenePhaseChange(phase)
                     if phase == .active, case .authenticated = store.rootGate {
                         Task {
                             await store.refreshCaptainStatusIfStale()

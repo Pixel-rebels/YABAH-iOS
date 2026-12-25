@@ -55,4 +55,50 @@ public extension ApiClient {
             requireUserToken: true
         )
     }
+
+    func fetchBadges(role: String? = nil) async throws -> [YabaBadgeItem] {
+        struct Req: Encodable {
+            let action = "get_badges"
+            let role: String
+        }
+        let targetRole = role ?? config.appTarget.rawValue
+        let env: YabaBadgesEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiVip,
+            method: "POST",
+            body: Req(role: targetRole),
+            requireUserToken: true
+        )
+        return env.badges ?? []
+    }
+
+    /// Server-authoritative Spin & Win wheel (`unredeemed_spins` decremented strictly on server).
+    func spinVipWheel(role: String? = nil) async throws -> SpinWheelReward? {
+        struct Req: Encodable {
+            let action = "spin_wheel"
+            let role: String
+        }
+        let targetRole = role ?? config.appTarget.rawValue
+        let env: SpinWheelEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiVip,
+            method: "POST",
+            body: Req(role: targetRole),
+            requireUserToken: true
+        )
+        return env.reward
+    }
+
+    func fetchDistrictKings(role: String? = nil) async throws -> [DistrictKingEntry] {
+        struct Req: Encodable {
+            let action = "get_zone_kings"
+            let role: String
+        }
+        let targetRole = role ?? config.appTarget.rawValue
+        let env: DistrictKingsEnvelope = try await send(
+            path: YabaEndpoints.Trips.taxiVip,
+            method: "POST",
+            body: Req(role: targetRole),
+            requireUserToken: true
+        )
+        return env.kings ?? []
+    }
 }

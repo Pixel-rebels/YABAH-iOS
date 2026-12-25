@@ -1,0 +1,41 @@
+rules:
+  - id: review-python-shell-true
+    languages: [python]
+    severity: WARNING
+    message: Review shell execution and ensure untrusted input cannot reach the command.
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+  - id: review-python-eval
+    languages: [python]
+    severity: WARNING
+    message: Review dynamic evaluation of input.
+    pattern: eval(...)
+  - id: review-js-innerhtml
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Review whether HTML assigned here is safely sanitized.
+    pattern: $EL.innerHTML = $VALUE
+  - id: yaba-ios-fatal-error
+    languages: [swift]
+    severity: WARNING
+    message: Avoid fatalError in production iOS paths; handle errors gracefully to prevent crashes.
+    pattern-regex: '\bfatalError\s*\('
+  - id: yaba-ios-keychain-always
+    languages: [swift]
+    severity: ERROR
+    message: Avoid kSecAttrAccessibleAlways; use kSecAttrAccessibleWhenUnlocked or AfterFirstUnlock.
+    pattern-regex: 'kSecAttrAccessibleAlways'
+  - id: yaba-ios-dev-endpoint
+    languages: [swift]
+    severity: ERROR
+    message: Verify api-dev.yaba.taxi is strictly gated to non-production/DEBUG environments and never used as a .prod fallback.
+    pattern-regex: 'api-dev\.yaba\.taxi'
+  - id: yaba-ios-dev-auth-flag
+    languages: [swift]
+    severity: ERROR
+    message: Verify taxi-dev-auth and devQuickEnabled are strictly wrapped inside #if DEBUG.
+    pattern-regex: '(taxi-dev-auth|devQuickEnabled)'
+  - id: yaba-gha-untrusted-interpolation
+    languages: [yaml]
+    severity: ERROR
+    message: Pass untrusted GitHub event fields via env: instead of inline expression interpolation to prevent script injection.
+    pattern-regex: '\$\{\{\s*github\.event\.(pull_request|issue|comment|head_commit)\.'

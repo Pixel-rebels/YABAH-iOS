@@ -19,9 +19,60 @@ public struct ServiceAreaGeometry: Sendable {
         baghdadExtendedOutline: []
     )
 
-    /// Thread-safe lazily loaded shared geometry instance using bundled `boundaries.json`
-    /// and `baghdad_extended_zone.json` in `Bundle.main`.
-    public static let shared: ServiceAreaGeometry = ServiceAreaGeometry.loadFromBundle()
+    private static let cacheLock = NSLock()
+    nonisolated(unsafe) private static var _cached: ServiceAreaGeometry?
+    nonisolated(unsafe) private static var _preloadStarted = false
+
+    /// Non-blocking shared geometry instance.
+    /// Triggers off-main-thread decoding of `boundaries.json` and `baghdad_extended_zone.json`
+    /// on first access (or via `preloadAsync()`), returning `.empty` until ready so `@MainActor`
+    /// never blocks on ~114 KB synchronous JSON I/O.
+    public static var shared: ServiceAreaGeometry {
+        cacheLock.lock()
+        let cached = _cached
+        cacheLock.unlock()
+        if let cached {
+            return cached
+        }
+        preloadAsync()
+        return .empty
+    }
+
+    /// Preloads service-area polygons on a background `Task.detached` executor.
+    public static func preloadAsync(_ bundle: Bundle = .main) {
+        cacheLock.lock()
+        if _cached != nil || _preloadStarted {
+            cacheLock.unlock()
+            return
+        }
+        _preloadStarted = true
+        cacheLock.unlock()
+
+        Task.detached(priority: .userInitiated) {
+            let loaded = loadFromBundle(bundle)
+            cacheLock.lock()
+            _cached = loaded
+            cacheLock.unlock()
+        }
+    }
+
+    /// Awaits off-main-thread loading of service-area polygons.
+    public static func loadShared(_ bundle: Bundle = .main) async -> ServiceAreaGeometry {
+        cacheLock.lock()
+        let cached = _cached
+        cacheLock.unlock()
+        if let cached {
+            return cached
+        }
+        return await Task.detached(priority: .userInitiated) {
+            let loaded = loadFromBundle(bundle)
+            cacheLock.lock()
+            _cached = loaded
+            _preloadStarted = true
+            cacheLock.unlock()
+            return loaded
+        }.value
+    }
 
     private let outlines: [String: [Point2D]]
     private let baghdadExtendedRings: [[Point2D]]

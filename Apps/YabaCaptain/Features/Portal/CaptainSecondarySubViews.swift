@@ -306,10 +306,10 @@ struct CaptainVehicleAndProfileView: View {
                     } label: {
                         Text(language.tr("إدارة ورفع المستندات والبيانات (4 خطوات)", "Manage Onboarding, Vehicle & Documents"))
                             .font(YabaTypography.titleSmallExtraBold)
-                            .foregroundColor(YabaColors.pureWhite)
+                            .foregroundColor(CaptainColors.creamDarkInk)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen))
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.cream))
                     }
                 }
                 .padding(16)

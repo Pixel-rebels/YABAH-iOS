@@ -25,6 +25,7 @@ struct DestinationChangeSheetView: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     @State private var searchTarget: PlacePickTarget?
+    @State private var resolvedCityId: Int = 1
 
     var body: some View {
         NavigationStack {
@@ -185,7 +186,7 @@ struct DestinationChangeSheetView: View {
             PlaceSearchPanelView(
                 target: wrapper.target,
                 tripMode: $selectedMode,
-                cityId: 1,
+                cityId: resolvedCityId,
                 biasCoordinate: bias,
                 userCoordinate: bias,
                 savedPlaces: savedPlaces,
@@ -343,6 +344,15 @@ struct DestinationChangeSheetView: View {
 
     private func loadInit() async {
         isLoadingInit = true
+        let anchorLat = trip.pickup.lat
+        let anchorLng = trip.pickup.lng
+        if let cities = try? await sessionStore.apiClient.fetchCities(),
+           let govCode = ServiceAreaGeometry.shared.resolveOperationalGovernorateCode(lat: anchorLat, lng: anchorLng) {
+            let canonical = ServiceAreaGeometry.canonicalGovernorateCode(govCode)
+            if let matched = cities.first(where: { ServiceAreaGeometry.canonicalGovernorateCode($0.code) == canonical }) {
+                resolvedCityId = matched.id
+            }
+        }
         defer { isLoadingInit = false }
         do {
             initData = try await sessionStore.apiClient.initDestinationChange(tripId: trip.tripId)

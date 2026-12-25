@@ -3,41 +3,115 @@ import YabaCore
 
 struct CaptainSplashScreen: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var glideProgress: CGFloat = 0
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         ZStack {
             LinearGradient(
-                colors: [CaptainColors.bgDeep, CaptainColors.surface],
-                startPoint: .top,
-                endPoint: .bottom
+                colors: [CaptainColors.bgDeep, CaptainColors.surface, CaptainColors.bgDeep],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(CaptainColors.cream.opacity(0.08))
-                        .frame(width: 112, height: 112)
-                    Circle()
-                        .stroke(CaptainColors.cream.opacity(0.35), lineWidth: 1.5)
-                        .frame(width: 112, height: 112)
-                    Image(systemName: "steeringwheel")
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundColor(CaptainColors.cream)
+            // Single subtle overhead radial glow (zero decorative background patterns)
+            GeometryReader { geo in
+                RadialGradient(
+                    colors: [
+                        (isDark ? Color(hex: 0xF2E6D0) : Color(hex: 0xB88A4B)).opacity(isDark ? 0.14 : 0.16),
+                        Color.clear
+                    ],
+                    center: .center,
+                    startRadius: 4,
+                    endRadius: 220
+                )
+                .frame(width: 360, height: 360)
+                .position(x: geo.size.width * 0.5, y: geo.size.height * 0.42)
+            }
+            .ignoresSafeArea()
+
+            VStack(spacing: 22) {
+                Spacer(minLength: 40)
+
+                // Sculpted Frosted Glass Captain Emblem Card matching official Dark/Cream & Daylight/Charcoal logo
+                VStack(spacing: 12) {
+                    YabaBrandWordmark(
+                        lightOnDark: isDark,
+                        isEnglish: language == .english,
+                        width: 196,
+                        height: 96,
+                        customColor: CaptainColors.brandWordmarkTint
+                    )
+
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(CaptainColors.greenBright)
+                            .frame(width: 6, height: 6)
+                        Text(language.tr("كابتن يابه • TACTICAL COCKPIT", "YABA CAPTAIN • TACTICAL COCKPIT", "شۆفێری یابە • TACTICAL COCKPIT"))
+                            .font(YabaTypography.labelSmallExtraBold)
+                            .foregroundColor(CaptainColors.textSecondary)
+                    }
                 }
+                .padding(.horizontal, 30)
+                .padding(.vertical, 26)
+                .background(
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.regularMaterial)
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(CaptainColors.surface.opacity(isDark ? 0.84 : 0.88))
+                    }
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.08), radius: 26, y: 10)
 
                 VStack(spacing: 6) {
-                    Text(language.tr("كابتن يابه", "YABA Captain"))
-                        .font(YabaTypography.headlineLarge)
+                    Text(language.tr("كابتن يابه", "YABA Captain", "شۆفێری یابە"))
+                        .font(YabaTypography.headlineMediumExtraBold)
                         .foregroundColor(CaptainColors.textPrimary)
-                    Text(language.tr("شريك القيادة الذكي • بغداد والعراق", "Smart Captain Cockpit • Baghdad & Iraq"))
+                    Text(language.tr("شريك القيادة الذكي • صفر عمولة رحلات", "Smart Captain Cockpit • Zero Ride Commission", "شۆفێری زیرەک • بێ عمولە"))
                         .font(YabaTypography.bodyMedium)
-                        .foregroundColor(CaptainColors.cream)
+                        .foregroundColor(CaptainColors.textMuted)
                 }
 
-                ProgressView()
-                    .tint(CaptainColors.cream)
-                    .padding(.top, 12)
+                Spacer()
+
+                // Sleek tactile glide progress bar
+                GeometryReader { _ in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(CaptainColors.cardBorder)
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [CaptainColors.greenOnline, CaptainColors.cream],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: 64)
+                            .offset(x: glideProgress * 80)
+                    }
+                }
+                .frame(width: 144, height: 4)
+                .padding(.bottom, 46)
+            }
+            .padding(.horizontal, 24)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                glideProgress = 1.0
             }
         }
     }
@@ -45,6 +119,7 @@ struct CaptainSplashScreen: View {
 
 struct CaptainGateActionScreen: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
 
     let icon: String
     let iconColor: Color
@@ -57,6 +132,7 @@ struct CaptainGateActionScreen: View {
     var secondaryAction: (() -> Void)? = nil
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         ZStack {
             CaptainColors.bgDeep.ignoresSafeArea()
 
@@ -66,6 +142,9 @@ struct CaptainGateActionScreen: View {
                 ZStack {
                     Circle()
                         .fill(iconColor.opacity(0.14))
+                        .frame(width: 92, height: 92)
+                    Circle()
+                        .stroke(iconColor.opacity(0.32), lineWidth: 1)
                         .frame(width: 92, height: 92)
                     Image(systemName: icon)
                         .font(.system(size: 38, weight: .bold))
@@ -84,20 +163,13 @@ struct CaptainGateActionScreen: View {
                     .padding(.horizontal, 12)
 
                 if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(YabaTypography.bodySmall)
-                        .foregroundColor(CaptainColors.amberGold)
-                        .multilineTextAlignment(.center)
-                        .padding(14)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(CaptainColors.surface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(CaptainColors.cardBorder, lineWidth: 1)
-                        )
+                    CaptainDarkCard(background: CaptainColors.surface, borderColor: CaptainColors.cardBorder, cornerRadius: 16, padding: 14) {
+                        Text(detail)
+                            .font(YabaTypography.bodySmall)
+                            .foregroundColor(CaptainColors.amberGold)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
 
                 Spacer()
@@ -109,11 +181,12 @@ struct CaptainGateActionScreen: View {
                                 .font(YabaTypography.titleMediumExtraBold)
                                 .foregroundColor(CaptainColors.creamDarkInk)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 52)
+                                .frame(height: 54)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         .fill(CaptainColors.cream)
                                 )
+                                .shadow(color: Color.black.opacity(isDark ? 0.35 : 0.14), radius: 14, y: 6)
                         }
                     }
 
@@ -125,6 +198,10 @@ struct CaptainGateActionScreen: View {
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 48)
                                 .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(CaptainColors.redBg.opacity(0.6))
+                                )
+                                .overlay(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .stroke(CaptainColors.redDanger.opacity(0.6), lineWidth: 1.2)
                                 )

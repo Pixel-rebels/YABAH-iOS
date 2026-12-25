@@ -150,8 +150,12 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          YABA_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
         run: |
           for var in \
+            MAPBOX_ACCESS_TOKEN \
+            YABA_PUBLISHABLE_KEY \
             CAPTAIN_FIREBASE_PLIST_BASE64 \
             CAPTAIN_BUILD_CERTIFICATE_BASE64 \
             CAPTAIN_P12_PASSWORD \
@@ -206,9 +210,7 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$MAPBOX_ACCESS_TOKEN" ]; then
-            /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaCaptain/Info.plist
-          fi
+          /usr/libexec/PlistBuddy -c "Set :MBXAccessToken $MAPBOX_ACCESS_TOKEN" Apps/YabaCaptain/Info.plist
 
       - name: Install Apple Signing Certificate & Provisioning Profile
         env:
@@ -275,6 +277,7 @@ jobs:
       - name: Archive YabaCaptain (Release - Captain.Yaba.Taxi)
         env:
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          YABA_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
         run: |
           AUTO_BUILD_NUMBER=$((20 + ${GITHUB_RUN_NUMBER:-1}))
           echo "Using monotonically increasing CFBundleVersion=$AUTO_BUILD_NUMBER"
@@ -289,7 +292,9 @@ jobs:
             DEVELOPMENT_TEAM=67C32WZ44R \
             CURRENT_PROJECT_VERSION="$AUTO_BUILD_NUMBER" \
             YABA_CAPTAIN_PROVISIONING_PROFILE_NAME="$PROFILE_NAME" \
-            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN"
+            MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
+            YABA_ENVIRONMENT=prod \
+            YABA_PUBLISHABLE_KEY="$YABA_PUBLISHABLE_KEY"
 
       - name: Export IPA
         run: |
@@ -345,6 +350,23 @@ jobs:
             echo "::error::CFBundleIdentifier mismatch in IPA: expected 'Captain.Yaba.Taxi', got '$APP_BUNDLE_ID'"
             exit 1
           fi
+          APP_MBX=$(/usr/libexec/PlistBuddy -c "Print :MBXAccessToken" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          if [ -z "$APP_MBX" ] || [[ "$APP_MBX" == *'$('* ]]; then
+            echo "::error::MBXAccessToken was not injected properly into YabaCaptain.app/Info.plist"
+            exit 1
+          fi
+          unset APP_MBX
+          APP_ENV=$(/usr/libexec/PlistBuddy -c "Print :YABA_ENVIRONMENT" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          APP_PUBKEY=$(/usr/libexec/PlistBuddy -c "Print :YABA_PUBLISHABLE_KEY" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
+          if [ "$APP_ENV" != "prod" ]; then
+            echo "::error::YABA_ENVIRONMENT in YabaCaptain.app/Info.plist must be 'prod' (got '$APP_ENV')"
+            exit 1
+          fi
+          if [ -z "$APP_PUBKEY" ] || [[ "$APP_PUBKEY" == *'$('* ]] || [ "$APP_PUBKEY" = "yaba-aws-dev-public-client-token" ]; then
+            echo "::error::YABA_PUBLISHABLE_KEY was not injected properly into YabaCaptain.app/Info.plist"
+            exit 1
+          fi
+          unset APP_PUBKEY
           if ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaCaptain.app/ibm_plex_sans_arabic_regular.ttf" || ! unzip -l "$IPA_FILE" | grep -q "Payload/YabaCaptain.app/tajawal_regular.ttf"; then
             echo "::error::Bundled Arabic fonts (Tajawal / IBM Plex) are MISSING from YabaCaptain.app inside $IPA_FILE"
             exit 1

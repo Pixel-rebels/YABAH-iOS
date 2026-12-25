@@ -341,28 +341,72 @@ struct CaptainSubscriptionView: View {
         .onChange(of: photoPickerItem) { newItem in
             guard let item = newItem else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    store.selectedReceiptData = data
-                    store.selectedReceiptExt = "jpg"
-                    store.selectedReceiptMime = "image/jpeg"
-                    store.selectedReceiptFileName = "receipt_\(Int(Date().timeIntervalSince1970)).jpg"
+                guard let rawData = try? await item.loadTransferable(type: Data.self), !rawData.isEmpty else {
+                    store.showToast(language.tr("تعذر قراءة صورة الوصل المختارة.", "Could not read selected receipt image."), isError: true)
+                    return
                 }
+                let prepared: (data: Data, ext: String, mime: String)? = await Task.detached(priority: .userInitiated) {
+                    if let uiImage = UIImage(data: rawData),
+                       let compressed = CaptainDocumentContract.compressImage(uiImage) {
+                        let bytes = compressed.uploadData
+                        if let fmt = CaptainDocumentContract.detectFileFormat(bytes) {
+                            return (bytes, fmt.ext, fmt.mime)
+                        }
+                    }
+                    if let fmt = CaptainDocumentContract.detectFileFormat(rawData) {
+                        return (rawData, fmt.ext, fmt.mime)
+                    }
+                    return nil
+                }.value
+
+                guard let prepared else {
+                    store.showToast(language.tr("صيغة الوصل غير مدعومة. اختر JPG أو PNG أو WEBP أو HEIC.", "Unsupported receipt format. Choose JPG, PNG, WEBP, or HEIC."), isError: true)
+                    return
+                }
+                guard prepared.data.count <= CaptainDocumentContract.maxBytes else {
+                    store.showToast(language.tr("حجم وصل الاشتراك يتجاوز 10 ميجابايت.", "Subscription receipt exceeds 10 MB."), isError: true)
+                    return
+                }
+                store.selectedReceiptData = prepared.data
+                store.selectedReceiptExt = prepared.ext
+                store.selectedReceiptMime = prepared.mime
+                store.selectedReceiptFileName = "receipt_\(Int(Date().timeIntervalSince1970)).\(prepared.ext)"
             }
         }
-        .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf, .image, .heic]) { result in
             if case .success(let url) = result {
                 Task {
-                    let data: Data? = await Task.detached(priority: .userInitiated) {
+                    let prepared: (data: Data, ext: String, mime: String, name: String)? = await Task.detached(priority: .userInitiated) {
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                        return try? Data(contentsOf: url)
+                        guard let raw = try? Data(contentsOf: url), !raw.isEmpty else { return nil }
+                        if let fmt = CaptainDocumentContract.detectFileFormat(raw) {
+                            if fmt.ext != "pdf", raw.count > 1_500_000, let uiImage = UIImage(data: raw),
+                               let compressed = CaptainDocumentContract.compressImage(uiImage),
+                               let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
+                                return (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
+                            }
+                            return (raw, fmt.ext, fmt.mime, url.lastPathComponent)
+                        }
+                        if let uiImage = UIImage(data: raw),
+                           let compressed = CaptainDocumentContract.compressImage(uiImage),
+                           let cFmt = CaptainDocumentContract.detectFileFormat(compressed.uploadData) {
+                            return (compressed.uploadData, cFmt.ext, cFmt.mime, "receipt.\(cFmt.ext)")
+                        }
+                        return nil
                     }.value
-                    if let data {
-                        store.selectedReceiptData = data
-                        store.selectedReceiptExt = "pdf"
-                        store.selectedReceiptMime = "application/pdf"
-                        store.selectedReceiptFileName = url.lastPathComponent
+                    guard let prepared else {
+                        store.showToast(language.tr("صيغة الملف غير مدعومة. اختر PDF أو صورة صالحة.", "Unsupported file format. Choose PDF or a valid image."), isError: true)
+                        return
                     }
+                    guard prepared.data.count <= CaptainDocumentContract.maxBytes else {
+                        store.showToast(language.tr("حجم الملف يتجاوز 10 ميجابايت.", "File size exceeds 10 MB."), isError: true)
+                        return
+                    }
+                    store.selectedReceiptData = prepared.data
+                    store.selectedReceiptExt = prepared.ext
+                    store.selectedReceiptMime = prepared.mime
+                    store.selectedReceiptFileName = prepared.name
                 }
             }
         }

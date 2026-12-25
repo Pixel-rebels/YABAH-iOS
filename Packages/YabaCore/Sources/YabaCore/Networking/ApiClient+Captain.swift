@@ -784,7 +784,8 @@ public extension ApiClient {
     // MARK: - 4. Captain Profiles, Vehicles, Documents, Applications & Subscriptions
 
     private func fetchOwnCaptainProfileRow(userId: String) async throws -> CaptainProfileDraft? {
-        let withClsPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(userId)&select=legal_name,captain_classification,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
+        let safeUserId = YabaEndpoints.sanitizedUUID(userId)
+        let withClsPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(safeUserId)&select=legal_name,captain_classification,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
         do {
             let rows: [CaptainProfileDraft] = try await send(
                 path: withClsPath,
@@ -797,7 +798,7 @@ public extension ApiClient {
             if case .backendCode(let statusCode, let code, let msgAr, let msgEn) = apiError,
                statusCode == 400,
                (code + msgAr + msgEn).lowercased().contains("captain_classification") {
-                let legacyPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(userId)&select=legal_name,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
+                let legacyPath = "\(YabaEndpoints.Captain.captainProfiles)?user_id=eq.\(safeUserId)&select=legal_name,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status&limit=1"
                 let rows: [CaptainProfileDraft] = try await send(
                     path: legacyPath,
                     method: "GET",
@@ -812,7 +813,8 @@ public extension ApiClient {
     }
 
     private func fetchOwnVehicleRow(userId: String) async throws -> CaptainVehicleDraft? {
-        let path = "\(YabaEndpoints.Captain.vehicles)?captain_id=eq.\(userId)&retired_at=is.null&select=id,vehicle_type,make,model,manufacture_year,color,plate_number,seat_count,registration_expiry_date,approval_status,is_primary&order=is_primary.desc,created_at.desc&limit=1"
+        let safeUserId = YabaEndpoints.sanitizedUUID(userId)
+        let path = "\(YabaEndpoints.Captain.vehicles)?captain_id=eq.\(safeUserId)&retired_at=is.null&select=id,vehicle_type,make,model,manufacture_year,color,plate_number,seat_count,registration_expiry_date,approval_status,is_primary&order=is_primary.desc,created_at.desc&limit=1"
         do {
             let rows: [CaptainVehicleDraft] = try await send(
                 path: path,
@@ -858,7 +860,8 @@ public extension ApiClient {
         let selectCols = "legal_name,captain_classification,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status"
         let legacyCols = "legal_name,license_number,license_expiry_date,date_of_birth,national_id_last4,address,city_id,application_status"
         let method = existing == nil ? "POST" : "PATCH"
-        let baseFilter = existing == nil ? "" : "user_id=eq.\(session.userId)&"
+        let safeUserId = YabaEndpoints.sanitizedUUID(session.userId)
+        let baseFilter = existing == nil ? "" : "user_id=eq.\(safeUserId)&"
 
         do {
             let rows: [CaptainProfileDraft] = try await sendJsonDictionary(
@@ -921,7 +924,9 @@ public extension ApiClient {
         let method: String
         if let existingId = existing?.id, !existingId.isEmpty {
             method = "PATCH"
-            path = "\(YabaEndpoints.Captain.vehicles)?id=eq.\(existingId)&captain_id=eq.\(session.userId)&\(selectQuery)"
+            let safeId = YabaEndpoints.sanitizedUUID(existingId)
+            let safeCaptainId = YabaEndpoints.sanitizedUUID(session.userId)
+            path = "\(YabaEndpoints.Captain.vehicles)?id=eq.\(safeId)&captain_id=eq.\(safeCaptainId)&\(selectQuery)"
         } else {
             method = "POST"
             bodyDict["captain_id"] = session.userId
@@ -956,6 +961,7 @@ public extension ApiClient {
         data: Data,
         expiresAt: String? = nil,
         retryObjectPath: String? = nil,
+        onStorageUploaded: (@Sendable (String) -> Void)? = nil,
         onStage: (@Sendable (CaptainDocumentUploadStatus) -> Void)? = nil
     ) async throws -> CaptainDocumentUploadOutcome {
         onStage?(.validating)
@@ -1046,6 +1052,7 @@ public extension ApiClient {
                 contentType: fmt.mime,
                 upsert: false
             )
+            onStorageUploaded?(resolvedPath)
         } else {
             throw ApiError.backendCode(
                 statusCode: 400,
@@ -1098,7 +1105,8 @@ public extension ApiClient {
         // Verify read-back from DB so UI never fakes registration.
         onStage?(.verifying)
         let encodedPath = resolvedPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? resolvedPath
-        let verifyPath = "\(YabaEndpoints.Captain.documentsUpsert)?object_path=eq.\(encodedPath)&captain_id=eq.\(session.userId)&select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&limit=1"
+        let safeCaptainId = YabaEndpoints.sanitizedUUID(session.userId)
+        let verifyPath = "\(YabaEndpoints.Captain.documentsUpsert)?object_path=eq.\(encodedPath)&captain_id=eq.\(safeCaptainId)&select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&limit=1"
         let rows: [CaptainDocumentRecord] = try await send(
             path: verifyPath,
             method: "GET",
@@ -1477,6 +1485,7 @@ private enum AnyCodableJSON: Decodable, Sendable {
     case object([String: AnyCodableJSON])
     case array([AnyCodableJSON])
     case string(String)
+    case integer(Int64)
     case number(Double)
     case bool(Bool)
     case null
@@ -1499,6 +1508,8 @@ private enum AnyCodableJSON: Decodable, Sendable {
                 self = .null
             } else if let b = try? single.decode(Bool.self) {
                 self = .bool(b)
+            } else if let i = try? single.decode(Int64.self) {
+                self = .integer(i)
             } else if let n = try? single.decode(Double.self) {
                 self = .number(n)
             } else if let s = try? single.decode(String.self) {
@@ -1519,6 +1530,8 @@ private enum AnyCodableJSON: Decodable, Sendable {
             return arr.map(\.foundationObject)
         case .string(let s):
             return s
+        case .integer(let i):
+            return NSNumber(value: i)
         case .number(let n):
             return NSNumber(value: n)
         case .bool(let b):

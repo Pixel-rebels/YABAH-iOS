@@ -45,6 +45,7 @@ final class YabaPassengerAppDelegate: NSObject, UIApplicationDelegate, UNUserNot
            let plistDict = NSDictionary(contentsOfFile: plistPath),
            let googleAppId = plistDict["GOOGLE_APP_ID"] as? String,
            !googleAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !googleAppId.contains("REPLACE_WITH_"),
            let options = FirebaseOptions(contentsOfFile: plistPath) {
             if FirebaseApp.app() == nil {
                 FirebaseApp.configure(options: options)
@@ -148,9 +149,8 @@ struct YabaPassengerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Android `MainActivity.kt:404` keeps the main passenger theme light-mode primary,
-            // while still exposing Dark Mode specifically for the Map style setting.
-            YabaTheme(language: sessionStore.language, colorScheme: .light) {
+            // Centralized reactive Dual-Theme (`system` / `light` / `dark`) persisted via `yaba_app_theme`.
+            YabaTheme(language: sessionStore.language) {
                 ZStack(alignment: .top) {
                     rootContentView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -333,8 +333,9 @@ final class PassengerSessionStore: ObservableObject {
     }
 
     init() {
+        ServiceAreaGeometry.preloadAsync()
         let cfg = YabaConfig(
-            environment: YabaConfig.resolvedEnvironment(default: .dev),
+            environment: YabaConfig.resolvedBuildEnvironment(),
             appTarget: .passenger,
             bundleIdentifier: "yaba.taxi"
         )
@@ -689,7 +690,18 @@ private struct YabaOfflineBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YabaColors.dangerRed.opacity(0.95)))
-        .shadow(color: Color.black.opacity(0.18), radius: 8, y: 3)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(YabaColors.dangerRed.opacity(0.90))
+            }
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.white.opacity(0.26), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.24), radius: 14, y: 6)
     }
 }

@@ -153,20 +153,16 @@ struct PlaceSearchPanelView: View {
                         } else {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                         }
                     }
                     .padding(.horizontal, 14)
                     .frame(height: 54)
-                    .background(
-                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.searchCard, style: .continuous)
-                            .fill(palette.surface)
-                    )
+                    .yabaGlassCard(cornerRadius: YabaMetrics.Radius.searchCard, tintOpacity: palette.isDark ? 0.85 : 0.94)
                     .overlay(
                         RoundedRectangle(cornerRadius: YabaMetrics.Radius.searchCard, style: .continuous)
-                            .stroke(isQueryFocused ? YabaColors.baghdadGreen : YabaColors.baghdadGreen.opacity(0.32), lineWidth: isQueryFocused ? 1.6 : 1.1)
+                            .stroke(isQueryFocused ? palette.accentBorder : palette.accentBorder.opacity(0.30), lineWidth: isQueryFocused ? 1.6 : 1.0)
                     )
-                    .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
 
                     HStack(spacing: 10) {
                         if target == .pickup, let userCoord = userCoordinate {
@@ -184,16 +180,16 @@ struct PlaceSearchPanelView: View {
                                     systemImage: "location.fill"
                                 )
                                 .font(YabaTypography.labelMediumExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(
                                     Capsule()
-                                        .fill(YabaColors.mintSoft)
+                                        .fill(palette.accentBg)
                                 )
                                 .overlay(
                                     Capsule()
-                                        .stroke(YabaColors.baghdadGreen.opacity(0.28), lineWidth: 1)
+                                        .stroke(palette.accentBorder.opacity(0.30), lineWidth: 1)
                                 )
                             }
                             .buttonStyle(.plain)

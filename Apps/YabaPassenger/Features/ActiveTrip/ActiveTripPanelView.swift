@@ -421,7 +421,7 @@ struct ActiveTripPanelView: View {
             HStack(spacing: 10) {
                 Image(systemName: "shield.lefthalf.filled")
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(language.tr("مشاركة الرحلة مع العائلة", "Share Trip with Family", "هاوبەشکردنی گەشت لەگەڵ خێزان"))
                         .font(YabaTypography.labelLargeExtraBold)
@@ -434,17 +434,17 @@ struct ActiveTripPanelView: View {
                 Spacer()
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .fill(YabaColors.sandBeigeLight)
+                    .fill(palette.accentBg)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .stroke(YabaColors.historicGold.opacity(0.55), lineWidth: 1)
+                    .stroke(YabaColors.historicGold.opacity(0.45), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -525,7 +525,7 @@ struct ActiveTripPanelView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(palette.subtleBg))
                         .overlay(Circle().stroke(palette.outline, lineWidth: 1))
@@ -551,11 +551,11 @@ struct ActiveTripPanelView: View {
                 let done = stepNum <= activeIndex
                 VStack(spacing: 4) {
                     Capsule()
-                        .fill(done ? YabaColors.baghdadGreen : palette.outline)
+                        .fill(done ? palette.accentText : palette.outline)
                         .frame(height: 4)
                     Text(label)
                         .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(done ? YabaColors.baghdadGreen : palette.onSurfaceVariant)
+                        .foregroundColor(done ? palette.accentText : palette.onSurfaceVariant)
                 }
             }
         }
@@ -588,11 +588,11 @@ struct ActiveTripPanelView: View {
                     Text(timerString)
                         .font(YabaTypography.labelMediumExtraBold)
                         .yabaTabularNumerals()
-                        .foregroundColor(YabaColors.turquoiseDeep)
+                        .foregroundColor(palette.accentText)
                         .fixedSize()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(YabaColors.turquoise.opacity(0.12)))
+                        .background(Capsule().fill(palette.accentBg))
                 }
 
                 // Thin rounded turquoise indeterminate progress bar (`height: 4`)
@@ -662,7 +662,7 @@ struct ActiveTripPanelView: View {
                 Text(language.currency(trip.fareIqd))
                     .font(YabaTypography.labelLargeExtraBold)
                     .yabaTabularNumerals()
-                    .foregroundColor(YabaColors.turquoiseDeep)
+                    .foregroundColor(palette.accentText)
             }
         }
         .padding(.horizontal, 14)
@@ -814,7 +814,7 @@ struct ActiveTripPanelView: View {
                         Text("\(language.tr("الكروة:", "Fare:")) \(language.currency(trip.fareIqd))")
                             .font(YabaTypography.labelMediumExtraBold)
                             .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                     }
 
                     if let captain {
@@ -825,6 +825,18 @@ struct ActiveTripPanelView: View {
                         )
                         .font(YabaTypography.labelSmall)
                         .foregroundColor(captain.isLocationStale ? YabaColors.warningAmber : YabaColors.successGreen)
+
+                        if let rawBadges = captain.badges, !rawBadges.isEmpty {
+                            let resolved = rawBadges.prefix(3).compactMap { YabaBadgeDefinition.definition(idOrTitle: $0, role: .captain) }
+                            if !resolved.isEmpty {
+                                HStack(spacing: 4) {
+                                    ForEach(resolved) { badge in
+                                        YabaBadgePillView(badge: badge, compact: true, shimmer: true)
+                                    }
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
                     }
                 }
 
@@ -1082,7 +1094,7 @@ struct ActiveTripPanelView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "phone.fill")
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                     Text(language.tr("اتصال", "Call"))
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(palette.onSurface)
@@ -1095,7 +1107,7 @@ struct ActiveTripPanelView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                        .stroke(YabaColors.baghdadGreen, lineWidth: 1.2)
+                        .stroke(palette.accentText.opacity(0.55), lineWidth: 1.2)
                 )
             }
             .buttonStyle(.plain)
@@ -1368,7 +1380,7 @@ struct ActiveTripPanelView: View {
                 )
         )
 
-        YabaMiniRouteMapPreview()
+        YabaMiniRouteMapPreview(pickup: trip.pickup, dropoff: trip.dropoff)
 
         if let breakdown = trip.fareBreakdown, breakdown.hasDestinationChanges {
             TripFareBreakdownCard(breakdown: breakdown)
@@ -1426,7 +1438,7 @@ struct ActiveTripPanelView: View {
         } else {
             Text(language.tr("شكراً لتقييمك! نتمنى لك رحلة سعيدة دائماً.", "Thank you for your rating!"))
                 .font(YabaTypography.bodyMediumBold)
-                .foregroundColor(YabaColors.baghdadGreen)
+                .foregroundColor(palette.accentText)
                 .frame(maxWidth: .infinity, alignment: .center)
 
             YabaPrimaryButton(language.tr("رحلة جديدة", "Book another ride")) {

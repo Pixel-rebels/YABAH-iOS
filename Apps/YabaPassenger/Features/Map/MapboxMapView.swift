@@ -520,7 +520,7 @@ public struct MapboxMapView: UIViewRepresentable {
         }
 
         func syncPaddingIfNeeded(mapView: MapView) {
-            guard !isCameraInMotion, parent.routeCoordinates.isEmpty else { return }
+            guard !isCameraInMotion else { return }
             let mapHeight = mapView.bounds.height >= 220 ? mapView.bounds.height : UIScreen.main.bounds.height
             let desiredPadding: UIEdgeInsets = parent.showRoutePins
                 ? .zero
@@ -1150,7 +1150,7 @@ private enum YabaMapMarkerImages {
             cg.fillEllipse(in: CGRect(x: cx - 12.8, y: headCy - 12.8, width: 25.6, height: 25.6))
 
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 14, weight: .heavy),
+                .font: YabaTypography.uiFont(size: 14, weight: .bold),
                 .foregroundColor: UIColor.white
             ]
             let str = NSString(string: "\(number)")

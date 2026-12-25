@@ -6,6 +6,7 @@ import YabaCore
 
 struct CaptainHomeView: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: CaptainStore
 
     @State private var draftSelectedClasses: Set<String> = []
@@ -29,7 +30,8 @@ struct CaptainHomeView: View {
             // 1. Live Interactive 2D/3D Day/Night Map (Never triggers white-screen re-renders)
             CaptainInteractiveMapView(
                 captainCoordinate: store.captainCoordinate,
-                isDarkMap: store.isDarkMap,
+                captainHeading: store.captainHeading,
+                isDarkMap: store.isDarkMap || colorScheme == .dark,
                 is3DEnabled: store.is3DMapEnabled,
                 isOnline: store.isOnline,
                 radarRequests: store.isOnline ? store.radarSnapshot.requests : [],
@@ -118,6 +120,13 @@ struct CaptainHomeView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $store.showVipHubSheet) {
+            VipHubView(
+                apiClient: store.apiClient,
+                role: .captain,
+                holderName: store.profileStatus?.fullName ?? store.currentSession?.fullName ?? ""
+            )
+        }
         .sheet(isPresented: $showTripChatSheet) {
             CaptainTripChatSheet()
                 .environmentObject(store)
@@ -141,12 +150,13 @@ struct CaptainHomeView: View {
         ) {
             ForEach(["المنصور", "الكرادة", "اليرموك", "زيونة", "الأعظمية", "الدورة", "الجادرية"], id: \.self) { zone in
                 Button(zone) {
-                    store.returnHomeDestinationZone = zone
-                    store.returnToHomeEnabled = true
-                    if store.isOnline {
-                        Task { await store.refreshRadar() }
+                    store.toggleReturnToHome(zone: zone)
+                    if store.returnToHomeEnabled {
+                        if store.isOnline {
+                            Task { await store.refreshRadar() }
+                        }
+                        store.showToast(language.tr("تم ضبط وجهة البيت: \(zone)", "Go-Home zone: \(zone)"))
                     }
-                    store.showToast(language.tr("تم ضبط وجهة البيت: \(zone)", "Go-Home zone: \(zone)"))
                 }
             }
             if store.returnToHomeEnabled {
@@ -176,9 +186,19 @@ struct CaptainHomeView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(CaptainColors.textPrimary)
                         .frame(width: 46, height: 46)
-                        .background(Circle().fill(CaptainColors.surface.opacity(0.95)))
-                        .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
-                        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                        .background(
+                            ZStack {
+                                Circle().fill(.ultraThinMaterial)
+                                Circle().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
+                            }
+                        )
+                        .overlay(
+                            Circle().stroke(
+                                LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                lineWidth: 1.1
+                            )
+                        )
+                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
 
                     if store.unreadNotificationCount > 0 {
                         Circle()
@@ -196,11 +216,11 @@ struct CaptainHomeView: View {
                 HStack(spacing: 8) {
                     if store.isTogglingOnline {
                         ProgressView()
-                            .tint(CaptainColors.textPrimary)
+                            .tint(store.isOnline ? Color.white : CaptainColors.textPrimary)
                             .scaleEffect(0.78)
                     } else {
                         Circle()
-                            .fill(store.isOnline ? CaptainColors.textPrimary : CaptainColors.textMuted)
+                            .fill(store.isOnline ? Color.white : CaptainColors.textMuted)
                             .frame(width: 8, height: 8)
                     }
                     Text(
@@ -211,19 +231,35 @@ struct CaptainHomeView: View {
                                 : language.tr("غير متصل", "Offline"))
                     )
                     .font(YabaTypography.titleMediumExtraBold)
-                    .foregroundColor(CaptainColors.textPrimary)
+                    .foregroundColor(store.isOnline ? Color.white : CaptainColors.textPrimary)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
                 .background(
-                    Capsule()
-                        .fill(store.isOnline ? CaptainColors.greenOnline : CaptainColors.surface.opacity(0.96))
+                    ZStack {
+                        if !store.isOnline {
+                            Capsule().fill(.ultraThinMaterial)
+                        }
+                        Capsule()
+                            .fill(store.isOnline ? CaptainColors.greenOnline : CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
+                    }
                 )
                 .overlay(
                     Capsule()
-                        .stroke(store.isOnline ? CaptainColors.greenBright.opacity(0.45) : CaptainColors.cardBorder, lineWidth: 1.2)
+                        .stroke(
+                            store.isOnline
+                                ? Color.white.opacity(0.32)
+                                : CaptainColors.cardBorder,
+                            lineWidth: 1.1
+                        )
                 )
-                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                .shadow(
+                    color: store.isOnline
+                        ? CaptainColors.greenOnline.opacity(0.32)
+                        : .black.opacity(colorScheme == .dark ? 0.34 : 0.08),
+                    radius: 12,
+                    y: 4
+                )
             }
             .disabled(store.isTogglingOnline)
 
@@ -237,9 +273,19 @@ struct CaptainHomeView: View {
                     .yabaTabularNumerals()
                     .padding(.horizontal, 14)
                     .frame(height: 46)
-                    .background(Capsule().fill(CaptainColors.surface.opacity(0.96)))
-                    .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1.2))
-                    .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                    .background(
+                        ZStack {
+                            Capsule().fill(.ultraThinMaterial)
+                            Capsule().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
+                        }
+                    )
+                    .overlay(
+                        Capsule().stroke(
+                            LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            lineWidth: 1.1
+                        )
+                    )
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
             }
         }
     }
@@ -293,14 +339,6 @@ struct CaptainHomeView: View {
                     } else {
                         showHomeAreaPicker = true
                     }
-                }
-
-                if store.vipStatus.currentLevel >= 7 {
-                    CaptainFilterChip(
-                        label: language.tr("المطار والمحافظات ✓", "Airport Eligible ✓"),
-                        icon: "airplane",
-                        selected: true
-                    ) {}
                 }
             }
         }
@@ -746,15 +784,27 @@ struct CaptainHomeView: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
         .background(
-            CaptainTopRoundedShape(radius: 24)
-                .fill(CaptainColors.bgDeep.opacity(0.98))
-                .ignoresSafeArea(edges: .bottom)
+            ZStack {
+                CaptainTopRoundedShape(radius: 26)
+                    .fill(.regularMaterial)
+                CaptainTopRoundedShape(radius: 26)
+                    .fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.92 : 0.95))
+            }
+            .ignoresSafeArea(edges: .bottom)
         )
         .overlay(
-            CaptainTopRoundedShape(radius: 24)
-                .stroke(CaptainColors.cardBorder, lineWidth: 1)
+            CaptainTopRoundedShape(radius: 26)
+                .stroke(
+                    LinearGradient(
+                        colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
                 .ignoresSafeArea(edges: .bottom)
         )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.11), radius: 26, y: -8)
     }
 
     private func sheetKpiCard(value: String, label: String, valueColor: Color) -> some View {
@@ -954,6 +1004,43 @@ struct CaptainHomeView: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redBg))
             }
 
+            if store.isOnline, let hotspots = store.hotspotsSnapshot, !hotspots.zones.isEmpty {
+                let totalWaiting = hotspots.zones.prefix(15).reduce(0) { $0 + $1.waitingRequestsCount }
+                HStack(spacing: 8) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(CaptainColors.amberGold)
+                    Text(
+                        language.tr(
+                            "ذروة الطلب: \(totalWaiting) طلب في \(min(15, hotspots.zones.count)) مناطق نشطة",
+                            "Peak Demand: \(totalWaiting) requests across \(min(15, hotspots.zones.count)) hot zones"
+                        )
+                    )
+                    .font(YabaTypography.labelSmallBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .yabaTabularNumerals()
+                    Spacer()
+                    Button {
+                        store.showVipHubSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "crown.fill")
+                            Text("VIP \(store.vipStatus.currentLevel)")
+                        }
+                        .font(YabaTypography.labelSmallExtraBold)
+                        .foregroundColor(Color(hex: 0x111111))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color(hex: 0xF5D061)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.amberGold.opacity(0.35), lineWidth: 1))
+            }
+
             if !requests.isEmpty {
                 let req = requests[safeIndex]
                 CaptainDarkCard(background: CaptainColors.surfaceElevated, cornerRadius: 16, padding: 14) {
@@ -972,6 +1059,20 @@ struct CaptainHomeView: View {
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(CaptainColors.amberBg))
+                        }
+
+                        if let rating = req.passengerRating, rating > 0 {
+                            Text(String(format: "★ %.1f", rating))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(CaptainColors.amberGold)
+                                .yabaTabularNumerals()
+                        }
+
+                        if let rawBadges = req.passengerBadges, !rawBadges.isEmpty {
+                            let resolved = rawBadges.prefix(2).compactMap { YabaBadgeDefinition.definition(idOrTitle: $0, role: .passenger) }
+                            ForEach(resolved) { badge in
+                                YabaBadgePillView(badge: badge, compact: true, shimmer: false)
+                            }
                         }
 
                         Spacer()
@@ -1099,7 +1200,7 @@ struct CaptainHomeView: View {
 
             if trip.stage == .arrived {
                 TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                    let arrivedDate = YabaDateParser.parseISO8601(trip.arrivedAtIso) ?? context.date
+                    let arrivedDate = store.arrivalDate(for: trip)
                     let elapsed = max(0, Int(context.date.timeIntervalSince(arrivedDate)))
                     let remaining = max(0, 300 - elapsed)
                     HStack {
@@ -1144,6 +1245,34 @@ struct CaptainHomeView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
                         .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                }
+
+                if let rawPhone = trip.captain?.phoneMasked ?? store.currentSession?.phoneE164,
+                   !rawPhone.isEmpty,
+                   !rawPhone.contains("*") {
+                    let digits = rawPhone.filter { $0.isNumber || $0 == "+" }
+                    if let telUrl = URL(string: "tel://\(digits)") {
+                        Button {
+                            UIApplication.shared.open(telUrl)
+                        } label: {
+                            Image(systemName: "phone.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(CaptainColors.greenBright)
+                                .frame(width: 40, height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                        }
+                    }
+                    if let smsUrl = URL(string: "sms:\(digits)") {
+                        Button {
+                            UIApplication.shared.open(smsUrl)
+                        } label: {
+                            Image(systemName: "ellipsis.message.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(CaptainColors.cream)
+                                .frame(width: 40, height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                        }
+                    }
                 }
 
                 Button {
@@ -1682,6 +1811,7 @@ private struct CaptainTopRoundedShape: Shape {
 private struct CaptainTripChatSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: CaptainStore
     @State private var draft = ""
 

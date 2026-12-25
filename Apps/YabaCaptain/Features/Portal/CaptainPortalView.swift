@@ -564,11 +564,16 @@ struct CaptainPortalView: View {
         let alreadySubmitted = ["submitted", "under_review", "approved", "suspended"].contains(resolvedStatus)
 
         if !(resolvedStatus == "approved" && waitingCount == 0 && rejectedCount == 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            CaptainDarkCard(
+                background: CaptainColors.surface,
+                borderColor: rejectedCount > 0 ? CaptainColors.redDanger : CaptainColors.cream.opacity(0.45),
+                cornerRadius: 18,
+                padding: 14
+            ) {
                 HStack {
                     HStack(spacing: 8) {
                         Image(systemName: rejectedCount > 0 ? "exclamationmark.triangle.fill" : "checklist")
-                            .foregroundColor(rejectedCount > 0 ? Color(hex: 0xFCA5A5) : YabaColors.softGold)
+                            .foregroundColor(rejectedCount > 0 ? CaptainColors.redSoftInk : CaptainColors.amberGold)
                         Text(
                             rejectedCount > 0
                                 ? language.tr("مستندات تحتاج إعادة رفع (\(rejectedCount))", "Rejected documents (\(rejectedCount))")
@@ -577,12 +582,12 @@ struct CaptainPortalView: View {
                                     : language.tr("إكمال طلب انضمام الكابتن (4 خطوات)", "Complete Captain Onboarding (4 Steps)"))
                         )
                         .font(YabaTypography.titleSmallExtraBold)
-                        .foregroundColor(YabaColors.pureWhite)
+                        .foregroundColor(CaptainColors.textPrimary)
                     }
                     Spacer()
                     Text("\(registeredCount) / \(requiredDocs.count)")
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(registeredCount == requiredDocs.count ? Color(hex: 0x4ADE80) : YabaColors.softGold)
+                        .foregroundColor(registeredCount == requiredDocs.count ? CaptainColors.greenBright : CaptainColors.amberGold)
                         .yabaTabularNumerals()
                 }
 
@@ -595,7 +600,7 @@ struct CaptainPortalView: View {
                     + (rejectedCount > 0 ? language.tr(" · مرفوضة: \(rejectedCount)", " · rejected: \(rejectedCount)") : "")
                 )
                 .font(YabaTypography.bodySmall)
-                .foregroundColor(rejectedCount > 0 ? Color(hex: 0xFCA5A5) : YabaColors.warmIvory.opacity(0.88))
+                .foregroundColor(rejectedCount > 0 ? CaptainColors.redSoftInk : CaptainColors.textMuted)
 
                 Button {
                     if rejectedCount > 0 {
@@ -622,18 +627,12 @@ struct CaptainPortalView: View {
                         )
                         .font(YabaTypography.labelLargeBold)
                     }
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(CaptainColors.creamDarkInk)
                     .frame(maxWidth: .infinity)
                     .frame(height: 46)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.cream))
                 }
             }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(YabaColors.navyCard))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(rejectedCount > 0 ? YabaColors.dangerRed : YabaColors.baghdadGreenBright, lineWidth: 1.2)
-            )
         }
     }
 
@@ -653,7 +652,7 @@ struct CaptainPortalView: View {
         switch status {
         case .approved: return CaptainColors.greenBright
         case .pendingReview: return CaptainColors.cream
-        case .validating, .uploadingStorage, .registeringDatabase, .verifying: return YabaColors.softGold
+        case .validating, .uploadingStorage, .registeringDatabase, .verifying: return CaptainColors.amberGold
         case .rejected, .failed: return CaptainColors.redSoftInk
         case .notUploaded: return CaptainColors.amberGold
         }
@@ -674,20 +673,20 @@ struct CaptainDocumentsUploadSheet: View {
                 }
                 .padding(16)
             }
-            .background(YabaColors.baghdadGreenDeep.ignoresSafeArea())
+            .background(CaptainColors.bgDeep.ignoresSafeArea())
             .navigationTitle(language.tr("طلب انضمام الكابتن والوثائق", "Captain Onboarding & Docs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(language.tr("إغلاق", "Close")) { dismiss() }
-                        .foregroundColor(YabaColors.sandBeige)
+                        .foregroundColor(CaptainColors.cream)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task { await store.loadDocuments() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .foregroundColor(YabaColors.sandBeige)
+                            .foregroundColor(CaptainColors.cream)
                     }
                 }
             }

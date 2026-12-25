@@ -3,9 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Single centralized entry point for YABA iOS Design System & the 5% iOS customization surface.
-/// Adjust brand tokens, typography, corner radii, spacing, motion springs, or haptics from this file
-/// while preserving 100% compatibility with existing `YabaColors`, `YabaTypography`, and `YabaMetrics`.
+/// Single centralized entry point for YABA iOS Design System:
+/// Uber-style layout precision, Refined Glassmorphism, Multi-Layer Realistic Shadows, and Haptics.
 public enum DesignSystem {
     public typealias Colors = YabaColors
     public typealias Typography = YabaTypography
@@ -25,6 +24,116 @@ public enum DesignSystem {
         public static let resourceTimeoutSeconds: TimeInterval = 45
         public static let memoryCacheBytes: Int = 32 * 1024 * 1024
         public static let diskCacheBytes: Int = 128 * 1024 * 1024
+    }
+}
+
+// MARK: - Glassmorphism, Specular Highlights & Multi-Layer Realistic Shadows
+
+private struct YabaGlassCardModifier: ViewModifier {
+    @Environment(\.yabaPalette) private var palette
+    let cornerRadius: CGFloat
+    let tintOpacity: Double?
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        let isDark = palette.isDark
+        let resolvedOpacity = tintOpacity ?? (isDark ? 0.80 : 0.86)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        content
+            .background(
+                ZStack {
+                    if prominent {
+                        shape.fill(.regularMaterial)
+                    } else {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                    shape.fill(
+                        LinearGradient(
+                            colors: isDark
+                                ? [palette.surfaceElevated.opacity(resolvedOpacity + 0.04), palette.surface.opacity(resolvedOpacity)]
+                                : [palette.surface.opacity(resolvedOpacity + 0.06), palette.surface.opacity(resolvedOpacity)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            )
+            .overlay(
+                shape.stroke(
+                    LinearGradient(
+                        colors: [palette.glassTopHighlight, palette.glassBottomHighlight],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.22 : 0.04),
+                radius: isDark ? 6 : 6,
+                x: 0,
+                y: 2
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.42 : 0.07),
+                radius: isDark ? 26 : 24,
+                x: 0,
+                y: 10
+            )
+    }
+}
+
+private struct YabaElevatedCardDepthModifier: ViewModifier {
+    let isDark: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: isDark
+                                ? [Color.white.opacity(0.16), Color.white.opacity(0.03)]
+                                : [Color.white.opacity(0.82), Color.black.opacity(0.05)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.18 : 0.04),
+                radius: 5,
+                x: 0,
+                y: 2
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.36 : 0.07),
+                radius: isDark ? 22 : 20,
+                x: 0,
+                y: 9
+            )
+    }
+}
+
+public extension View {
+    /// Applies true frosted Glassmorphism (`.ultraThinMaterial` / `.regularMaterial`), a `1pt` specular
+    /// light-catch border, and dual-layer realistic shadows matching Figma's `GlassCard` & floating map UI.
+    func yabaGlassCard(
+        cornerRadius: CGFloat = YabaMetrics.Radius.card,
+        tintOpacity: Double? = nil,
+        prominent: Bool = false
+    ) -> some View {
+        modifier(YabaGlassCardModifier(cornerRadius: cornerRadius, tintOpacity: tintOpacity, prominent: prominent))
+    }
+
+    /// Lightweight 60fps sculpted card elevation (specular top highlight + dual-layer contact/ambient shadows)
+    /// safe for cards inside scrolling lists without nested blur passes.
+    func yabaSculptedElevation(isDark: Bool, cornerRadius: CGFloat = YabaMetrics.Radius.card) -> some View {
+        modifier(YabaElevatedCardDepthModifier(isDark: isDark, cornerRadius: cornerRadius))
     }
 }
 
@@ -99,7 +208,7 @@ public struct YabaSkeletonBlock: View {
 
     public var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(palette.surfaceVariant.opacity(pulse ? 0.95 : 0.48))
+            .fill(palette.surfaceVariant.opacity(pulse ? 0.95 : 0.46))
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .onAppear {
@@ -128,8 +237,7 @@ public struct YabaSkeletonListView: View {
                         .padding(.trailing, 56)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).fill(palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard).stroke(palette.border.opacity(0.6), lineWidth: 1))
+                .yabaGlassCard(cornerRadius: YabaMetrics.Radius.smallCard)
             }
         }
     }

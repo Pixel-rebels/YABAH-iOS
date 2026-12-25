@@ -251,7 +251,7 @@ struct TripChatView: View {
                                 : language.tr("تم الإرسال", "Sent")
                         )
                             .font(YabaTypography.labelSmall)
-                            .foregroundColor(msg.readAt != nil ? YabaColors.turquoiseDeep : palette.onSurfaceVariant)
+                            .foregroundColor(msg.readAt != nil ? palette.accentText : palette.onSurfaceVariant)
                     }
                 }
             }

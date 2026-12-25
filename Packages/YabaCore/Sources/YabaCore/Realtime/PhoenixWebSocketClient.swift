@@ -30,6 +30,22 @@ public enum FamilyTrackingRealtimeEvent: Sendable {
     case disconnected(terminal: Bool, reason: String?)
 }
 
+/// Detects Phoenix/Realtime join rejections caused by auth/permission failures (`phx_reply` with `status == "error"`).
+private func isPhoenixAuthRejection(_ payload: [String: Any]) -> Bool {
+    var reason = ""
+    if let response = payload["response"] as? [String: Any] {
+        reason = (response["reason"] as? String) ?? (response["message"] as? String) ?? ""
+    } else if let response = payload["response"] as? String {
+        reason = response
+    }
+    let lowered = reason.lowercased()
+    guard !lowered.isEmpty else { return false }
+    let markers = ["unauthorized", "forbidden", "denied", "invalid token", "invalid_token", "jwt", "expired", "permission", "not allowed", "unauthenticated"]
+    return markers.contains { lowered.contains($0) }
+}
+
+private let maxPhoenixAuthRejections = 2
+
 private func coerceDouble(_ value: Any?) -> Double? {
     if let d = value as? Double, d.isFinite { return d }
     if let i = value as? Int { return Double(i) }
@@ -74,6 +90,7 @@ public actor PhoenixWebSocketClient {
     private var activeTripId: String?
     private var activeCaptainId: String?
     private var reconnectAttempt: Int = 0
+    private var authRejectionCount: Int = 0
     private var isStopped: Bool = true
     private var streamGeneration: UInt64 = 0
 
@@ -110,6 +127,7 @@ public actor PhoenixWebSocketClient {
         activeCaptainId = captainId
         activeTopic = "realtime:yabah-trip-\(tripId)"
         reconnectAttempt = 0
+        authRejectionCount = 0
         unansweredHeartbeats = 0
         pendingHeartbeatRefs.removeAll()
 
@@ -157,9 +175,17 @@ public actor PhoenixWebSocketClient {
         guard !isStopped,
               let topic = activeTopic,
               let tripId = activeTripId,
-              let wsURL = config.realtimeWebSocketURL,
-              let accessToken = await authInterceptor.validAccessToken() else {
+              let wsURL = config.realtimeWebSocketURL else {
+            return
+        }
+        guard let accessToken = await authInterceptor.validAccessToken() else {
+            guard !isStopped else { return }
             scheduleReconnect()
+            return
+        }
+        guard !isStopped,
+              activeTopic == topic,
+              activeTripId == tripId else {
             return
         }
 
@@ -182,31 +208,33 @@ public actor PhoenixWebSocketClient {
 
         do {
             try await task.send(.string(joinFrame))
+            guard !isStopped, socketTask === task else { return }
             startHeartbeat(on: task)
             startReceiving(on: task)
         } catch {
-            handleDisconnect()
+            handleDisconnect(for: task)
         }
     }
 
     private func startReceiving(on task: URLSessionWebSocketTask) {
         receiveTask?.cancel()
         receiveTask = Task {
-            while !Task.isCancelled && !isStopped {
+            while !Task.isCancelled && !isStopped && socketTask === task {
                 do {
                     let message = try await task.receive()
+                    guard !isStopped && socketTask === task else { break }
                     switch message {
                     case .string(let text):
-                        handleIncomingFrame(text)
+                        handleIncomingFrame(text, from: task)
                     case .data(let data):
                         if let text = String(data: data, encoding: .utf8) {
-                            handleIncomingFrame(text)
+                            handleIncomingFrame(text, from: task)
                         }
                     @unknown default:
                         break
                     }
                 } catch {
-                    handleDisconnect()
+                    handleDisconnect(for: task)
                     break
                 }
             }
@@ -216,13 +244,13 @@ public actor PhoenixWebSocketClient {
     private func startHeartbeat(on task: URLSessionWebSocketTask) {
         heartbeatTask?.cancel()
         heartbeatTask = Task {
-            while !Task.isCancelled && !isStopped {
+            while !Task.isCancelled && !isStopped && socketTask === task {
                 try? await Task.sleep(nanoseconds: UInt64(heartbeatIntervalSeconds * 1_000_000_000))
-                guard !Task.isCancelled && !isStopped else { break }
+                guard !Task.isCancelled && !isStopped && socketTask === task else { break }
                 if !pendingHeartbeatRefs.isEmpty {
                     unansweredHeartbeats += 1
                     if unansweredHeartbeats >= maxUnansweredHeartbeats {
-                        handleDisconnect()
+                        handleDisconnect(for: task)
                         break
                     }
                 }
@@ -234,15 +262,16 @@ public actor PhoenixWebSocketClient {
                 do {
                     try await task.send(.string(heartbeat))
                 } catch {
-                    handleDisconnect()
+                    handleDisconnect(for: task)
                     break
                 }
             }
         }
     }
 
-    private func handleIncomingFrame(_ text: String) {
-        guard let data = text.data(using: .utf8),
+    private func handleIncomingFrame(_ text: String, from task: URLSessionWebSocketTask) {
+        guard socketTask === task,
+              let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = json["event"] as? String,
               let payload = json["payload"] as? [String: Any] else {
@@ -259,12 +288,15 @@ public actor PhoenixWebSocketClient {
             let status = (payload["status"] as? String)?.lowercased()
             if status == "ok", ref == joinRef, let topic = activeTopic {
                 reconnectAttempt = 0
+                authRejectionCount = 0
                 eventContinuation?.yield(.subscribed(topic: topic))
             } else if status == "error" {
-                handleDisconnect()
+                authRejectionCount += 1
+                let terminal = isPhoenixAuthRejection(payload) || authRejectionCount >= maxPhoenixAuthRejections
+                handleDisconnect(for: task, terminal: terminal)
             }
         case "phx_error", "phx_close":
-            handleDisconnect()
+            handleDisconnect(for: task)
         case "postgres_changes":
             guard let inner = payload["data"] as? [String: Any],
                   let table = inner["table"] as? String,
@@ -285,12 +317,19 @@ public actor PhoenixWebSocketClient {
         }
     }
 
-    private func handleDisconnect() {
-        guard !isStopped else { return }
+    private func handleDisconnect(for task: URLSessionWebSocketTask, terminal: Bool = false) {
+        guard !isStopped, socketTask === task else { return }
         heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
         socketTask?.cancel(with: .goingAway, reason: nil)
         socketTask = nil
         eventContinuation?.yield(.disconnected)
+        if terminal {
+            stopInternal()
+            return
+        }
         scheduleReconnect()
     }
 
@@ -363,16 +402,20 @@ public actor TripChatRealtimeClient {
     private let urlSession = URLSession(configuration: .default)
     private let reconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 20]
 
+    private let maxUnansweredHeartbeats = 2
     private var socketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var refCounter = 0
     private var joinRef: String?
+    private var pendingHeartbeatRefs: Set<String> = []
+    private var unansweredHeartbeats = 0
     private var activeTopic: String?
     private var activeTripId: String?
     private var isStopped = true
     private var reconnectAttempt = 0
+    private var authRejectionCount = 0
     private var streamGeneration: UInt64 = 0
     private var continuation: AsyncStream<TripChatRealtimeEvent>.Continuation?
 
@@ -428,6 +471,9 @@ public actor TripChatRealtimeClient {
         isStopped = true
         activeTopic = nil
         activeTripId = nil
+        pendingHeartbeatRefs.removeAll()
+        unansweredHeartbeats = 0
+        authRejectionCount = 0
         receiveTask?.cancel()
         receiveTask = nil
         heartbeatTask?.cancel()
@@ -445,11 +491,23 @@ public actor TripChatRealtimeClient {
         guard !isStopped,
               let topic = activeTopic,
               let tripId = activeTripId,
-              let wsURL = config.realtimeWebSocketURL,
-              let accessToken = await authInterceptor.validAccessToken() else {
+              let wsURL = config.realtimeWebSocketURL else {
+            return
+        }
+        guard let accessToken = await authInterceptor.validAccessToken() else {
+            guard !isStopped else { return }
             scheduleReconnect()
             return
         }
+        guard !isStopped,
+              activeTopic == topic,
+              activeTripId == tripId else {
+            return
+        }
+
+        pendingHeartbeatRefs.removeAll()
+        unansweredHeartbeats = 0
+
         let task = urlSession.webSocketTask(with: wsURL)
         socketTask = task
         task.resume()
@@ -482,36 +540,53 @@ public actor TripChatRealtimeClient {
 
         do {
             try await task.send(.string(joinJson))
+            guard !isStopped, socketTask === task else { return }
             heartbeatTask?.cancel()
             heartbeatTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     try? await Task.sleep(nanoseconds: 25_000_000_000)
-                    guard !Task.isCancelled && !isStopped else { break }
+                    guard !Task.isCancelled && !isStopped && socketTask === task else { break }
+                    if !pendingHeartbeatRefs.isEmpty {
+                        unansweredHeartbeats += 1
+                        if unansweredHeartbeats >= maxUnansweredHeartbeats {
+                            handleDisconnect(for: task)
+                            break
+                        }
+                    }
                     self.refCounter += 1
-                    try? await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(self.refCounter)\"}"))
+                    let hbRef = "\(self.refCounter)"
+                    pendingHeartbeatRefs.insert(hbRef)
+                    do {
+                        try await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(hbRef)\"}"))
+                    } catch {
+                        handleDisconnect(for: task)
+                        break
+                    }
                 }
             }
             receiveTask?.cancel()
             receiveTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     do {
                         let msg = try await task.receive()
+                        guard !isStopped && socketTask === task else { break }
                         if case .string(let text) = msg {
-                            handleFrame(text)
+                            handleFrame(text, from: task)
                         }
                     } catch {
-                        handleDisconnect()
+                        handleDisconnect(for: task)
                         break
                     }
                 }
             }
         } catch {
-            handleDisconnect()
+            handleDisconnect(for: task)
         }
     }
 
-    private func handleFrame(_ text: String) {
-        guard let data = text.data(using: .utf8),
+    private func handleFrame(_ text: String, from task: URLSessionWebSocketTask) {
+        guard socketTask === task,
+              let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = json["event"] as? String,
               let payload = json["payload"] as? [String: Any] else {
@@ -519,13 +594,22 @@ public actor TripChatRealtimeClient {
         }
         switch event {
         case "phx_reply":
-            if (payload["status"] as? String) == "ok",
-               (json["ref"] as? String) == joinRef,
+            let ref = json["ref"] as? String
+            if let ref, pendingHeartbeatRefs.remove(ref) != nil {
+                unansweredHeartbeats = 0
+                return
+            }
+            let status = (payload["status"] as? String)?.lowercased()
+            if status == "ok",
+               ref == joinRef,
                let activeTopic {
                 reconnectAttempt = 0
+                authRejectionCount = 0
                 continuation?.yield(.subscribed(topic: activeTopic))
-            } else if (payload["status"] as? String) == "error" {
-                handleDisconnect()
+            } else if status == "error" {
+                authRejectionCount += 1
+                let terminal = isPhoenixAuthRejection(payload) || authRejectionCount >= maxPhoenixAuthRejections
+                handleDisconnect(for: task, terminal: terminal)
             }
         case "postgres_changes":
             guard let inner = payload["data"] as? [String: Any],
@@ -556,18 +640,29 @@ public actor TripChatRealtimeClient {
                 continuation?.yield(.readReceipt(readerId: inner?["reader_id"] as? String))
             }
         case "phx_error", "phx_close":
-            handleDisconnect()
+            handleDisconnect(for: task)
         default:
             break
         }
     }
 
-    private func handleDisconnect() {
-        guard !isStopped else { return }
+    private func handleDisconnect(for task: URLSessionWebSocketTask, terminal: Bool = false) {
+        guard !isStopped, socketTask === task else { return }
         heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
         socketTask?.cancel(with: .goingAway, reason: nil)
         socketTask = nil
         continuation?.yield(.disconnected)
+        if terminal {
+            isStopped = true
+            activeTopic = nil
+            activeTripId = nil
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            return
+        }
         scheduleReconnect()
     }
 
@@ -656,6 +751,8 @@ public actor FamilyTrackingRealtimeClient {
               let sessionId,
               let wsURL = config.realtimeWebSocketURL else { return }
         let token = await authInterceptor.validAccessToken()
+        guard !isStopped, self.sessionId == sessionId else { return }
+        unansweredHeartbeats = 0
         let task = urlSession.webSocketTask(with: wsURL)
         self.socketTask = task
         task.resume()
@@ -685,25 +782,32 @@ public actor FamilyTrackingRealtimeClient {
 
         do {
             try await task.send(.string(joinJson))
+            guard !isStopped, socketTask === task else { return }
             heartbeatTask?.cancel()
             heartbeatTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     try? await Task.sleep(nanoseconds: 25_000_000_000)
-                    guard !Task.isCancelled && !isStopped else { break }
+                    guard !Task.isCancelled && !isStopped && socketTask === task else { break }
                     if unansweredHeartbeats >= 2 {
-                        handleDisconnect(terminal: false, reason: "heartbeat_timeout")
+                        handleDisconnect(terminal: false, reason: "heartbeat_timeout", for: task)
                         break
                     }
                     unansweredHeartbeats += 1
                     self.refCounter += 1
-                    try? await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(self.refCounter)\"}"))
+                    do {
+                        try await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(self.refCounter)\"}"))
+                    } catch {
+                        handleDisconnect(terminal: false, reason: nil, for: task)
+                        break
+                    }
                 }
             }
             receiveTask?.cancel()
             receiveTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     do {
                         let msg = try await task.receive()
+                        guard !isStopped && socketTask === task else { break }
                         if case .string(let text) = msg,
                            let d = text.data(using: .utf8),
                            let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
@@ -720,10 +824,10 @@ public actor FamilyTrackingRealtimeClient {
                                     reconnectAttempt = 0
                                     continuation?.yield(.subscribed(sessionId: sessionId))
                                 } else if let reason, Self.terminalReasons.contains(reason) {
-                                    handleDisconnect(terminal: true, reason: reason)
+                                    handleDisconnect(terminal: true, reason: reason, for: task)
                                     break
                                 } else {
-                                    handleDisconnect(terminal: false, reason: reason)
+                                    handleDisconnect(terminal: false, reason: reason, for: task)
                                     break
                                 }
                             } else if ev == "broadcast" {
@@ -733,18 +837,18 @@ public actor FamilyTrackingRealtimeClient {
                             } else if ev == "phx_close" || ev == "phx_error" {
                                 let reason = (pay["reason"] as? String)?.uppercased()
                                 let isTerm = reason.map { Self.terminalReasons.contains($0) } ?? false
-                                handleDisconnect(terminal: isTerm, reason: reason)
+                                handleDisconnect(terminal: isTerm, reason: reason, for: task)
                                 break
                             }
                         }
                     } catch {
-                        handleDisconnect(terminal: false, reason: nil)
+                        handleDisconnect(terminal: false, reason: nil, for: task)
                         break
                     }
                 }
             }
         } catch {
-            handleDisconnect(terminal: false, reason: nil)
+            handleDisconnect(terminal: false, reason: nil, for: task)
         }
     }
 
@@ -784,9 +888,12 @@ public actor FamilyTrackingRealtimeClient {
         }
     }
 
-    private func handleDisconnect(terminal: Bool, reason: String?) {
-        guard !isStopped else { return }
+    private func handleDisconnect(terminal: Bool, reason: String?, for task: URLSessionWebSocketTask) {
+        guard !isStopped, socketTask === task else { return }
         heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
         socketTask?.cancel(with: .goingAway, reason: nil)
         socketTask = nil
         continuation?.yield(.disconnected(terminal: terminal, reason: reason))
@@ -812,13 +919,18 @@ public actor AppMaintenanceRealtimeClient {
     private let urlSession = URLSession(configuration: .default)
     private let reconnectDelaysSeconds: [TimeInterval] = [1.5, 4, 10, 25]
 
+    private let maxUnansweredHeartbeats = 2
     private var socketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var joinRef: String?
+    private var pendingHeartbeatRefs: Set<String> = []
+    private var unansweredHeartbeats = 0
     private var refCounter = 0
     private var isStopped = true
     private var reconnectAttempt = 0
+    private var authRejectionCount = 0
     private var streamGeneration: UInt64 = 0
     private var continuation: AsyncStream<MaintenanceRealtimeEvent>.Continuation?
 
@@ -849,6 +961,10 @@ public actor AppMaintenanceRealtimeClient {
 
     public func stop() {
         isStopped = true
+        joinRef = nil
+        pendingHeartbeatRefs.removeAll()
+        unansweredHeartbeats = 0
+        authRejectionCount = 0
         receiveTask?.cancel()
         receiveTask = nil
         heartbeatTask?.cancel()
@@ -864,11 +980,16 @@ public actor AppMaintenanceRealtimeClient {
     private func connect() async {
         guard !isStopped, let wsURL = config.realtimeWebSocketURL else { return }
         let topic = "realtime:yabah-maintenance-\(config.appTarget.rawValue)"
+        pendingHeartbeatRefs.removeAll()
+        unansweredHeartbeats = 0
+
         let task = urlSession.webSocketTask(with: wsURL)
         socketTask = task
         task.resume()
 
         refCounter += 1
+        let ref = String(refCounter)
+        joinRef = ref
         let envelope: [String: Any] = [
             "topic": topic,
             "event": "phx_join",
@@ -883,7 +1004,7 @@ public actor AppMaintenanceRealtimeClient {
                 ],
                 "access_token": config.publishableKey
             ],
-            "ref": String(refCounter)
+            "ref": ref
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: envelope),
               let joinJson = String(data: data, encoding: .utf8) else {
@@ -892,51 +1013,95 @@ public actor AppMaintenanceRealtimeClient {
 
         do {
             try await task.send(.string(joinJson))
+            guard !isStopped, socketTask === task else { return }
             heartbeatTask?.cancel()
             heartbeatTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     try? await Task.sleep(nanoseconds: 25_000_000_000)
-                    guard !Task.isCancelled && !isStopped else { break }
+                    guard !Task.isCancelled && !isStopped && socketTask === task else { break }
+                    if !pendingHeartbeatRefs.isEmpty {
+                        unansweredHeartbeats += 1
+                        if unansweredHeartbeats >= maxUnansweredHeartbeats {
+                            handleDisconnect(for: task)
+                            break
+                        }
+                    }
                     self.refCounter += 1
-                    try? await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(self.refCounter)\"}"))
+                    let hbRef = "\(self.refCounter)"
+                    pendingHeartbeatRefs.insert(hbRef)
+                    do {
+                        try await task.send(.string("{\"topic\":\"phoenix\",\"event\":\"heartbeat\",\"payload\":{},\"ref\":\"\(hbRef)\"}"))
+                    } catch {
+                        handleDisconnect(for: task)
+                        break
+                    }
                 }
             }
             receiveTask?.cancel()
             receiveTask = Task {
-                while !Task.isCancelled && !isStopped {
+                while !Task.isCancelled && !isStopped && socketTask === task {
                     do {
                         let msg = try await task.receive()
+                        guard !isStopped && socketTask === task else { break }
                         if case .string(let text) = msg,
                            let d = text.data(using: .utf8),
                            let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                            let ev = json["event"] as? String {
+                            let top = json["topic"] as? String ?? ""
+                            let replyRef = json["ref"] as? String
+                            let pay = json["payload"] as? [String: Any] ?? [:]
+
                             if ev == "postgres_changes" {
                                 continuation?.yield(.maintenanceChanged)
                             } else if ev == "phx_reply" {
-                                reconnectAttempt = 0
-                                continuation?.yield(.subscribed)
+                                if let replyRef, pendingHeartbeatRefs.remove(replyRef) != nil {
+                                    unansweredHeartbeats = 0
+                                } else if top == "phoenix" {
+                                    unansweredHeartbeats = 0
+                                } else if top == topic {
+                                    let status = (pay["status"] as? String)?.lowercased()
+                                    if status == "ok", replyRef == joinRef {
+                                        reconnectAttempt = 0
+                                        authRejectionCount = 0
+                                        continuation?.yield(.subscribed)
+                                    } else if status == "error" {
+                                        authRejectionCount += 1
+                                        let terminal = isPhoenixAuthRejection(pay) || authRejectionCount >= maxPhoenixAuthRejections
+                                        handleDisconnect(for: task, terminal: terminal)
+                                        break
+                                    }
+                                }
                             } else if ev == "phx_error" || ev == "phx_close" {
-                                handleDisconnect()
+                                handleDisconnect(for: task)
                                 break
                             }
                         }
                     } catch {
-                        handleDisconnect()
+                        handleDisconnect(for: task)
                         break
                     }
                 }
             }
         } catch {
-            handleDisconnect()
+            handleDisconnect(for: task)
         }
     }
 
-    private func handleDisconnect() {
-        guard !isStopped else { return }
+    private func handleDisconnect(for task: URLSessionWebSocketTask, terminal: Bool = false) {
+        guard !isStopped, socketTask === task else { return }
         heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
         socketTask?.cancel(with: .goingAway, reason: nil)
         socketTask = nil
         continuation?.yield(.disconnected)
+        if terminal {
+            isStopped = true
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            return
+        }
         guard reconnectTask == nil else { return }
         let idx = min(reconnectAttempt, reconnectDelaysSeconds.count - 1)
         let delay = reconnectDelaysSeconds[idx]

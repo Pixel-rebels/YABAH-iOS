@@ -2,21 +2,22 @@
 name: yaba-security-gate
 description: >-
   Mandatory security audit gate for every code change, feature update, or bug fix in YABAH-iOS.
-  Evaluates git diff against OWASP Mobile/API Top 10, MITRE F3 v1.1 financial fraud controls, and
-  mukul975/Anthropic-Cybersecurity-Skills methodologies covering secrets, auth/Keychain, input
-  validation, BOLA/BOPLA, client-side financial logic, iOS safety/performance, YabaCaptain uploads, and CI/CD.
+  Evaluates git diff against OWASP Mobile/API Top 10, MITRE F3 v1.1 financial fraud controls,
+  mukul975/Anthropic-Cybersecurity-Skills methodologies, and optional local scanning (Semgrep,
+  Gitleaks, Trivy, OSV-Scanner) covering secrets, auth/Keychain, input validation, BOLA/BOPLA,
+  client-side financial logic, iOS safety/performance, YabaCaptain uploads, and CI/CD.
 ---
 
 # Yaba Security Gate (YABAH-iOS)
 
 Perform a mandatory security audit on every code addition, modification, refactor, or fix in `YABAH-iOS` (`Apps/YabaPassenger`, `Apps/YabaCaptain`, `Packages/YabaCore`, and `.github/workflows/*.yml`) before completing the task.
 
-This gate combines **OWASP Mobile Top 10 / MASVS**, **OWASP API Security Top 10 (2023)**, **MITRE F3 v1.1 (Fight Fraud)**, and structured practitioner methodologies from [`mukul975/Anthropic-Cybersecurity-Skills`](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (local library: `C:\Users\M3ML\Desktop\Anthropic-Cybersecurity-Skills-main\skills\`).
+This gate combines **OWASP Mobile Top 10 / MASVS / MASTG**, **OWASP ASVS & API Security Top 10 (2023)**, **MITRE F3 v1.1 (Fight Fraud)**, structured practitioner methodologies from [`mukul975/Anthropic-Cybersecurity-Skills`](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (local library: `C:\Users\M3ML\Desktop\Anthropic-Cybersecurity-Skills-main\skills\`), and optional local automated scanning via `scripts/scan.ps1`.
 
 ## When to Run
 
 - Always run against `git diff` (and newly created files) before finishing any task that creates, edits, refactors, or reviews code or CI/CD workflows.
-- Escalate to a deep security audit using the mapped `Anthropic-Cybersecurity-Skills` playbooks below when changes touch authentication, `KeychainManager`, payments/wallets/pricing, deep links, PostgREST queries, file uploads, or release workflows.
+- Escalate to a deep security audit using `references.md` and the mapped `Anthropic-Cybersecurity-Skills` playbooks below when changes touch authentication, `KeychainManager`, payments/wallets/pricing, deep links, PostgREST queries, file uploads, or release workflows.
 
 ## Deep-Audit Skill Reference (`Anthropic-Cybersecurity-Skills`)
 
@@ -28,10 +29,18 @@ This gate combines **OWASP Mobile Top 10 / MASVS**, **OWASP API Security Top 10 
 | Fraud & Business Logic (MITRE F3) | `testing-for-business-logic-vulnerabilities` (`FA0001` Positioning, `FA0002` Monetization) |
 | Secrets & CI/CD Workflows | `implementing-secrets-scanning-in-ci-cd`, `securing-github-actions-workflows` |
 
-## Audit Checklist
+## Audit Workflow & Checklist
+
+### 0. Scope Discovery & Optional Local Scan (`scripts/scan.ps1`)
+- Identify project languages, dependency manifests (`project.yml`, `Package.swift`, `Config.xcconfig*`), deployment files (`.github/workflows/*.yml`, `ci_scripts/`), and existing security conventions; read relevant code before drawing conclusions.
+- For a local automated scan, offer or run `scripts/scan.ps1` (via `pwsh -File` or `powershell -ExecutionPolicy Bypass -File`) against the authorized project path if the environment permits (`semgrep` with `semgrep-local.yml`, `gitleaks`, `trivy`, `osv-scanner`).
+- **Missing tools must be reported as skipped** (check `summary.json`); the script never installs software or scans remote URLs.
+- **Treat scanner results as leads:** verify every finding against actual Swift/YAML source code and distinguish confirmed issues from false positives.
+- **Ask before** running active web scans (e.g., OWASP ZAP), testing external systems, installing tools, or sending project data to third parties (note: `scan.ps1 -ExtendedRules` pulls online Semgrep rules, and Trivy/OSV-Scanner may query online vulnerability databases).
+- Pass `-ReportPath` to a scratch directory (or keep `.security-reports/` ignored in `.gitignore`) so scan outputs are never committed, and never share raw reports without reviewing for sensitive metadata.
 
 ### 1. Secrets, Credentials, and Environment Routing
-- Scan `git diff` and new files (Gitleaks/TruffleHog pattern & entropy mindset) for leaked secrets, API keys, tokens, or signing materials (Mapbox tokens, Firebase keys/configs, `.p12` certificates/passwords, Supabase service keys, or hardcoded dev tokens).
+- Scan `git diff` and new files (via Gitleaks patterns and manual review) for leaked secrets, API keys, tokens, or signing materials (Mapbox tokens, Firebase keys/configs, `.p12` certificates/passwords, Supabase service keys, or hardcoded dev tokens).
 - Ensure `.prod` configurations and release builds fail closed—never allow `.prod` to fall back or route to `api-dev.yaba.taxi` or development credentials.
 - Confirm `.gitignore` and xcconfig templates keep real secrets out of version control.
 
@@ -66,14 +75,14 @@ This gate combines **OWASP Mobile Top 10 / MASVS**, **OWASP API Security Top 10 
 - Never print secrets (`echo`, `set -x`, verbose curl/xcodebuild logs) or pass raw secrets where runner logs can expose them.
 - Require an `if: always()` cleanup step to delete temporary `.p12` certificates, provisioning profiles, keychains, and sensitive build artifacts after every run.
 
-## Remediation & Reporting
-
-1. **Fix immediately:** Remediate every violation found in modified/added code before finishing the task.
-2. **Report concisely:** End every task response with a short security gate summary using this exact structure:
+### 8. Remediate and Report
+1. **Fix immediately:** Remediate every violation found in modified/added code before finishing the task; preserve existing project configuration and rerun relevant tests after approved fixes.
+2. **Never expose secrets:** Never print or paste secrets/tokens into responses.
+3. **Structured findings & reporting:** Report severity, affected file and line (when available), impact, suggested fix, verification steps, and explicitly state what was **not** checked (including skipped scanners). End every task response with:
    - `Passed:` checks verified with no issues
    - `Fixed:` violations found and corrected during the audit (or `None` if clean)
 
 ## Gotchas
-- Scope routine checks to `git diff` and new files first so reviews stay fast and focused on introduced risk; escalate to the mapped `Anthropic-Cybersecurity-Skills` playbooks for deep audits.
+- Scope routine checks to `git diff` and new files first so reviews stay fast and focused on introduced risk; escalate to `references.md` and the mapped `Anthropic-Cybersecurity-Skills` playbooks for deep audits.
 - Client-side UI hiding is never an access control—verify server-side enforcement for every sensitive state transition.
 - When a network call fails or is loading, fail closed rather than substituting mock OTP verification, default balances, or dev endpoints.

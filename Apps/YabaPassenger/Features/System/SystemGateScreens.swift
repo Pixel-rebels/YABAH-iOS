@@ -5,71 +5,91 @@ import YabaCore
 
 struct YabaSplashLoadingView: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.yabaPalette) private var palette
     @State private var breatheScale: CGFloat = 1.01
     @State private var glideProgress: CGFloat = 0
 
     var body: some View {
+        let isDark = palette.isDark
         ZStack {
-            YabaColors.splashDeepBg.ignoresSafeArea()
+            LinearGradient(
+                colors: isDark
+                    ? [YabaColors.darkCanvasDeep, YabaColors.splashDeepBg, YabaColors.deepNavySurface]
+                    : [YabaColors.sandBeigeLight, YabaColors.sandBeige, YabaColors.warmIvoryBg],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
             if let splashImg = YabaBundleResources.splashCompassImage() {
                 Image(uiImage: splashImg)
                     .resizable()
                     .scaledToFill()
                     .scaleEffect(breatheScale)
+                    .opacity(isDark ? 0.55 : 0.16)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
 
-            // Scrim matching `PassengerSplashJourneyCanvas`
+            // Adaptive scrim keeping emblem & Arabic typography razor-sharp in both Dark & Light modes
             LinearGradient(
-                colors: [
-                    YabaColors.splashTopScrim.opacity(0.68),
-                    YabaColors.splashDeepBg.opacity(0.28),
-                    Color.clear,
-                    Color(hex: 0x051A14).opacity(0.86)
-                ],
+                colors: isDark
+                    ? [
+                        YabaColors.splashTopScrim.opacity(0.72),
+                        YabaColors.splashDeepBg.opacity(0.32),
+                        Color(hex: 0x051A14).opacity(0.88)
+                    ]
+                    : [
+                        YabaColors.sandBeigeLight.opacity(0.72),
+                        YabaColors.warmIvoryBg.opacity(0.45),
+                        YabaColors.sandBeige.opacity(0.82)
+                    ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
 
-            // Radial gold compass gleam
+            // Soft radial ambient glow (single clean glow — zero repeating patterns)
             GeometryReader { geo in
                 RadialGradient(
-                    colors: [YabaColors.historicGold.opacity(0.22), Color.clear],
+                    colors: [
+                        (isDark ? YabaColors.historicGold : YabaColors.baghdadGreen).opacity(isDark ? 0.22 : 0.13),
+                        Color.clear
+                    ],
                     center: .center,
                     startRadius: 4,
-                    endRadius: 210
+                    endRadius: 220
                 )
-                .frame(width: 340, height: 340)
-                .position(x: geo.size.width * 0.50, y: geo.size.height * 0.72)
+                .frame(width: 360, height: 360)
+                .position(x: geo.size.width * 0.50, y: geo.size.height * 0.44)
             }
             .ignoresSafeArea()
 
             VStack(spacing: YabaMetrics.Spacing.lg) {
-                Spacer(minLength: 32)
+                Spacer(minLength: 40)
 
-                // `YabaBaghdadiLogo(darkBackground = true, compact = false)`
-                VStack(spacing: 8) {
+                // Sculpted Frosted Glass Emblem Card honoring official YABA Passenger brand mark
+                VStack(spacing: 12) {
                     YabaBrandWordmark(
-                        lightOnDark: true,
+                        lightOnDark: isDark,
                         isEnglish: language == .english,
-                        width: 224,
-                        height: 118
+                        width: 210,
+                        height: 108,
+                        customColor: isDark ? YabaColors.sandBeigeLight : nil
                     )
 
-                    if language != .english {
-                        HStack(spacing: 10) {
-                            Circle().fill(YabaColors.historicGold).frame(width: 5, height: 5)
-                            Text("YABA")
-                                .font(YabaTypography.titleMediumExtraBold)
-                                .tracking(6)
-                                .foregroundColor(YabaColors.sandBeige)
-                            Circle().fill(YabaColors.historicGold).frame(width: 5, height: 5)
-                        }
+                    HStack(spacing: 10) {
+                        Circle().fill(YabaColors.historicGold).frame(width: 5, height: 5)
+                        Text(language.tr("يابه تاكسي • العراق", "YABA TAXI • IRAQ", "یابە تاکسی • عێراق"))
+                            .font(YabaTypography.labelMediumExtraBold)
+                            .tracking(language == .english ? 3 : 0.5)
+                            .foregroundColor(isDark ? YabaColors.sandBeige : YabaColors.baghdadGreenDeep)
+                        Circle().fill(YabaColors.historicGold).frame(width: 5, height: 5)
                     }
                 }
+                .padding(.horizontal, 32)
+                .padding(.vertical, 26)
+                .yabaGlassCard(cornerRadius: 28, tintOpacity: isDark ? 0.72 : 0.78, prominent: true)
 
                 VStack(spacing: 8) {
                     Text(
@@ -80,45 +100,47 @@ struct YabaSplashLoadingView: View {
                         )
                     )
                     .font(YabaTypography.headlineSmall)
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(isDark ? YabaColors.pureWhite : YabaColors.iraqiCharcoal)
                     .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 24)
 
                 Spacer()
 
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     Text(
                         language.tr(
                             "خرائط ذكية • ازدحام مباشر • تسعير واضح",
-                            "Smart maps • Live traffic • Transparent fares"
+                            "Smart maps • Live traffic • Transparent fares",
+                            "نەخشەی زیرەک • هاتوچۆی زیندوو • نرخی ڕوون"
                         )
                     )
                     .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(YabaColors.sandBeigeLight)
+                    .foregroundColor(isDark ? YabaColors.sandBeigeLight : YabaColors.baghdadGreenDeep)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.11)))
-                    .overlay(Capsule().stroke(YabaColors.sandBeige.opacity(0.28), lineWidth: 1))
+                    .yabaGlassCard(cornerRadius: 99, tintOpacity: isDark ? 0.65 : 0.80)
 
-                    // Sliding gold glide bar (`136.dp x 4.dp`)
+                    // Sliding gold/emerald glide bar (`144pt x 4pt`)
                     GeometryReader { _ in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(YabaColors.sandBeige.opacity(0.22))
+                                .fill((isDark ? YabaColors.sandBeige : YabaColors.baghdadGreen).opacity(0.20))
                             Capsule()
                                 .fill(
                                     LinearGradient(
-                                        colors: [YabaColors.historicGold, YabaColors.sandBeigeLight],
+                                        colors: isDark
+                                            ? [YabaColors.historicGold, YabaColors.sandBeigeLight]
+                                            : [YabaColors.baghdadGreen, YabaColors.historicGold],
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )
                                 )
-                                .frame(width: 60)
-                                .offset(x: glideProgress * 76)
+                                .frame(width: 64)
+                                .offset(x: glideProgress * 80)
                         }
                     }
-                    .frame(width: 136, height: 4)
+                    .frame(width: 144, height: 4)
                 }
                 .padding(.bottom, 42)
             }

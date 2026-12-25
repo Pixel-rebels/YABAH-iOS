@@ -83,7 +83,7 @@ struct WalletAndPaymentsSheetView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: method == .cash ? "banknote.fill" : "wallet.pass.fill")
-                                    .foregroundColor(active ? YabaColors.pureWhite : YabaColors.turquoiseDeep)
+                                    .foregroundColor(active ? YabaColors.pureWhite : palette.accentText)
                                     .frame(width: 36, height: 36)
                                     .background(Circle().fill(active ? YabaColors.turquoise : palette.accentBg))
 
@@ -287,7 +287,7 @@ private struct TopupRequestSheet: View {
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
                         HStack {
                             Image(systemName: receiptData == nil ? "photo.badge.plus" : "checkmark.circle.fill")
-                                .foregroundColor(receiptData == nil ? YabaColors.turquoiseDeep : YabaColors.successGreen)
+                                .foregroundColor(receiptData == nil ? palette.accentText : palette.success)
                             Text(
                                 receiptData == nil
                                     ? language.tr("رفع صورة إيصال التحويل", "Upload transfer receipt")

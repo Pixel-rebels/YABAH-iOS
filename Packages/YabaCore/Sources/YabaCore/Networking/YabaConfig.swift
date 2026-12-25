@@ -56,6 +56,16 @@ public struct YabaConfig: Sendable {
         return fallback
     }
 
+    /// Build-aware environment: `DEBUG` builds default to `.dev`; Release builds are pinned to `.prod`
+    /// (fail closed — a Release binary can never be routed to `api-dev.yaba.taxi` via Info.plist).
+    public static func resolvedBuildEnvironment() -> YabaEnvironment {
+        #if DEBUG
+        return resolvedEnvironment(default: .dev)
+        #else
+        return .prod
+        #endif
+    }
+
     public static func defaultBaseURL(for environment: YabaEnvironment) -> URL {
         var components = URLComponents()
         components.scheme = "https"

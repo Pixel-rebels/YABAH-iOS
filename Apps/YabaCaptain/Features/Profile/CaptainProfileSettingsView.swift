@@ -257,6 +257,35 @@ struct CaptainProfileSettingsView: View {
                         }
                     }
 
+                    // App Appearance / Dual-Theme Card (`تلقائي`, `نهاري`, `ليلي`)
+                    CaptainDarkCard {
+                        HStack(spacing: 8) {
+                            Image(systemName: "paintbrush.pointed.fill")
+                                .foregroundColor(CaptainColors.cream)
+                            Text(language.tr("مظهر قمرة الكابتن", "Cockpit Appearance", "ڕووکاری ئەپی شۆفێر"))
+                                .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                        }
+
+                        YabaThemeModePicker(
+                            activeFill: CaptainColors.cream,
+                            activeText: CaptainColors.creamDarkInk,
+                            inactiveFill: CaptainColors.card,
+                            inactiveText: CaptainColors.textPrimary,
+                            borderColor: CaptainColors.cardBorder
+                        )
+
+                        Text(
+                            language.tr(
+                                "وضع نهاري عالي التباين تحت شمس العراق، ووضع ليلي مريح للقيادة المسائية.",
+                                "High-contrast daylight mode for bright sunlight, and comfortable obsidian dark mode for night driving.",
+                                "دۆخی ڕۆژ بۆ بەر خۆر و دۆخی شەو بۆ لێخوڕینی ئارام."
+                            )
+                        )
+                        .font(YabaTypography.bodySmall)
+                        .foregroundColor(CaptainColors.textMuted)
+                    }
+
                     // Sounds & Vibration Settings (Screens 24 & 25)
                     CaptainDarkCard {
                         HStack(spacing: 8) {

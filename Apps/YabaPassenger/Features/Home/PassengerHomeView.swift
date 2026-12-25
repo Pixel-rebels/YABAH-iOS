@@ -88,17 +88,23 @@ struct PassengerHomeView: View {
     @State private var cameraZoom: Double = 14.0
     @State private var cameraCommandId: Int = 1
     @State private var didApplyInitialGpsSnap = false
+    @State private var hasAutoCenteredOnUser = false
     @State private var hasUserManuallyMovedPickup = false
     @State private var isMapDragging = false
 
-    // Map Settings (`YabahMapStyle.kt` defaults 2D Light + Live Traffic)
+    // Map Settings (`nil` follows active Light/Dark app theme automatically unless overridden)
     @State private var showTraffic = true
     @State private var show3dBuildings = false
     @State private var showNearbyCars = true
-    @State private var isDarkMapOverride: Bool? = false
+    @State private var isDarkMapOverride: Bool? = nil
 
     // Points & Booking State
-    @State private var pickupPoint: LatLngPoint = GeoMath.baghdadCenter
+    @State private var pickupPoint: LatLngPoint = LatLngPoint(
+        lat: GeoMath.baghdadCenter.lat,
+        lng: GeoMath.baghdadCenter.lng,
+        addressAr: "جاري تحديد موقعك...",
+        addressEn: "Locating you..."
+    )
     @State private var secondStopPoint: LatLngPoint? = nil
     @State private var dropoffPoint: LatLngPoint? = nil
     @State private var tripMode: TripBookingMode = .oneWay
@@ -277,6 +283,7 @@ struct PassengerHomeView: View {
                     handleCameraIdle(at: center, userInitiated: userInitiated)
                 }
             )
+            .id(sessionStore.isMapboxTokenReady)
             .ignoresSafeArea()
 
             // 2. Centered Pickup / Map-Pick Pin (`zIndex` above map `0`, below Header `10` & Bottom Sheet `15`)
@@ -482,7 +489,7 @@ struct PassengerHomeView: View {
             }
         }
         .onPreferenceChange(YabaBottomSheetHeightKey.self) { newHeight in
-            let next = min(360, max(140, newHeight + 10))
+            let next = min(560, max(160, newHeight + 10))
             if abs(next - mapBottomSafePadding) > 2 {
                 mapBottomSafePadding = next
             }
@@ -696,16 +703,11 @@ struct PassengerHomeView: View {
                 Button {
                     stepBackFromBooking()
                 } label: {
-                    Circle()
-                        .fill(palette.surface.opacity(0.96))
+                    Image(systemName: isRTL ? "arrow.right" : "arrow.left")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(palette.onSurface)
                         .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
-                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                        .overlay(
-                            Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(palette.onSurface)
-                        )
+                        .yabaGlassCard(cornerRadius: 22, tintOpacity: palette.isDark ? 0.82 : 0.90)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -714,16 +716,11 @@ struct PassengerHomeView: View {
                         isDrawerOpen = true
                     }
                 } label: {
-                    Circle()
-                        .fill(palette.surface.opacity(0.96))
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundColor(palette.onSurface)
                         .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
-                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                        .overlay(
-                            Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundColor(palette.onSurface)
-                        )
+                        .yabaGlassCard(cornerRadius: 22, tintOpacity: palette.isDark ? 0.82 : 0.90)
                 }
                 .buttonStyle(.plain)
             }
@@ -749,26 +746,37 @@ struct PassengerHomeView: View {
             } else {
                 HStack(spacing: 8) {
                     YabaBrandWordmark(
-                        lightOnDark: false,
+                        lightOnDark: palette.isDark,
                         isEnglish: language == .english,
                         width: 48,
-                        height: 24
+                        height: 24,
+                        customColor: palette.isDark ? YabaColors.sandBeigeLight : nil
                     )
 
                     Rectangle()
-                        .fill(YabaColors.baghdadGreen.opacity(0.28))
+                        .fill(palette.accentText.opacity(0.32))
                         .frame(width: 1, height: 14)
 
                     Text(displayedGovernorateNameAr)
                         .font(YabaTypography.labelMediumExtraBold)
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.isDark ? YabaColors.sandBeigeLight : YabaColors.baghdadGreen)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 42)
-                .background(Capsule().fill(YabaColors.sandBeige))
-                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
+                .background(
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().fill(palette.isDark ? YabaColors.navyCard.opacity(0.86) : YabaColors.sandBeige.opacity(0.92))
+                    }
+                )
+                .overlay(
+                    Capsule().stroke(
+                        LinearGradient(colors: [palette.glassTopHighlight, palette.outline], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1
+                    )
+                )
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.36 : 0.10), radius: 12, y: 4)
                 .onTapGesture {
                     if !homePickupInsideServiceArea, let allowed = selectedCity {
                         recenterToAllowedCity(allowed)
@@ -791,16 +799,11 @@ struct PassengerHomeView: View {
                     mapPickTarget = nil
                     activeSearchSheet = ActiveSearchTarget(target: pick)
                 } label: {
-                    Circle()
-                        .fill(palette.surface.opacity(0.96))
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(palette.accentText)
                         .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
-                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                        .overlay(
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(YabaColors.baghdadGreen)
-                        )
+                        .yabaGlassCard(cornerRadius: 22, tintOpacity: palette.isDark ? 0.82 : 0.90)
                 }
                 .buttonStyle(.plain)
             } else if isPlanningSubStep {
@@ -825,16 +828,11 @@ struct PassengerHomeView: View {
                         sheetDetent = .half
                     }
                 } label: {
-                    Circle()
-                        .fill(palette.surface.opacity(0.96))
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(palette.accentText)
                         .frame(width: YabaMetrics.Size.floatingMenuButton, height: YabaMetrics.Size.floatingMenuButton)
-                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                        .overlay(
-                            Image(systemName: "house.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(YabaColors.baghdadGreen)
-                        )
+                        .yabaGlassCard(cornerRadius: 22, tintOpacity: palette.isDark ? 0.82 : 0.90)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -843,16 +841,11 @@ struct PassengerHomeView: View {
                     openSheetRoute(.notifications)
                 } label: {
                     ZStack(alignment: .topTrailing) {
-                        Circle()
-                            .fill(palette.surface.opacity(0.96))
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(palette.onSurface)
                             .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
-                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
-                            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 3)
-                            .overlay(
-                                Image(systemName: "bell.fill")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundColor(palette.onSurface)
-                            )
+                            .yabaGlassCard(cornerRadius: 22, tintOpacity: palette.isDark ? 0.82 : 0.90)
 
                         if unreadNotificationsCount > 0 {
                             Text(unreadNotificationsCount > 9 ? "9+" : "\(unreadNotificationsCount)")
@@ -1158,7 +1151,7 @@ struct PassengerHomeView: View {
                         .frame(width: 28, height: 28)
                     if isSecondStop {
                         Text("1")
-                            .font(.system(size: 13, weight: .heavy))
+                            .font(YabaTypography.font(size: 13, weight: .bold))
                             .foregroundColor(YabaColors.pureWhite)
                     } else if isDropoff {
                         RoundedRectangle(cornerRadius: 2.5)
@@ -1399,15 +1392,11 @@ struct PassengerHomeView: View {
 
     @ViewBuilder
     private func mapControlIcon(systemName: String, tint: Color) -> some View {
-        Circle()
-            .fill(palette.surface.opacity(0.95))
+        Image(systemName: systemName)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(tint == YabaColors.turquoise ? palette.accentText : tint)
             .frame(width: 42, height: 42)
-            .shadow(color: Color.black.opacity(0.14), radius: 6, y: 2)
-            .overlay(
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(tint)
-            )
+            .yabaGlassCard(cornerRadius: 21, tintOpacity: palette.isDark ? 0.82 : 0.90)
     }
 
     // MARK: - 3-State Draggable Booking Sheet
@@ -1551,7 +1540,7 @@ struct PassengerHomeView: View {
             } label: {
                 Image(systemName: "bookmark")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                     .frame(width: 32, height: 32)
             }
             .buttonStyle(.plain)
@@ -1562,10 +1551,10 @@ struct PassengerHomeView: View {
             } label: {
                 Text(language.tr("تعديل", "Edit", "گۆڕین"))
                     .font(YabaTypography.labelSmallExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(YabaColors.sandBeigeSoft))
+                    .background(Capsule().fill(palette.accentBg))
                     .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -2831,7 +2820,8 @@ struct PassengerHomeView: View {
                         HStack(spacing: 12) {
                             YabaVehicleSilhouetteView(
                                 vehicleClass: tier.code,
-                                selected: isSelected
+                                selected: isSelected,
+                                previewImage: YabaBundleResources.tierShowcaseCarImage(for: tier.code)
                             )
 
                             VStack(alignment: .leading, spacing: 4) {
@@ -2843,12 +2833,12 @@ struct PassengerHomeView: View {
 
                                     Text(language.tr("\(tier.capacity) مقاعد", "\(tier.capacity) seats", "\(tier.capacity) کورسی"))
                                         .font(YabaTypography.labelSmallBold)
-                                        .foregroundColor(isSelected ? YabaColors.sandBeigeLight : YabaColors.baghdadGreenDeep)
+                                        .foregroundColor(isSelected ? YabaColors.sandBeigeLight : palette.accentText)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(
                                             Capsule()
-                                                .fill(isSelected ? YabaColors.pureWhite.opacity(0.16) : YabaColors.sandBeigeSoft)
+                                                .fill(isSelected ? YabaColors.pureWhite.opacity(0.16) : palette.accentBg)
                                         )
 
                                     if isPopular {
@@ -2883,7 +2873,7 @@ struct PassengerHomeView: View {
                                 Text(language.currency(tier.fareIqd))
                                     .font(YabaTypography.titleSmallExtraBold)
                                     .yabaTabularNumerals()
-                                    .foregroundColor(isSelected ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                                    .foregroundColor(isSelected ? YabaColors.pureWhite : palette.accentText)
                                     .lineLimit(1)
 
                                 if isSelected {
@@ -2899,13 +2889,13 @@ struct PassengerHomeView: View {
                             }
                         }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 12)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
                                     .fill(
                                         LinearGradient(
-                                            colors: [YabaColors.baghdadGreen, YabaColors.baghdadGreenDeep],
+                                            colors: [YabaColors.baghdadGreenBright, YabaColors.baghdadGreen, YabaColors.baghdadGreenDeep],
                                             startPoint: .topLeading,
                                             endPoint: .bottomTrailing
                                         )
@@ -2917,9 +2907,20 @@ struct PassengerHomeView: View {
                         }
                         .overlay(
                             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                .stroke(isSelected ? YabaColors.baghdadGreenDeep : palette.outline, lineWidth: isSelected ? 1.8 : 1)
+                                .stroke(
+                                    isSelected
+                                        ? YabaColors.sandBeige.opacity(palette.isDark ? 0.55 : 0.35)
+                                        : palette.outline,
+                                    lineWidth: isSelected ? 1.6 : 1
+                                )
                         )
-                        .shadow(color: Color.black.opacity(isSelected ? 0.14 : 0.0), radius: 5, y: 2)
+                        .shadow(
+                            color: isSelected
+                                ? YabaColors.baghdadGreen.opacity(palette.isDark ? 0.38 : 0.22)
+                                : Color.black.opacity(palette.isDark ? 0.16 : 0.03),
+                            radius: isSelected ? 12 : 4,
+                            y: isSelected ? 5 : 2
+                        )
                     }
                     .buttonStyle(.plain)
                 }
@@ -3538,6 +3539,13 @@ struct PassengerHomeView: View {
             )
             .environmentObject(sessionStore)
 
+        case .vipHub:
+            VipHubView(
+                apiClient: sessionStore.apiClient,
+                role: .passenger,
+                holderName: sessionStore.currentSession?.fullName ?? ""
+            )
+
         case .support:
             ZeroAiSupportChatView()
                 .environmentObject(sessionStore)
@@ -3834,9 +3842,14 @@ struct PassengerHomeView: View {
     }
 
     private func snapToFirstGpsIfNeeded() {
-        guard !didApplyInitialGpsSnap,
+        guard !hasAutoCenteredOnUser,
+              !didApplyInitialGpsSnap,
               !hasUserManuallyMovedPickup,
               let coord = locationManager.userCoordinate else { return }
+        if let acc = locationManager.horizontalAccuracyMeters, acc > 100 {
+            return
+        }
+        hasAutoCenteredOnUser = true
         didApplyInitialGpsSnap = true
         cameraTarget = coord
         cameraZoom = 15.0
@@ -5126,7 +5139,7 @@ struct PassengerHomeView: View {
         case .notifications:
             tripSheetInitialFilter = .supportAndNotifications
             openSheetRoute(.notifications)
-        case .wallet, .promos, .support, .profile:
+        case .wallet, .promos, .vipHub, .support, .profile:
             openSheetRoute(route)
         }
     }

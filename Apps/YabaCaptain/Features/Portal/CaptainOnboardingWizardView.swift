@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 import YabaCore
 
 /// 1:1 Android-parity `CaptainFourStepOnboardingWizard` (`CaptainWorkspaceScreen.kt`)
-/// styled in the official YABA Turquoise theme (`YabaColors`), IBM Plex / Tajawal fonts & full RTL.
+/// styled in the official YABA Captain adaptive palette (`CaptainColors`), IBM Plex Sans Arabic fonts & full RTL.
 ///
 /// Key guarantees:
 /// - All drafts, current step (`1...4`), expiry dates, and picked `docType` live inside `CaptainStore`,
@@ -14,6 +14,7 @@ import YabaCore
 /// - Images are resized & JPEG-compressed off the main thread (`Task.detached`) before upload.
 struct CaptainOnboardingWizardView: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: CaptainStore
 
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -49,6 +50,7 @@ struct CaptainOnboardingWizardView: View {
     }
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         VStack(alignment: .leading, spacing: 14) {
             // 4-Step Interactive Header Pills
             stepPillsBar
@@ -58,16 +60,16 @@ struct CaptainOnboardingWizardView: View {
                !appStatus.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle.fill")
-                        .foregroundColor(YabaColors.softGold)
+                        .foregroundColor(CaptainColors.amberGold)
                     Text("\(language.tr("حالة الطلب:", "Application:")) \(applicationStatusLabel(appStatus))")
                         .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(YabaColors.softGold)
+                        .foregroundColor(CaptainColors.amberGold)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.navyCard))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.borderDark, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.amberBg))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.amberGold.opacity(0.38), lineWidth: 1))
             }
 
             // Current Step Content
@@ -86,8 +88,20 @@ struct CaptainOnboardingWizardView: View {
             stepFooterNavigation
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(YabaColors.deepNavySurface))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(YabaColors.borderDark, lineWidth: 1.2))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CaptainColors.surface.opacity(0.94)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.06), radius: 16, y: 8)
         .sheet(item: $activeDateField) { target in
             datePickerSheet(for: target)
         }
@@ -140,7 +154,7 @@ struct CaptainOnboardingWizardView: View {
                 selectedPhotoItem = nil
             }
         }
-        .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf, .image]) { result in
+        .fileImporter(isPresented: $showPdfImporter, allowedContentTypes: [.pdf, .image, .heic]) { result in
             guard let docType = store.activePickerDocType else { return }
             switch result {
             case .success(let url):
@@ -183,7 +197,7 @@ struct CaptainOnboardingWizardView: View {
                 } label: {
                     Text(item.done && !active ? "\(item.title) ✓" : item.title)
                         .font(active ? YabaTypography.labelSmallBold : YabaTypography.labelSmall)
-                        .foregroundColor(YabaColors.pureWhite)
+                        .foregroundColor(active ? CaptainColors.creamDarkInk : CaptainColors.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.78)
                         .frame(maxWidth: .infinity)
@@ -191,11 +205,11 @@ struct CaptainOnboardingWizardView: View {
                         .padding(.horizontal, 4)
                         .background(
                             Capsule()
-                                .fill(active ? YabaColors.baghdadGreenBright : YabaColors.navyCard)
+                                .fill(active ? CaptainColors.cream : CaptainColors.card)
                         )
                         .overlay(
                             Capsule()
-                                .stroke(active ? YabaColors.softGold : YabaColors.borderDark, lineWidth: active ? 1.5 : 1)
+                                .stroke(active ? CaptainColors.glassTopHighlight : CaptainColors.cardBorder, lineWidth: active ? 1.4 : 1)
                         )
                 }
                 .buttonStyle(.plain)
@@ -209,7 +223,7 @@ struct CaptainOnboardingWizardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(language.tr("الخطوة 1: بياناتك وإجازة السوق", "Step 1: Your details and driving licence"))
                 .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.textPrimary)
 
             // Classification admin-only notice
             infoBanner(
@@ -217,7 +231,7 @@ struct CaptainOnboardingWizardView: View {
                     "يتم تحديد واعتماد تصنيف الكابتن (رجالي / نسائي) حصراً من قبل الإدارة بعد مراجعة الوثائق الرسمية، ولا يمكن تعديله من التطبيق.",
                     "Captain category (Male / Female) is verified and assigned exclusively by administration after reviewing official documents."
                 ),
-                tint: YabaColors.warmIvory
+                tint: CaptainColors.textSecondary
             )
 
             wizardTextField(
@@ -280,7 +294,7 @@ struct CaptainOnboardingWizardView: View {
                     "تعهّد مطابقة الهوية والمركبة: يجب أن تطابق صورتك الشخصية ونوع السيارة ورقم اللوحة البيانات المرفوعة 100%. أي اختلاف يؤدي إلى حظر الحساب فوراً.",
                     "Identity & Vehicle Commitment: Your photo, vehicle model, and plate number must match your approved profile 100%."
                 ),
-                tint: YabaColors.softGold
+                tint: CaptainColors.amberGold
             )
 
             Button {
@@ -288,16 +302,17 @@ struct CaptainOnboardingWizardView: View {
             } label: {
                 HStack(spacing: 8) {
                     if store.isSavingProfile {
-                        ProgressView().tint(YabaColors.pureWhite)
+                        ProgressView().tint(CaptainColors.creamDarkInk)
                     } else {
                         Text(language.tr("حفظ البيانات والمتابعة", "Save and continue"))
                             .font(YabaTypography.titleMediumExtraBold)
                     }
                 }
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.creamDarkInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
-                .background(RoundedRectangle(cornerRadius: 14).fill(YabaColors.baghdadGreen))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.cream))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(CaptainColors.glassTopHighlight, lineWidth: 1))
             }
             .disabled(store.isSavingProfile)
         }
@@ -309,7 +324,7 @@ struct CaptainOnboardingWizardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(language.tr("الخطوة 2: معلومات المركبة", "Step 2: Vehicle details"))
                 .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.textPrimary)
 
             if store.savedCaptainProfileDraft == nil {
                 blockerNote(language.tr("احفظ بياناتك في الخطوة 1 أولاً.", "Save your details in step 1 first."))
@@ -324,13 +339,13 @@ struct CaptainOnboardingWizardView: View {
                     } label: {
                         Text(vehicleTypeLabel(type))
                             .font(selected ? YabaTypography.labelMediumBold : YabaTypography.labelMedium)
-                            .foregroundColor(selected ? YabaColors.baghdadGreenDeep : YabaColors.pureWhite)
+                            .foregroundColor(selected ? CaptainColors.creamDarkInk : CaptainColors.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? YabaColors.softGold : YabaColors.navyCard))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? YabaColors.softGold : YabaColors.borderDark, lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? CaptainColors.cream : CaptainColors.card))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(selected ? CaptainColors.cream : CaptainColors.cardBorder, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -404,7 +419,7 @@ struct CaptainOnboardingWizardView: View {
             if let vStatus = store.savedCaptainVehicleDraft?.approvalStatus, !vStatus.isEmpty {
                 Text("\(language.tr("حالة المركبة:", "Vehicle status:")) \(reviewStatusLabel(vStatus))")
                     .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(YabaColors.softGold)
+                    .foregroundColor(CaptainColors.amberGold)
             }
 
             Button {
@@ -412,18 +427,18 @@ struct CaptainOnboardingWizardView: View {
             } label: {
                 HStack(spacing: 8) {
                     if store.isSavingVehicle {
-                        ProgressView().tint(YabaColors.pureWhite)
+                        ProgressView().tint(CaptainColors.creamDarkInk)
                     } else {
                         Text(language.tr("حفظ المركبة والمتابعة", "Save vehicle and continue"))
                             .font(YabaTypography.titleMediumExtraBold)
                     }
                 }
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.creamDarkInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(store.savedCaptainProfileDraft != nil ? YabaColors.baghdadGreen : YabaColors.baghdadGreen.opacity(0.4))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(store.savedCaptainProfileDraft != nil ? CaptainColors.cream : CaptainColors.cream.opacity(0.42))
                 )
             }
             .disabled(store.isSavingVehicle || store.savedCaptainProfileDraft == nil)
@@ -437,11 +452,11 @@ struct CaptainOnboardingWizardView: View {
             HStack {
                 Text(language.tr("الخطوة 3: المستندات المطلوبة", "Step 3: Required documents"))
                     .font(YabaTypography.titleMediumExtraBold)
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(CaptainColors.textPrimary)
                 Spacer()
                 Text("\(uploadedRequiredCount) / \(requiredDocuments.count)")
                     .font(YabaTypography.titleSmallExtraBold)
-                    .foregroundColor(uploadedRequiredCount == requiredDocuments.count ? Color(hex: 0x4ADE80) : YabaColors.softGold)
+                    .foregroundColor(uploadedRequiredCount == requiredDocuments.count ? CaptainColors.greenBright : CaptainColors.amberGold)
                     .yabaTabularNumerals()
             }
 
@@ -452,7 +467,7 @@ struct CaptainOnboardingWizardView: View {
                 )
             )
             .font(YabaTypography.bodySmall)
-            .foregroundColor(YabaColors.warmIvory.opacity(0.85))
+            .foregroundColor(CaptainColors.textMuted)
 
             if store.savedCaptainProfileDraft == nil {
                 blockerNote(language.tr("أكمل بيانات الكابتن في الخطوة 1 قبل رفع المستندات.", "Complete captain details in step 1 before uploading documents."))
@@ -463,7 +478,7 @@ struct CaptainOnboardingWizardView: View {
             } label: {
                 HStack(spacing: 6) {
                     if store.isLoadingDocuments {
-                        ProgressView().scaleEffect(0.8).tint(YabaColors.sandBeige)
+                        ProgressView().scaleEffect(0.8).tint(CaptainColors.cream)
                     } else {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -474,10 +489,11 @@ struct CaptainOnboardingWizardView: View {
                     )
                 }
                 .font(YabaTypography.labelLargeBold)
-                .foregroundColor(YabaColors.sandBeige)
+                .foregroundColor(CaptainColors.cream)
                 .padding(.horizontal, 14)
                 .frame(height: 44)
-                .background(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.borderDark, lineWidth: 1.2))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
             }
             .disabled(store.isLoadingDocuments)
 
@@ -522,10 +538,10 @@ struct CaptainOnboardingWizardView: View {
         let title = language.tr(req.titleAr, req.titleEn, req.titleKu)
 
         let borderColor: Color = {
-            if status.isRegistered { return Color(hex: 0x4ADE80).opacity(0.8) }
-            if status == .failed || status == .rejected { return YabaColors.dangerRed }
-            if status.isBusy { return YabaColors.baghdadGreenBright }
-            return YabaColors.borderDark
+            if status.isRegistered { return CaptainColors.greenBorder }
+            if status == .failed || status == .rejected { return CaptainColors.redDanger }
+            if status.isBusy { return CaptainColors.cream }
+            return CaptainColors.cardBorder
         }()
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -535,30 +551,30 @@ struct CaptainOnboardingWizardView: View {
                         : ((status == .failed || status == .rejected) ? "exclamationmark.triangle.fill" : "doc.text.fill")
                 )
                 .foregroundColor(
-                    status.isRegistered ? Color(hex: 0x4ADE80)
-                        : ((status == .failed || status == .rejected) ? Color(hex: 0xFCA5A5) : YabaColors.softGold)
+                    status.isRegistered ? CaptainColors.greenBright
+                        : ((status == .failed || status == .rejected) ? CaptainColors.redSoftInk : CaptainColors.amberGold)
                 )
 
                 Text(title)
                     .font(YabaTypography.titleSmallBold)
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(CaptainColors.textPrimary)
                     .lineLimit(2)
 
                 Spacer()
 
                 if status.isBusy {
                     HStack(spacing: 6) {
-                        ProgressView().scaleEffect(0.75).tint(YabaColors.sandBeige)
+                        ProgressView().scaleEffect(0.75).tint(CaptainColors.cream)
                         Text(statusLabel(status))
                             .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(YabaColors.sandBeige)
+                            .foregroundColor(CaptainColors.cream)
                     }
                 } else {
                     Text(statusLabel(status))
                         .font(YabaTypography.labelSmallBold)
                         .foregroundColor(
-                            status.isRegistered ? Color(hex: 0x4ADE80)
-                                : (status == .notUploaded ? YabaColors.softGold : Color(hex: 0xFCA5A5))
+                            status.isRegistered ? CaptainColors.greenBright
+                                : (status == .notUploaded ? CaptainColors.amberGold : CaptainColors.redSoftInk)
                         )
                 }
             }
@@ -580,7 +596,7 @@ struct CaptainOnboardingWizardView: View {
                                 .scaledToFill()
                                 .frame(width: 56, height: 56)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(YabaColors.softGold, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(CaptainColors.amberGold, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -588,32 +604,32 @@ struct CaptainOnboardingWizardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(localInfo.fileName)
                             .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(YabaColors.warmIvory)
+                            .foregroundColor(CaptainColors.textPrimary)
                             .lineLimit(1)
                         Text(formatFileSize(localInfo.sizeBytes))
                             .font(YabaTypography.labelSmall)
-                            .foregroundColor(YabaColors.sandBeige.opacity(0.8))
+                            .foregroundColor(CaptainColors.textMuted)
                         if localInfo.previewData != nil {
                             Text(language.tr("اضغط على الصورة للمعاينة", "Tap thumbnail to preview"))
                                 .font(YabaTypography.labelSmall)
-                                .foregroundColor(YabaColors.softGold)
+                                .foregroundColor(CaptainColors.amberGold)
                         }
                     }
                     Spacer()
                 }
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.deepNavySurface))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.surfaceElevated))
             }
 
             // Error / Rejection Message
             if status == .rejected {
                 Text(record?.rejectionReason ?? language.tr("المستند مرفوض أو منتهي. ارفع نسخة جديدة واضحة.", "Rejected or expired. Upload a clear new copy."))
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(Color(hex: 0xFCA5A5))
+                    .foregroundColor(CaptainColors.redSoftInk)
             } else if status == .failed, let errorText, !errorText.isEmpty {
                 Text(errorText)
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(Color(hex: 0xFCA5A5))
+                    .foregroundColor(CaptainColors.redSoftInk)
             }
 
             // Notice + Action Jump Button
@@ -621,7 +637,7 @@ struct CaptainOnboardingWizardView: View {
                 HStack(spacing: 8) {
                     Text(notice.message)
                         .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(YabaColors.softGold)
+                        .foregroundColor(CaptainColors.amberGold)
                     Spacer()
                     if let action = notice.action {
                         Button {
@@ -642,15 +658,15 @@ struct CaptainOnboardingWizardView: View {
                                         : language.tr("اختيار التاريخ", "Pick date"))
                             )
                             .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(YabaColors.pureWhite)
+                            .foregroundColor(CaptainColors.creamDarkInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(YabaColors.baghdadGreen))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CaptainColors.cream))
                         }
                     }
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.softGold.opacity(0.14)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.amberBg))
             }
 
             // Action Buttons Row: Camera + Gallery Photo + PDF + Retry
@@ -665,10 +681,10 @@ struct CaptainOnboardingWizardView: View {
                             .lineLimit(1)
                     }
                     .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(CaptainColors.creamDarkInk)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.baghdadGreen))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.cream))
                 }
                 .disabled(status.isBusy)
 
@@ -689,10 +705,11 @@ struct CaptainOnboardingWizardView: View {
                                 .lineLimit(1)
                         }
                         .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(YabaColors.pureWhite)
+                        .foregroundColor(CaptainColors.textPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreenBright, lineWidth: 1.2))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.surfaceElevated))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.cream.opacity(0.65), lineWidth: 1.2))
                     }
                     .disabled(status.isBusy)
                 } else {
@@ -705,10 +722,10 @@ struct CaptainOnboardingWizardView: View {
                                 .lineLimit(1)
                         }
                         .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(YabaColors.pureWhite.opacity(0.8))
+                        .foregroundColor(CaptainColors.textMuted)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreenBright.opacity(0.6), lineWidth: 1.2))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
                     }
                     .disabled(status.isBusy)
                 }
@@ -723,9 +740,9 @@ struct CaptainOnboardingWizardView: View {
                             .lineLimit(1)
                     }
                     .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(YabaColors.softGold)
+                    .foregroundColor(CaptainColors.amberGold)
                     .frame(width: 78, height: 44)
-                    .background(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.softGold, lineWidth: 1.2))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.amberGold, lineWidth: 1.2))
                 }
                 .disabled(status.isBusy)
 
@@ -735,15 +752,15 @@ struct CaptainOnboardingWizardView: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(YabaColors.pureWhite)
+                            .foregroundColor(Color.white)
                             .frame(width: 44, height: 44)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.dangerRed))
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.redDanger))
                     }
                 }
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(YabaColors.navyCard))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.card))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(borderColor, lineWidth: 1.2))
     }
 
@@ -756,7 +773,7 @@ struct CaptainOnboardingWizardView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(language.tr("الخطوة 4: المراجعة وإرسال الطلب", "Step 4: Review and submit"))
                 .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.textPrimary)
 
             VStack(alignment: .leading, spacing: 10) {
                 checklistLine(done: store.savedCaptainProfileDraft != nil, text: language.tr("بيانات الكابتن محفوظة", "Captain details saved"))
@@ -776,11 +793,12 @@ struct CaptainOnboardingWizardView: View {
                     )
                 )
                 .font(YabaTypography.bodyMedium)
-                .foregroundColor(YabaColors.warmIvory.opacity(0.9))
+                .foregroundColor(CaptainColors.textSecondary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.navyCard))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1))
 
             if !allDocsUploaded {
                 let missingNames = missing.map { language.tr($0.titleAr, $0.titleEn, $0.titleKu) }.joined(separator: "، ")
@@ -796,10 +814,10 @@ struct CaptainOnboardingWizardView: View {
                 } label: {
                     Text(language.tr("العودة لرفع المستندات الناقصة", "Go back to upload missing documents"))
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(YabaColors.softGold)
+                        .foregroundColor(CaptainColors.amberGold)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.softGold, lineWidth: 1.2))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.amberGold, lineWidth: 1.2))
                 }
             }
 
@@ -808,20 +826,20 @@ struct CaptainOnboardingWizardView: View {
             } label: {
                 HStack(spacing: 8) {
                     if store.isSubmittingApplication {
-                        ProgressView().tint(YabaColors.pureWhite)
+                        ProgressView().tint(CaptainColors.creamDarkInk)
                     } else {
                         Text(language.tr("إرسال طلب الانضمام للمراجعة", "Submit application for review"))
                             .font(YabaTypography.titleMediumExtraBold)
                     }
                 }
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.creamDarkInk)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
                 .background(
-                    RoundedRectangle(cornerRadius: 14)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill((store.savedCaptainProfileDraft != nil && store.savedCaptainVehicleDraft != nil && allDocsUploaded)
-                            ? YabaColors.baghdadGreen
-                            : YabaColors.baghdadGreen.opacity(0.4))
+                            ? CaptainColors.cream
+                            : CaptainColors.cream.opacity(0.42))
                 )
             }
             .disabled(store.isSubmittingApplication || store.savedCaptainProfileDraft == nil || store.savedCaptainVehicleDraft == nil || !allDocsUploaded)
@@ -838,10 +856,11 @@ struct CaptainOnboardingWizardView: View {
                 } label: {
                     Text(language.tr("السابق", "Previous"))
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(YabaColors.warmIvory)
+                        .foregroundColor(CaptainColors.textPrimary)
                         .padding(.horizontal, 18)
                         .frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.borderDark, lineWidth: 1.2))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.surfaceElevated))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
                 }
             }
 
@@ -853,10 +872,10 @@ struct CaptainOnboardingWizardView: View {
                 } label: {
                     Text(language.tr("التالي", "Next"))
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                        .foregroundColor(CaptainColors.creamDarkInk)
                         .padding(.horizontal, 22)
                         .frame(height: 46)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGold))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.cream))
                 }
             }
         }
@@ -876,24 +895,24 @@ struct CaptainOnboardingWizardView: View {
         return VStack(alignment: .leading, spacing: 5) {
             Text(label)
                 .font(YabaTypography.labelMediumBold)
-                .foregroundColor(hasError ? Color(hex: 0xFCA5A5) : YabaColors.warmIvory)
+                .foregroundColor(hasError ? CaptainColors.redSoftInk : CaptainColors.textSecondary)
 
             TextField(placeholder, text: text)
                 .font(YabaTypography.bodyLarge)
-                .foregroundColor(YabaColors.pureWhite)
+                .foregroundColor(CaptainColors.textPrimary)
                 .keyboardType(keyboard)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.navyCard))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.card))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(hasError ? YabaColors.dangerRed : YabaColors.borderDark, lineWidth: 1.2)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(hasError ? CaptainColors.redDanger : CaptainColors.cardBorder, lineWidth: 1.2)
                 )
 
             if hasError {
                 Text(CaptainOnboardingRules.message(for: fieldKey, language: language))
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(Color(hex: 0xFCA5A5))
+                    .foregroundColor(CaptainColors.redSoftInk)
             }
         }
     }
@@ -909,35 +928,35 @@ struct CaptainOnboardingWizardView: View {
         return VStack(alignment: .leading, spacing: 5) {
             Text(label)
                 .font(YabaTypography.labelMediumBold)
-                .foregroundColor(hasError ? Color(hex: 0xFCA5A5) : YabaColors.warmIvory)
+                .foregroundColor(hasError ? CaptainColors.redSoftInk : CaptainColors.textSecondary)
 
             HStack(spacing: 8) {
                 TextField("YYYY-MM-DD", text: text)
                     .font(YabaTypography.bodyLarge)
-                    .foregroundColor(YabaColors.pureWhite)
+                    .foregroundColor(CaptainColors.textPrimary)
                     .environment(\.layoutDirection, .leftToRight)
                     .keyboardType(.numbersAndPunctuation)
 
                 Button(action: onPickCalendar) {
                     Image(systemName: "calendar")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(YabaColors.softGold)
+                        .foregroundColor(CaptainColors.amberGold)
                         .frame(width: 36, height: 36)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(YabaColors.deepNavySurface))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(CaptainColors.surfaceElevated))
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.navyCard))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.card))
             .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(hasError ? YabaColors.dangerRed : YabaColors.borderDark, lineWidth: 1.2)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(hasError ? CaptainColors.redDanger : CaptainColors.cardBorder, lineWidth: 1.2)
             )
 
             if store.captainFormProblems.contains(fieldKey) {
                 Text(CaptainOnboardingRules.message(for: fieldKey, language: language))
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(Color(hex: 0xFCA5A5))
+                    .foregroundColor(CaptainColors.redSoftInk)
             }
         }
     }
@@ -948,27 +967,27 @@ struct CaptainOnboardingWizardView: View {
             .foregroundColor(tint)
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.navyCard))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.borderDark, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1))
     }
 
     private func blockerNote(_ text: String) -> some View {
         Text(text)
             .font(YabaTypography.bodySmallBold)
-            .foregroundColor(YabaColors.softGold)
+            .foregroundColor(CaptainColors.amberGold)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.navyCard))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.softGold, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.amberBg))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CaptainColors.amberGold.opacity(0.45), lineWidth: 1))
     }
 
     private func checklistLine(done: BooleanLike, text: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: done ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundColor(done ? Color(hex: 0x4ADE80) : YabaColors.softGold)
+                .foregroundColor(done ? CaptainColors.greenBright : CaptainColors.amberGold)
             Text(text)
                 .font(YabaTypography.labelLargeBold)
-                .foregroundColor(YabaColors.warmIvory)
+                .foregroundColor(CaptainColors.textSecondary)
         }
     }
 
@@ -993,10 +1012,11 @@ struct CaptainOnboardingWizardView: View {
                 )
                 .datePickerStyle(.graphical)
                 .labelsHidden()
-                .tint(YabaColors.baghdadGreen)
+                .tint(CaptainColors.cream)
                 .padding()
                 Spacer()
             }
+            .background(CaptainColors.bgDeep.ignoresSafeArea())
             .navigationTitle(language.tr("اختيار التاريخ", "Pick Date"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

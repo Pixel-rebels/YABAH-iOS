@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Styled RTL-aware input field matching Android `AuthFlowScreens.kt` and `PlanningSheet.kt`
-/// (`InputSoft` / `navyCard` surface, `16dp` radius, optional `+964 🇮🇶` badge prefix, and turquoise focus border).
+/// Recessed RTL-aware frosted input field matching Figma `GlassTextField`:
+/// `16pt` radius, subtle top inner recess shadow, `+964 🇮🇶` badge prefix, and brand focus glow.
 public struct YabaTextField: View {
     @Environment(\.yabaPalette) private var palette
     @FocusState private var isFocused: Bool
@@ -49,7 +49,7 @@ public struct YabaTextField: View {
         VStack(alignment: .leading, spacing: 6) {
             if !title.isEmpty {
                 Text(title)
-                    .font(YabaTypography.labelMedium)
+                    .font(YabaTypography.labelMediumBold)
                     .foregroundColor(isFocused ? palette.accentText : palette.onSurfaceVariant)
             }
 
@@ -64,8 +64,8 @@ public struct YabaTextField: View {
                     Text(prefixBadge)
                         .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(palette.accentText)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
                         .background(
                             RoundedRectangle(cornerRadius: YabaMetrics.Radius.plate, style: .continuous)
                                 .fill(palette.accentBg)
@@ -74,7 +74,7 @@ public struct YabaTextField: View {
                 }
 
                 TextField(placeholder, text: $text)
-                    .font(YabaTypography.bodyLarge)
+                    .font(YabaTypography.bodyLargeMedium)
                     .foregroundColor(palette.onSurface)
                     .keyboardType(keyboardType)
                     .textContentType(textContentType)
@@ -84,12 +84,29 @@ public struct YabaTextField: View {
             .padding(.horizontal, 14)
             .frame(height: YabaMetrics.Height.textField)
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(palette.surfaceVariant)
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(palette.surfaceVariant)
+                    // Subtle recessed top inner shadow
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .stroke(Color.black.opacity(palette.isDark ? 0.24 : 0.05), lineWidth: 1.5)
+                        .blur(radius: 1.5)
+                        .offset(y: 1)
+                        .mask(
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .fill(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+                        )
+                }
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(borderColor, lineWidth: isFocused || hasError ? 1.5 : 1)
+                    .stroke(borderColor, lineWidth: isFocused || hasError ? 1.6 : 1)
+            )
+            .shadow(
+                color: isFocused ? palette.primary.opacity(palette.isDark ? 0.22 : 0.14) : Color.clear,
+                radius: 8,
+                x: 0,
+                y: 2
             )
 
             if let errorMessage, !errorMessage.isEmpty {

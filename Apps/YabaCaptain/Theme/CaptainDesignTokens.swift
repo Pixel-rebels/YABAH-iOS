@@ -1,41 +1,49 @@
 import SwiftUI
 import YabaCore
 
-// MARK: - Official YABA Captain 2.0 Dark Cockpit Palette (#06 Cream Beige on Iraqi Charcoal)
+// MARK: - Official YABA Captain 2.0 Adaptive Dual-Theme Palette
+// Dark Mode: #06 Warm Cream (#F2E6D0) on Iraqi Charcoal (#111111 / #1A1A1A)
+// Light Mode: Tactical High-Contrast Charcoal (#1C1B18) & Warm Sand on Crisp Alabaster (#F5F4F0 / #FFFFFF)
 
 public enum CaptainColors {
-    public static let bgDeep = Color(hex: 0x111111)
-    public static let surface = Color(hex: 0x1A1A1A)
-    public static let surfaceElevated = Color(hex: 0x222220)
-    public static let card = Color(hex: 0x262624)
-    public static let cardBorder = Color(hex: 0x353430)
+    public static let bgDeep = Color.yabaAdaptive(lightHex: 0xF5F4F0, darkHex: 0x111111)
+    public static let surface = Color.yabaAdaptive(lightHex: 0xFFFFFF, darkHex: 0x1A1A1A)
+    public static let surfaceElevated = Color.yabaAdaptive(lightHex: 0xEFECE4, darkHex: 0x222220)
+    public static let card = Color.yabaAdaptive(lightHex: 0xF7F5EF, darkHex: 0x262624)
+    public static let cardBorder = Color.yabaAdaptive(lightHex: 0xDDD6C7, darkHex: 0x353430)
 
-    public static let cream = Color(hex: 0xF2E6D0)
-    public static let creamSoft = Color(hex: 0xF8F1E1)
-    public static let creamDarkInk = Color(hex: 0x121212)
+    /// Primary Captain Accent: Warm Cream (`#F2E6D0`) in Dark Mode, Tactical Obsidian (`#1C1B18`) in Light Mode
+    public static let cream = Color.yabaAdaptive(lightHex: 0x1C1B18, darkHex: 0xF2E6D0)
+    public static let creamSoft = Color.yabaAdaptive(lightHex: 0x2C2923, darkHex: 0xF8F1E1)
+    /// Contrast-safe ink placed on top of `CaptainColors.cream` fills
+    public static let creamDarkInk = Color.yabaAdaptive(lightHex: 0xF7EFE0, darkHex: 0x121212)
+    /// Official Captain wordmark tint matching the dark/cream & sand/charcoal brand mark
+    public static let brandWordmarkTint = Color.yabaAdaptive(lightHex: 0x1C1B18, darkHex: 0xF2E6D0)
+    public static let glassTopHighlight = Color.yabaAdaptive(lightHex: 0xFFFFFF, lightAlpha: 0.90, darkHex: 0xFFFFFF, darkAlpha: 0.16)
 
     public static let greenOnline = Color(hex: 0x158458)
-    public static let greenBright = Color(hex: 0x4ADE80)
-    public static let greenSwitch = Color(hex: 0x34D399)
-    public static let greenTintBg = Color(hex: 0x132E22)
-    public static let greenBorder = Color(hex: 0x22C55E, alpha: 0.45)
+    public static let greenBright = Color.yabaAdaptive(lightHex: 0x0F7A4A, darkHex: 0x4ADE80)
+    public static let greenSwitch = Color.yabaAdaptive(lightHex: 0x158458, darkHex: 0x34D399)
+    public static let greenTintBg = Color.yabaAdaptive(lightHex: 0xE6F5EC, darkHex: 0x132E22)
+    public static let greenBorder = Color.yabaAdaptive(lightHex: 0x158458, lightAlpha: 0.32, darkHex: 0x22C55E, darkAlpha: 0.45)
 
-    public static let amberGold = Color(hex: 0xFBBF24)
-    public static let amberBg = Color(hex: 0x2B2110)
+    public static let amberGold = Color.yabaAdaptive(lightHex: 0xA8620A, darkHex: 0xFBBF24)
+    public static let amberBg = Color.yabaAdaptive(lightHex: 0xFEF4E2, darkHex: 0x2B2110)
 
-    public static let redDanger = Color(hex: 0xEF4444)
-    public static let redSoftInk = Color(hex: 0xFCA5A5)
-    public static let redBg = Color(hex: 0x2A1416)
+    public static let redDanger = Color.yabaAdaptive(lightHex: 0xDC2626, darkHex: 0xEF4444)
+    public static let redSoftInk = Color.yabaAdaptive(lightHex: 0xB91C1C, darkHex: 0xFCA5A5)
+    public static let redBg = Color.yabaAdaptive(lightHex: 0xFEECEC, darkHex: 0x2A1416)
 
-    public static let textPrimary = Color(hex: 0xFFFFFF)
-    public static let textSecondary = Color(hex: 0xEAE4D9)
-    public static let textMuted = Color(hex: 0xB8B1A6)
+    public static let textPrimary = Color.yabaAdaptive(lightHex: 0x141413, darkHex: 0xFFFFFF)
+    public static let textSecondary = Color.yabaAdaptive(lightHex: 0x3D3A34, darkHex: 0xEAE4D9)
+    public static let textMuted = Color.yabaAdaptive(lightHex: 0x6E685F, darkHex: 0xB8B1A6)
 }
 
-// MARK: - Reusable Dark Cockpit Chrome & Primitives
+// MARK: - Reusable Glassmorphic Cockpit Chrome & Primitives
 
 struct CaptainTopSubBar: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
 
     let title: String
     var subtitle: String? = nil
@@ -45,6 +53,7 @@ struct CaptainTopSubBar: View {
     var hasUnreadBadge: Bool = false
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         HStack(spacing: 10) {
             if let onBack {
                 Button(action: onBack) {
@@ -54,8 +63,9 @@ struct CaptainTopSubBar: View {
                         .frame(width: 40, height: 40)
                         .background(Circle().fill(CaptainColors.surfaceElevated))
                         .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.05), radius: 5, y: 2)
                 }
-                .accessibilityLabel(language.tr("رجوع", "Back"))
+                .accessibilityLabel(language.tr("رجوع", "Back", "گەڕانەوە"))
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -81,8 +91,9 @@ struct CaptainTopSubBar: View {
                         .frame(width: 40, height: 40)
                         .background(Circle().fill(CaptainColors.surfaceElevated))
                         .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.05), radius: 5, y: 2)
                 }
-                .accessibilityLabel(language.tr("تحديث", "Refresh"))
+                .accessibilityLabel(language.tr("تحديث", "Refresh", "نوێکردنەوە"))
             }
 
             if let onOpenMenu {
@@ -94,6 +105,7 @@ struct CaptainTopSubBar: View {
                             .frame(width: 40, height: 40)
                             .background(Circle().fill(CaptainColors.surfaceElevated))
                             .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                            .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.05), radius: 5, y: 2)
                         if hasUnreadBadge {
                             Circle()
                                 .fill(CaptainColors.redDanger)
@@ -102,40 +114,59 @@ struct CaptainTopSubBar: View {
                         }
                     }
                 }
-                .accessibilityLabel(language.tr("القائمة", "Menu"))
+                .accessibilityLabel(language.tr("القائمة", "Menu", "لیست"))
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(CaptainColors.bgDeep)
+        .background(
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                CaptainColors.bgDeep.opacity(isDark ? 0.90 : 0.92)
+            }
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(CaptainColors.cardBorder.opacity(0.65))
+                .frame(height: 0.8)
+        }
     }
 }
 
 struct CaptainDarkCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     var background: Color = CaptainColors.surface
     var borderColor: Color = CaptainColors.cardBorder
-    var cornerRadius: CGFloat = 18
+    var cornerRadius: CGFloat = 20
     var padding: CGFloat = 16
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
             content()
         }
         .padding(padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(background)
-        )
+        .background(shape.fill(background))
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(borderColor, lineWidth: 1)
+            shape.stroke(
+                LinearGradient(
+                    colors: [CaptainColors.glassTopHighlight, borderColor],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
+            )
         )
+        .shadow(color: Color.black.opacity(isDark ? 0.18 : 0.04), radius: 5, x: 0, y: 2)
+        .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.07), radius: 20, x: 0, y: 8)
     }
 }
 
 struct CaptainFilterChip: View {
+    @Environment(\.colorScheme) private var colorScheme
     let label: String
     var icon: String? = nil
     let selected: Bool
@@ -145,6 +176,7 @@ struct CaptainFilterChip: View {
     let action: () -> Void
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         Button(action: action) {
             HStack(spacing: 6) {
                 if let icon {
@@ -159,13 +191,19 @@ struct CaptainFilterChip: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .background(
-                Capsule()
-                    .fill(selected ? selectedFill : CaptainColors.surface)
+                ZStack {
+                    if !selected {
+                        Capsule().fill(.ultraThinMaterial)
+                    }
+                    Capsule()
+                        .fill(selected ? selectedFill : CaptainColors.surface.opacity(isDark ? 0.88 : 0.92))
+                }
             )
             .overlay(
                 Capsule()
-                    .stroke(selected ? selectedBorder : CaptainColors.cardBorder, lineWidth: 1.2)
+                    .stroke(selected ? selectedBorder : CaptainColors.cardBorder, lineWidth: 1.1)
             )
+            .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.05), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
     }
@@ -210,11 +248,13 @@ struct CaptainAccountingRow: View {
 }
 
 struct CaptainBannerToast: View {
+    @Environment(\.colorScheme) private var colorScheme
     let message: String
     var isError: Bool = false
     let onDismiss: () -> Void
 
     var body: some View {
+        let isDark = (colorScheme == .dark)
         HStack(spacing: 10) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundColor(isError ? CaptainColors.redSoftInk : CaptainColors.greenBright)
@@ -231,12 +271,16 @@ struct CaptainBannerToast: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isError ? CaptainColors.redBg : CaptainColors.greenTintBg)
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill((isError ? CaptainColors.redBg : CaptainColors.greenTintBg).opacity(0.94))
+            }
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(isError ? CaptainColors.redDanger.opacity(0.6) : CaptainColors.greenBorder, lineWidth: 1)
         )
+        .shadow(color: Color.black.opacity(isDark ? 0.35 : 0.09), radius: 14, y: 6)
     }
 }

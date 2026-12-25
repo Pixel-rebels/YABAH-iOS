@@ -8,6 +8,7 @@ enum PassengerDestinationRoute: String, Identifiable {
     case tripsAndPlaces
     case wallet
     case promos
+    case vipHub
     case savedPlaces
     case notifications
     case support
@@ -193,6 +194,13 @@ struct YabaNavigationDrawerView: View {
                     }
 
                     drawerItem(
+                        icon: "crown.fill",
+                        label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
+                    ) {
+                        onSelectRoute(.vipHub)
+                    }
+
+                    drawerItem(
                         icon: "bell.fill",
                         label: language.tr("الإشعارات", "Notifications"),
                         badgeCount: unreadNotificationsCount
@@ -229,6 +237,13 @@ struct YabaNavigationDrawerView: View {
                 .padding(.vertical, 4)
             }
 
+            HStack {
+                YabaThemeQuickPill()
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 4)
+
             Divider()
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -254,8 +269,15 @@ struct YabaNavigationDrawerView: View {
             .padding(.bottom, 22)
         }
         .frame(maxHeight: .infinity)
-        .background(palette.background.ignoresSafeArea())
+        .background(
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                palette.background.opacity(palette.isDark ? 0.92 : 0.95)
+            }
+            .ignoresSafeArea()
+        )
         .clipShape(DrawerEndRoundedShape(radius: 28, isRTL: isRTL))
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.14), radius: 22, x: isRTL ? -6 : 6, y: 0)
     }
 
     @ViewBuilder
@@ -274,12 +296,12 @@ struct YabaNavigationDrawerView: View {
                     .overlay(
                         Image(systemName: icon)
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(isSelected ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                            .foregroundColor(isSelected ? YabaColors.pureWhite : palette.accentText)
                     )
 
                 Text(label)
                     .font(isSelected ? YabaTypography.titleSmallExtraBold : YabaTypography.titleSmallBold)
-                    .foregroundColor(isSelected ? YabaColors.baghdadGreen : palette.onSurface)
+                    .foregroundColor(isSelected ? palette.accentText : palette.onSurface)
                     .lineLimit(1)
 
                 Spacer()

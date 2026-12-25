@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Primary CTA button matching Android `YabahPrimaryButton` (`YabahUiKit.kt`) and `YabaTurquoiseButton`
-/// (`YabaThemeTokens.kt`): `54dp` height, `16dp` corner radius, spring press-scale (`0.975`), and trailing badge.
+/// Primary CTA button matching Figma `GlassButton`:
+/// `54pt` height, `16pt` corner radius, spring press-scale (`0.97`), `1pt` top specular shine,
+/// brand ambient drop shadow, and contrast-safe foreground across Light & Dark modes.
 public struct YabaPrimaryButton: View {
     @Environment(\.yabaPalette) private var palette
 
@@ -10,6 +11,7 @@ public struct YabaPrimaryButton: View {
     private let isLoading: Bool
     private let isEnabled: Bool
     private let backgroundColor: Color?
+    private let foregroundOverride: Color?
     private let height: CGFloat
     private let action: () -> Void
 
@@ -19,6 +21,7 @@ public struct YabaPrimaryButton: View {
         isLoading: Bool = false,
         isEnabled: Bool = true,
         backgroundColor: Color? = nil,
+        foregroundColor: Color? = nil,
         height: CGFloat = YabaMetrics.Height.primaryButton,
         action: @escaping () -> Void
     ) {
@@ -27,12 +30,14 @@ public struct YabaPrimaryButton: View {
         self.isLoading = isLoading
         self.isEnabled = isEnabled
         self.backgroundColor = backgroundColor
+        self.foregroundOverride = foregroundColor
         self.height = height
         self.action = action
     }
 
     public var body: some View {
-        let activeColor = backgroundColor ?? palette.primary
+        let activeColor = backgroundColor ?? (palette.isDark ? YabaColors.baghdadGreenBright : palette.primary)
+        let resolvedFg = foregroundOverride ?? YabaColors.pureWhite
         let interactive = isEnabled && !isLoading
 
         Button {
@@ -43,7 +48,7 @@ public struct YabaPrimaryButton: View {
                 if isLoading {
                     ProgressView()
                         .progressViewStyle(.circular)
-                        .tint(YabaColors.pureWhite)
+                        .tint(resolvedFg)
                 } else {
                     Text(title)
                         .font(YabaTypography.titleSmallExtraBold)
@@ -59,18 +64,43 @@ public struct YabaPrimaryButton: View {
                             .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.plate, style: .continuous)
-                                    .fill(YabaColors.pureWhite.opacity(0.16))
+                                    .fill(resolvedFg.opacity(0.16))
                             )
                     }
                 }
             }
-            .foregroundColor(YabaColors.pureWhite.opacity(interactive ? 1.0 : 0.85))
+            .foregroundColor(resolvedFg.opacity(interactive ? 1.0 : 0.82))
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .padding(.horizontal, YabaMetrics.Spacing.sheetHorizontal)
             .background(
                 RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                    .fill(interactive ? activeColor : activeColor.opacity(0.42))
+                    .fill(
+                        LinearGradient(
+                            colors: interactive
+                                ? [activeColor.opacity(0.95), activeColor]
+                                : [activeColor.opacity(0.42), activeColor.opacity(0.38)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(interactive ? 0.28 : 0.10), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(
+                color: interactive ? activeColor.opacity(palette.isDark ? 0.34 : 0.24) : Color.clear,
+                radius: 16,
+                x: 0,
+                y: 7
             )
         }
         .buttonStyle(YabaBounceButtonStyle(enabled: interactive))
@@ -83,7 +113,7 @@ private struct YabaBounceButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && enabled ? 0.975 : 1.0)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && enabled ? 0.972 : 1.0)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }

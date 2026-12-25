@@ -122,6 +122,32 @@ struct CaptainNavigationDrawerView: View {
 
             Spacer(minLength: 8)
 
+            HStack {
+                YabaThemeQuickPill(
+                    foreground: CaptainColors.textPrimary,
+                    background: CaptainColors.surfaceElevated,
+                    border: CaptainColors.cardBorder
+                )
+                Spacer()
+                Button {
+                    store.isDrawerOpen = false
+                    store.showVipHubSheet = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "crown.fill")
+                            .foregroundColor(Color(hex: 0xF5D061))
+                        Text(language.tr("VIP والأوسمة", "VIP & Medals"))
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(CaptainColors.surfaceElevated))
+                    .overlay(Capsule().stroke(Color(hex: 0xF5D061).opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+
             // Bottom Actions (Red-bordered Sign Out + Close Menu)
             VStack(spacing: 10) {
                 Button {
@@ -169,7 +195,20 @@ struct CaptainNavigationDrawerView: View {
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 16)
-        .background(CaptainColors.bgDeep)
+        .background(
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                CaptainColors.bgDeep.opacity(0.94)
+            }
+            .ignoresSafeArea()
+        )
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(CaptainColors.cardBorder.opacity(0.7))
+                .frame(width: 1)
+                .ignoresSafeArea()
+        }
+        .shadow(color: Color.black.opacity(0.32), radius: 22, y: 0)
         .alert(
             language.tr("تأكيد تسجيل الخروج", "Confirm sign out"),
             isPresented: $showSignOutConfirm
