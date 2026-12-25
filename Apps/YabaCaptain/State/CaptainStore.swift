@@ -359,7 +359,6 @@ final class CaptainStore: NSObject, ObservableObject {
         await refreshAllCoreData()
         startRadarLoop()
 
-        await loadOnboardingDraft()
         await loadDocuments()
 
         let appStatus = (savedCaptainProfileDraft?.applicationStatus ?? profileStatus?.approvalStatus ?? "incomplete")
@@ -370,7 +369,7 @@ final class CaptainStore: NSObject, ObservableObject {
 
         if appStatus == "approved" && !hasRejectedDocs {
             pendingNewCaptainOnboarding = false
-            activeDestination = .home
+            activeDestination = .homeRadar
             showOnboardingWizardSheet = false
         } else if ["submitted", "under_review", "pending_review", "pending"].contains(appStatus) && !hasRejectedDocs {
             pendingNewCaptainOnboarding = false
