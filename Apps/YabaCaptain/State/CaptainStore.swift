@@ -96,6 +96,7 @@ final class CaptainStore: NSObject, ObservableObject {
     // Live Location
     @Published var captainCoordinate: CLLocationCoordinate2D = GeoMath.baghdadCenter.coordinate
     @Published var captainHeading: Double = 0
+    @Published var captainAccuracyMeters: Double? = nil
     @Published var hasGpsFix: Bool = false
     @Published var locationAuthorized: Bool = true
 
@@ -113,6 +114,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var selectedRadarRequestId: String?
     @Published var isSavingRadarClasses: Bool = false
     @Published var isAcceptingTripId: String?
+    @Published var isTransitioningTripAction: String?
     @Published var activeTrip: ActiveTripSummary?
     private var lastFastAcceptAt: Date?
     @Published var pendingSettlementTrip: ActiveTripSummary?
@@ -752,15 +754,19 @@ final class CaptainStore: NSObject, ObservableObject {
     }
 
     func transitionActiveTrip(action: String, reason: String? = nil) async {
-        guard let trip = activeTrip else { return }
+        guard let trip = activeTrip, isTransitioningTripAction == nil else { return }
+        isTransitioningTripAction = trip.tripId
         CaptainSoundManager.shared.playInteractiveTap()
+        toastMessage = nil
+        defer { isTransitioningTripAction = nil }
         do {
             let updated = try await apiClient.transitionCaptainTrip(
                 tripId: trip.tripId,
                 tripAction: action,
                 reason: reason,
                 latitude: hasGpsFix ? captainCoordinate.latitude : nil,
-                longitude: hasGpsFix ? captainCoordinate.longitude : nil
+                longitude: hasGpsFix ? captainCoordinate.longitude : nil,
+                accuracyM: hasGpsFix ? captainAccuracyMeters : nil
             )
             if let updated, updated.stage.isActive {
                 activeTrip = updated
@@ -2113,10 +2119,14 @@ extension CaptainStore: CLLocationManagerDelegate {
         }
         let coord = loc.coordinate
         let course = (loc.course >= 0 && loc.course.isFinite) ? loc.course : nil
+        let accuracy = (loc.horizontalAccuracy > 0 && loc.horizontalAccuracy.isFinite) ? loc.horizontalAccuracy : nil
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let course {
                 self.captainHeading = course
+            }
+            if let accuracy {
+                self.captainAccuracyMeters = accuracy
             }
             if !self.hasGpsFix {
                 self.hasGpsFix = true

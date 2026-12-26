@@ -1130,8 +1130,9 @@ struct CaptainHomeView: View {
                             ? language.tr(String(format: "يبعد %.1f كم (%d د)", Double(req.distanceToPickupM) / 1000.0, pickupEtaMins), String(format: "%.1f km (%dm) away", Double(req.distanceToPickupM) / 1000.0, pickupEtaMins))
                             : language.tr("يبعد \(req.distanceToPickupM) م (\(pickupEtaMins) د)", "\(req.distanceToPickupM)m (\(pickupEtaMins)m) away"))
                         : nil
-                    let distanceKmText = req.routeDistanceM.map { m -> String in
-                        m >= 1000 ? language.tr(String(format: "%.1f كم", Double(m) / 1000.0), String(format: "%.1f km", Double(m) / 1000.0)) : language.tr("\(m) م", "\(m) m")
+                    let distanceKmText = req.routeDistanceM.flatMap { m -> String? in
+                        guard m > 0 else { return nil }
+                        return m >= 1000 ? language.tr(String(format: "%.1f كم", Double(m) / 1000.0), String(format: "%.1f km", Double(m) / 1000.0)) : language.tr("\(m) م", "\(m) m")
                     }
                     let etaText = req.estimatedDurationS.map { s in
                         language.tr("\(max(1, Int((Double(s) / 60.0).rounded()))) د", "\(max(1, Int((Double(s) / 60.0).rounded())))m")
@@ -1185,7 +1186,15 @@ struct CaptainHomeView: View {
                                 .lineLimit(2)
                         }
 
-                        let cleanStops = req.stopAreas.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        let normalizedDropoff = (req.dropoffArea ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let normalizedPickup = (req.pickupArea ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let cleanStops = req.stopAreas
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { stop in
+                                !stop.isEmpty &&
+                                stop.lowercased() != normalizedDropoff &&
+                                stop.lowercased() != normalizedPickup
+                            }
                         if !cleanStops.isEmpty {
                             HStack(spacing: 6) {
                                 Circle().fill(CaptainColors.amberGold).frame(width: 8, height: 8)
@@ -1286,99 +1295,109 @@ struct CaptainHomeView: View {
                     .lineLimit(1)
             }
 
-            HStack(spacing: 8) {
-                Button {
-                    let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
-                    if target.lat != 0 || target.lng != 0 {
-                        let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
-                        openExternalNavigation(lat: target.lat, lng: target.lng, label: label)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
+                        if target.lat != 0 || target.lng != 0 {
+                            let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
+                            openExternalNavigation(lat: target.lat, lng: target.lng, label: label)
+                        }
+                    } label: {
+                        Label(language.tr("الملاحة", "Navigate"), systemImage: "location.fill")
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
                     }
-                } label: {
-                    Label(language.tr("الملاحة", "Navigate"), systemImage: "location.fill")
-                        .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
-                }
 
-                Button {
-                    let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
-                    if target.lat != 0 || target.lng != 0 {
-                        let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
-                        navManager.openChooser(lat: target.lat, lng: target.lng, label: label)
+                    Button {
+                        let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
+                        if target.lat != 0 || target.lng != 0 {
+                            let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
+                            navManager.openChooser(lat: target.lat, lng: target.lng, label: label)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(CaptainColors.cream)
+                            .frame(width: 40, height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(CaptainColors.cardBorder, lineWidth: 1))
                     }
-                } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(CaptainColors.cream)
-                        .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(CaptainColors.cardBorder, lineWidth: 1))
-                }
-                .accessibilityLabel(language.tr("تغيير تطبيق الملاحة", "Change navigation app"))
+                    .accessibilityLabel(language.tr("تغيير تطبيق الملاحة", "Change navigation app"))
 
-                if let rawPhone = trip.captain?.phoneMasked ?? store.currentSession?.phoneE164,
-                   !rawPhone.isEmpty,
-                   !rawPhone.contains("*") {
-                    let digits = rawPhone.filter { $0.isNumber || $0 == "+" }
-                    if let telUrl = URL(string: "tel://\(digits)") {
-                        Button {
-                            UIApplication.shared.open(telUrl)
-                        } label: {
-                            Image(systemName: "phone.fill")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(CaptainColors.greenBright)
-                                .frame(width: 40, height: 40)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                    if let rawPhone = trip.captain?.phoneMasked ?? store.currentSession?.phoneE164,
+                       !rawPhone.isEmpty,
+                       !rawPhone.contains("*") {
+                        let digits = rawPhone.filter { $0.isNumber || $0 == "+" }
+                        if let telUrl = URL(string: "tel://\(digits)") {
+                            Button {
+                                UIApplication.shared.open(telUrl)
+                            } label: {
+                                Image(systemName: "phone.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(CaptainColors.greenBright)
+                                    .frame(width: 40, height: 40)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                            }
+                        }
+                        if let smsUrl = URL(string: "sms:\(digits)") {
+                            Button {
+                                UIApplication.shared.open(smsUrl)
+                            } label: {
+                                Image(systemName: "ellipsis.message.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(CaptainColors.cream)
+                                    .frame(width: 40, height: 40)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                            }
                         }
                     }
-                    if let smsUrl = URL(string: "sms:\(digits)") {
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await store.loadTripChatMessages() }
+                        showTripChatSheet = true
+                    } label: {
+                        Label(language.tr("المحادثة", "Chat"), systemImage: "message.fill")
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 40)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                    }
+
+                    if trip.stage == .inProgress {
                         Button {
-                            UIApplication.shared.open(smsUrl)
+                            showEmergencyTermSheet = true
                         } label: {
-                            Image(systemName: "ellipsis.message.fill")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(CaptainColors.cream)
-                                .frame(width: 40, height: 40)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                            Label(language.tr("طوارئ", "SOS"), systemImage: "exclamationmark.shield.fill")
+                                .font(YabaTypography.labelLargeBold)
+                                .foregroundColor(CaptainColors.redSoftInk)
+                                .lineLimit(1)
+                                .frame(minWidth: 104)
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
                         }
-                    }
-                }
-
-                Button {
-                    Task { await store.loadTripChatMessages() }
-                    showTripChatSheet = true
-                } label: {
-                    Label(language.tr("المحادثة", "Chat"), systemImage: "message.fill")
-                        .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
-                }
-
-                if trip.stage == .inProgress {
-                    Button {
-                        showEmergencyTermSheet = true
-                    } label: {
-                        Text(language.tr("طوارئ", "SOS"))
-                            .font(YabaTypography.labelLargeBold)
-                            .foregroundColor(CaptainColors.redSoftInk)
-                            .padding(.horizontal, 12)
-                            .frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
-                    }
-                } else {
-                    Button {
-                        showCancelTripSheet = true
-                    } label: {
-                        Text(language.tr("إلغاء", "Cancel"))
-                            .font(YabaTypography.labelLargeBold)
-                            .foregroundColor(CaptainColors.redSoftInk)
-                            .padding(.horizontal, 12)
-                            .frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                    } else {
+                        Button {
+                            showCancelTripSheet = true
+                        } label: {
+                            Text(language.tr("إلغاء", "Cancel"))
+                                .font(YabaTypography.labelLargeBold)
+                                .foregroundColor(CaptainColors.redSoftInk)
+                                .lineLimit(1)
+                                .frame(minWidth: 96)
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.redBg))
+                        }
                     }
                 }
             }
@@ -1411,16 +1430,24 @@ struct CaptainHomeView: View {
             }()
 
             if let spec = actionSpec {
+                let isBusy = (store.isTransitioningTripAction == trip.tripId)
                 Button {
                     Task { await store.transitionActiveTrip(action: spec.action) }
                 } label: {
-                    Text(spec.label)
-                        .font(YabaTypography.titleMediumExtraBold)
-                        .foregroundColor(CaptainColors.creamDarkInk)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                    HStack(spacing: 8) {
+                        if isBusy {
+                            ProgressView()
+                                .tint(CaptainColors.creamDarkInk)
+                        }
+                        Text(spec.label)
+                            .font(YabaTypography.titleMediumExtraBold)
+                    }
+                    .foregroundColor(CaptainColors.creamDarkInk)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
                 }
+                .disabled(isBusy)
             }
         }
         .padding(14)
@@ -1939,7 +1966,7 @@ private struct CaptainDraggableSheetContainer<Content: View>: View {
     @GestureState private var dragOffset: CGFloat = 0
 
     var body: some View {
-        let clampedOffset = max(-40, min(140, dragOffset))
+        let clampedOffset = max(0, min(140, dragOffset))
         content()
             .offset(y: clampedOffset)
             .gesture(
@@ -1989,8 +2016,6 @@ private struct CaptainRadarOfferCountdownView: View {
                     .font(YabaTypography.labelSmallBold)
                     .yabaTabularNumerals()
                 Spacer()
-                Text(paymentMethod == "wallet" ? language.tr("محفظة", "Wallet") : language.tr("نقداً", "Cash"))
-                    .font(YabaTypography.labelSmallBold)
             }
             .foregroundColor(remSec <= 15 ? CaptainColors.redSoftInk : CaptainColors.amberGold)
         }

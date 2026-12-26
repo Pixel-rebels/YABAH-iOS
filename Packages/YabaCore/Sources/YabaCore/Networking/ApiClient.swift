@@ -511,12 +511,11 @@ public final class ApiClient: Sendable {
         throw mapServerError(statusCode: response.statusCode, data: data, response: response)
     }
 
-    private func mapServerError(statusCode: Int, data: Data, response: HTTPURLResponse) -> ApiError {
+    internal func mapServerError(statusCode: Int, data: Data, response: HTTPURLResponse?) -> ApiError {
         if statusCode == 401 {
             return .unauthorized
         }
-        if statusCode == 429 {
-            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
+        if statusCode == 429, let retryAfter = response?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) {
             return .rateLimited(retryAfterSeconds: retryAfter)
         }
 
@@ -524,10 +523,109 @@ public final class ApiClient: Sendable {
         let lower = rawString.lowercased()
         let parsedEnvelope = try? JSONDecoder().decode(ServerErrorEnvelope.self, from: data)
         let code = (parsedEnvelope?.error ?? parsedEnvelope?.code ?? "").uppercased()
-        let serverMessageAr = parsedEnvelope?.messageAr ?? parsedEnvelope?.reasonAr
+        let serverMessageAr = parsedEnvelope?.messageAr ?? parsedEnvelope?.reasonAr ?? parsedEnvelope?.details?.messageAr ?? parsedEnvelope?.details?.reasonAr
+        let distM = parsedEnvelope?.distanceM ?? parsedEnvelope?.details?.distanceM
+        let maxRadiusM = parsedEnvelope?.maxRadiusM ?? parsedEnvelope?.details?.maxRadiusM
+        let remSeconds = parsedEnvelope?.remainingSeconds ?? parsedEnvelope?.details?.remainingSeconds
 
         if lower.contains("banned") || code == "PHONE_BANNED" || code == "ACCOUNT_BANNED" {
             return .phoneBanned(reasonAr: serverMessageAr ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.")
+        }
+        if code == "ARRIVAL_TOO_FAR_FROM_PICKUP" || lower.contains("arrival_too_far_from_pickup") {
+            let msgAr: String
+            if let serverMessageAr, !serverMessageAr.isEmpty {
+                msgAr = serverMessageAr
+            } else if let distM, let maxRadiusM {
+                msgAr = "أنت بعيد عن نقطة الالتقاء (\(Int(distM.rounded())) م؛ الحد المسموح \(Int(maxRadiusM.rounded())) م). اقترب من موقع الراكب وأعد المحاولة."
+            } else {
+                msgAr = "أنت بعيد عن نقطة التقاء الراكب. اقترب من نقطة الانطلاق ثم أعد المحاولة."
+            }
+            return .backendCode(
+                statusCode: statusCode,
+                code: code.isEmpty ? "ARRIVAL_TOO_FAR_FROM_PICKUP" : code,
+                messageAr: msgAr,
+                messageEn: "You are too far from the pickup point. Move closer and retry."
+            )
+        }
+        if code == "WAIT_TIME_NOT_ELAPSED" || lower.contains("wait_time_not_elapsed") {
+            let msgAr: String
+            if let serverMessageAr, !serverMessageAr.isEmpty {
+                msgAr = serverMessageAr
+            } else if let remSeconds, remSeconds > 0 {
+                msgAr = "لا يمكن الإلغاء قبل انتهاء مدة الانتظار المجانية (متبقي \(remSeconds) ث)."
+            } else {
+                msgAr = "لا يمكن الإلغاء لعدم حضور الراكب قبل انتهاء مدة الانتظار المجانية."
+            }
+            return .backendCode(
+                statusCode: statusCode,
+                code: code.isEmpty ? "WAIT_TIME_NOT_ELAPSED" : code,
+                messageAr: msgAr,
+                messageEn: "Free waiting time has not elapsed yet."
+            )
+        }
+        if code == "CAPTAIN_TEMP_RESTRICTED" || lower.contains("captain_temp_restricted") {
+            return .backendCode(
+                statusCode: statusCode,
+                code: "CAPTAIN_TEMP_RESTRICTED",
+                messageAr: serverMessageAr ?? "تم تقييد حسابك مؤقتاً بسبب الإلغاءات المتكررة.",
+                messageEn: "Your account is temporarily restricted due to repeated cancellations."
+            )
+        }
+        if code == "TRIP_CANNOT_BE_CANCELLED_IN_PROGRESS" || lower.contains("trip_cannot_be_cancelled_in_progress") {
+            return .backendCode(
+                statusCode: statusCode,
+                code: "TRIP_CANNOT_BE_CANCELLED_IN_PROGRESS",
+                messageAr: serverMessageAr ?? "لا يمكن إلغاء الرحلة أثناء سيرها. استخدم خيار طوارئ عند الضرورة.",
+                messageEn: "Trip cannot be cancelled in progress. Use emergency termination if needed."
+            )
+        }
+        if code == "USE_DROPOFF_ACTION_TO_COMPLETE" || lower.contains("use_dropoff_action_to_complete") {
+            return .backendCode(
+                statusCode: statusCode,
+                code: "USE_DROPOFF_ACTION_TO_COMPLETE",
+                messageAr: serverMessageAr ?? "يرجى إنهاء الرحلة عبر تأكيد نقطة النزول.",
+                messageEn: "Complete the trip via dropoff confirmation."
+            )
+        }
+        if code == "TRIP_NOT_AVAILABLE" || code == "TRIP_ALREADY_TAKEN" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "هذا الطلب لم يعد متاحاً أو تم قبوله من كابتن آخر.",
+                messageEn: "This ride request is no longer available."
+            )
+        }
+        if code == "CAPTAIN_HAS_ACTIVE_TRIP" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "لديك رحلة نشطة حالياً بالفعل.",
+                messageEn: "You already have an active trip."
+            )
+        }
+        if code == "CAPTAIN_OFFLINE_OR_LOCATION_STALE" || code == "CAPTAIN_NOT_ELIGIBLE_OR_OFFLINE" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "أنت غير متصل حالياً أو لم يُحدّث موقعك بعد.",
+                messageEn: "You are offline or your GPS location needs refreshing."
+            )
+        }
+        if code == "TRIP_CLASS_NOT_ALLOWED" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "فئة هذا الطلب غير مفعّلة في إعداداتك الحالية.",
+                messageEn: "This ride class is not enabled in your settings."
+            )
+        }
+        if code == "NOT_TRIP_PARTICIPANT" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "هذه الرحلة لم تعد مسندة لحسابك.",
+                messageEn: "This trip is no longer assigned to your account."
+            )
         }
         if code == "OTP_INSUFFICIENT_BALANCE" {
             return .backendCode(
@@ -592,11 +690,34 @@ private struct ServerErrorEnvelope: Decodable {
     let message: String?
     let messageAr: String?
     let reasonAr: String?
+    let distanceM: Double?
+    let maxRadiusM: Double?
+    let remainingSeconds: Int?
+    let details: ErrorDetails?
+
+    struct ErrorDetails: Decodable {
+        let messageAr: String?
+        let reasonAr: String?
+        let distanceM: Double?
+        let maxRadiusM: Double?
+        let remainingSeconds: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case messageAr = "message_ar"
+            case reasonAr = "reason_ar"
+            case distanceM = "distance_m"
+            case maxRadiusM = "max_radius_m"
+            case remainingSeconds = "remaining_seconds"
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
-        case error, code, message
+        case error, code, message, details
         case messageAr = "message_ar"
         case reasonAr = "reason_ar"
+        case distanceM = "distance_m"
+        case maxRadiusM = "max_radius_m"
+        case remainingSeconds = "remaining_seconds"
     }
 }
 

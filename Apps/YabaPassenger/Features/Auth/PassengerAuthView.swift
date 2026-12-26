@@ -31,6 +31,7 @@ struct PassengerAuthView: View {
     @State private var errorMessage: String?
     @State private var showLostItemSheet: Bool = false
     @State private var capabilities: AuthCapabilities?
+    @State private var isLoadingCapabilities: Bool = true
     @FocusState private var isPhoneFieldFocused: Bool
     @FocusState private var isNameFieldFocused: Bool
 
@@ -92,7 +93,9 @@ struct PassengerAuthView: View {
         }
         .task {
             if capabilities == nil {
+                isLoadingCapabilities = true
                 capabilities = try? await sessionStore.apiClient.fetchAuthCapabilities()
+                isLoadingCapabilities = false
             }
         }
         .sheet(isPresented: $showLostItemSheet) {
@@ -194,11 +197,11 @@ struct PassengerAuthView: View {
 
                 // Elevated #FFFFFF 24.dp Login Card matching `AuthFlowScreens.kt`
                 VStack(alignment: .leading, spacing: 12) {
-                    if capabilities == nil {
+                    if capabilities == nil && isLoadingCapabilities {
                         HStack(spacing: 8) {
                             ProgressView()
                                 .scaleEffect(0.8)
-                                .tint(YabaColors.baghdadGreen)
+                                .tint(palette.accentText)
                             Text(language.tr("جارٍ تجهيز خيارات الدخول…", "Preparing sign-in options…"))
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(palette.onSurfaceVariant)
@@ -291,9 +294,13 @@ struct PassengerAuthView: View {
                 .padding(.top, 4)
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 18)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top) {
+            Color.clear.frame(height: 4)
         }
     }
 

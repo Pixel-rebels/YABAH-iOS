@@ -807,11 +807,14 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         case id
         case classCode = "vehicle_class"
         case classCodeAlt = "class_code"
+        case vehicleClassCode = "vehicle_class_code"
         case classNameAr = "vehicle_class_name_ar"
         case classNameEn = "vehicle_class_name_en"
         case passengerCount = "passenger_count"
         case approxLat = "approx_pickup_lat"
+        case approxLatLegacy = "approx_latitude"
         case approxLng = "approx_pickup_lng"
+        case approxLngLegacy = "approx_longitude"
         case pickupLat = "pickup_latitude"
         case pickupLng = "pickup_longitude"
         case pickupArea = "pickup_area"
@@ -819,12 +822,17 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         case dropoffArea = "dropoff_area"
         case dropoffAddress = "dropoff_address"
         case distanceToPickupM = "distance_to_pickup_m"
-        case routeDistanceM = "distance_m"
+        case distanceM = "distance_m"
+        case routeDistanceM = "route_distance_m"
         case estimatedDistanceM = "estimated_distance_m"
-        case estimatedDurationS = "duration_s"
+        case tripDistanceM = "trip_distance_m"
+        case estimatedDurationS = "route_duration_s"
+        case durationS = "duration_s"
         case estimatedDurationSecAlt = "estimated_duration_s"
-        case fareIqd = "fare_iqd"
+        case fareIqd = "estimated_fare_iqd"
+        case fareIqdAlt = "fare_iqd"
         case offeredFareIqd = "offered_fare_iqd"
+        case passengerPaysIqd = "passenger_pays_iqd"
         case paymentMethod = "payment_method"
         case requestedAtIso = "requested_at"
         case expiresAtIso = "expires_at"
@@ -846,30 +854,44 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         self.tripId = c.decodeNonBlankStringIfPresent(forKey: .tripId)
             ?? c.decodeNonBlankStringIfPresent(forKey: .id)
             ?? UUID().uuidString
-        let cls = c.decodeNonBlankStringIfPresent(forKey: .classCode)
+        let cls = c.decodeNonBlankStringIfPresent(forKey: .vehicleClassCode)
+            ?? c.decodeNonBlankStringIfPresent(forKey: .classCode)
             ?? c.decodeNonBlankStringIfPresent(forKey: .classCodeAlt)
             ?? "taxi"
         self.classCode = cls
         self.classNameAr = c.decodeNonBlankStringIfPresent(forKey: .classNameAr) ?? ((cls == "economy" || cls == "eco") ? "أوفر" : "تكسي")
         self.classNameEn = c.decodeNonBlankStringIfPresent(forKey: .classNameEn) ?? cls.capitalized
         self.passengerCount = max(1, c.decodeFlexibleIntIfPresent(forKey: .passengerCount) ?? 1)
-        self.approxLat = c.decodeFlexibleDoubleIfPresent(forKey: .approxLat)
+        self.approxLat = c.decodeFlexibleDoubleIfPresent(forKey: .approxLatLegacy)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .approxLat)
             ?? c.decodeFlexibleDoubleIfPresent(forKey: .pickupLat)
             ?? GeoMath.baghdadCenter.lat
-        self.approxLng = c.decodeFlexibleDoubleIfPresent(forKey: .approxLng)
+        self.approxLng = c.decodeFlexibleDoubleIfPresent(forKey: .approxLngLegacy)
+            ?? c.decodeFlexibleDoubleIfPresent(forKey: .approxLng)
             ?? c.decodeFlexibleDoubleIfPresent(forKey: .pickupLng)
             ?? GeoMath.baghdadCenter.lng
         self.pickupArea = c.decodeNonBlankStringIfPresent(forKey: .pickupArea)
             ?? c.decodeNonBlankStringIfPresent(forKey: .pickupAddress)
         self.dropoffArea = c.decodeNonBlankStringIfPresent(forKey: .dropoffArea)
             ?? c.decodeNonBlankStringIfPresent(forKey: .dropoffAddress)
-        self.distanceToPickupM = max(0, c.decodeFlexibleIntIfPresent(forKey: .distanceToPickupM) ?? 0)
-        self.routeDistanceM = c.decodeFlexibleIntIfPresent(forKey: .routeDistanceM)
+        self.distanceToPickupM = max(
+            0,
+            c.decodeFlexibleIntIfPresent(forKey: .distanceToPickupM)
+                ?? c.decodeFlexibleIntIfPresent(forKey: .distanceM)
+                ?? 0
+        )
+        let resolvedRouteDist = c.decodeFlexibleIntIfPresent(forKey: .routeDistanceM)
             ?? c.decodeFlexibleIntIfPresent(forKey: .estimatedDistanceM)
+            ?? c.decodeFlexibleIntIfPresent(forKey: .tripDistanceM)
+        self.routeDistanceM = resolvedRouteDist.flatMap { $0 > 0 ? $0 : nil }
         self.estimatedDurationS = c.decodeFlexibleIntIfPresent(forKey: .estimatedDurationS)
+            ?? c.decodeFlexibleIntIfPresent(forKey: .durationS)
             ?? c.decodeFlexibleIntIfPresent(forKey: .estimatedDurationSecAlt)
-        self.fareIqd = c.decodeFlexibleIntIfPresent(forKey: .fareIqd)
+        let resolvedFare = c.decodeFlexibleIntIfPresent(forKey: .fareIqd)
+            ?? c.decodeFlexibleIntIfPresent(forKey: .fareIqdAlt)
             ?? c.decodeFlexibleIntIfPresent(forKey: .offeredFareIqd)
+            ?? c.decodeFlexibleIntIfPresent(forKey: .passengerPaysIqd)
+        self.fareIqd = resolvedFare.flatMap { $0 > 0 ? $0 : nil }
         self.paymentMethod = c.decodeNonBlankStringIfPresent(forKey: .paymentMethod) ?? "cash"
         self.requestedAtIso = c.decodeNonBlankStringIfPresent(forKey: .requestedAtIso)
         self.expiresAtIso = c.decodeNonBlankStringIfPresent(forKey: .expiresAtIso)

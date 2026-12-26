@@ -270,7 +270,9 @@ public extension ApiClient {
         reason: String? = nil,
         reasonCode: String? = nil,
         latitude: Double? = nil,
-        longitude: Double? = nil
+        longitude: Double? = nil,
+        accuracyM: Double? = nil,
+        idempotencyKey: String = UUID().uuidString
     ) async throws -> ActiveTripSummary? {
         struct CapTransBody: Encodable {
             let action: String
@@ -280,6 +282,8 @@ public extension ApiClient {
             let reasonCode: String?
             let latitude: Double?
             let longitude: Double?
+            let accuracyM: Double?
+            let idempotencyKey: String
 
             enum CodingKeys: String, CodingKey {
                 case action
@@ -288,9 +292,11 @@ public extension ApiClient {
                 case reason
                 case reasonCode = "reason_code"
                 case latitude, longitude
+                case accuracyM = "accuracy_m"
+                case idempotencyKey = "idempotency_key"
             }
         }
-        let env: TripActionEnvelope = try await send(
+        let rawData = try await sendRawData(
             path: YabaEndpoints.Trips.taxiTrips,
             method: "POST",
             body: CapTransBody(
@@ -300,12 +306,20 @@ public extension ApiClient {
                 reason: reason,
                 reasonCode: reasonCode,
                 latitude: latitude,
-                longitude: longitude
+                longitude: longitude,
+                accuracyM: (accuracyM?.isFinite == true) ? accuracyM : nil,
+                idempotencyKey: idempotencyKey
             ),
             timeoutInterval: tripAction == "accept" ? 12 : nil,
             requireUserToken: true
         )
-        return env.details ?? env.trip
+        let obj = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]) ?? [:]
+        let errStr = (obj["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (obj["ok"] as? Bool) == false || (errStr?.isEmpty == false) {
+            throw mapServerError(statusCode: 400, data: rawData, response: nil)
+        }
+        let env = try? JSONDecoder().decode(TripActionEnvelope.self, from: rawData)
+        return env?.details ?? env?.trip
     }
 
     func respondCaptainDestinationChange(

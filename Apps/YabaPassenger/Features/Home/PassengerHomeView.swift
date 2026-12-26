@@ -1657,16 +1657,16 @@ struct PassengerHomeView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                         Text(language.tr("حفظ مكان", "Save place", "پاشەکەوتکردنی شوێن"))
                             .font(YabaTypography.labelMediumExtraBold)
-                            .foregroundColor(YabaColors.baghdadGreenDeep)
+                            .foregroundColor(palette.onSurface)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
-                    .background(Capsule().fill(YabaColors.sandBeigeSoft))
-                    .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.35), lineWidth: 1))
+                    .background(Capsule().fill(palette.surfaceVariant))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(enforcement.restricted)
@@ -1691,7 +1691,7 @@ struct PassengerHomeView: View {
             } label: {
                 Text(language.tr("عرض المسار", "Show route"))
                     .font(YabaTypography.titleSmallExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
                     .background(
@@ -1700,7 +1700,7 @@ struct PassengerHomeView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                            .stroke(YabaColors.baghdadGreen, lineWidth: 1.2)
+                            .stroke(palette.accentBorder, lineWidth: 1.2)
                     )
             }
             .buttonStyle(.plain)
@@ -1783,12 +1783,12 @@ struct PassengerHomeView: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Circle()
-                    .fill(active ? YabaColors.pureWhite.opacity(0.18) : YabaColors.sandBeigeSoft)
+                    .fill(active ? YabaColors.pureWhite.opacity(0.18) : palette.surfaceVariant)
                     .frame(width: 32, height: 32)
                     .overlay(
                         Image(systemName: systemIcon)
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(active ? YabaColors.pureWhite : YabaColors.baghdadGreen)
+                            .foregroundColor(active ? YabaColors.pureWhite : palette.accentText)
                     )
 
                 Text(label)
@@ -1907,11 +1907,11 @@ struct PassengerHomeView: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(familyRide ? YabaColors.mintSoft : palette.surface)
+                    .fill(familyRide ? palette.accentBg : palette.surface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(familyRide ? YabaColors.baghdadGreen.opacity(0.4) : palette.outline, lineWidth: 1)
+                    .stroke(familyRide ? palette.accentBorder.opacity(0.55) : palette.outline, lineWidth: 1)
             )
 
             YabaTextField(
@@ -1929,16 +1929,16 @@ struct PassengerHomeView: View {
                     } label: {
                         Text(language.tr("الاتصال بي", "Call me"))
                             .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(!callRider ? YabaColors.baghdadGreen : palette.onSurface)
+                            .foregroundColor(!callRider ? palette.accentText : palette.onSurface)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(!callRider ? YabaColors.mintSoft : palette.surface)
+                                    .fill(!callRider ? palette.accentBg : palette.surface)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(!callRider ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                                    .stroke(!callRider ? palette.accentBorder : palette.outline, lineWidth: 1)
                             )
                     }
                     .buttonStyle(.plain)
@@ -1948,16 +1948,16 @@ struct PassengerHomeView: View {
                     } label: {
                         Text(language.tr("الاتصال بالراكب", "Call rider"))
                             .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(callRider ? YabaColors.baghdadGreen : palette.onSurface)
+                            .foregroundColor(callRider ? palette.accentText : palette.onSurface)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(callRider ? YabaColors.mintSoft : palette.surface)
+                                    .fill(callRider ? palette.accentBg : palette.surface)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(callRider ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                                    .stroke(callRider ? palette.accentBorder : palette.outline, lineWidth: 1)
                             )
                     }
                     .buttonStyle(.plain)
@@ -1984,7 +1984,7 @@ struct PassengerHomeView: View {
                         )
                     )
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .foregroundColor(palette.onSurface)
 
                     HStack(spacing: 8) {
                         Button {
@@ -1992,11 +1992,11 @@ struct PassengerHomeView: View {
                         } label: {
                             Text(language.tr("موقع الاستلام", "Set pickup"))
                                 .font(YabaTypography.labelSmallExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 38)
                                 .background(RoundedRectangle(cornerRadius: 10).fill(palette.surface))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreen, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.accentBorder, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
 
@@ -2005,18 +2005,18 @@ struct PassengerHomeView: View {
                         } label: {
                             Text(language.tr("موقع الوجهة", "Set dropoff"))
                                 .font(YabaTypography.labelSmallExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreen)
+                                .foregroundColor(palette.accentText)
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 38)
                                 .background(RoundedRectangle(cornerRadius: 10).fill(palette.surface))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.baghdadGreen, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.accentBorder, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.mintSoft))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.baghdadGreen.opacity(0.25), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentBg))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.accentBorder.opacity(0.35), lineWidth: 1))
             }
 
             Button {
@@ -2058,11 +2058,11 @@ struct PassengerHomeView: View {
         HStack(spacing: 8) {
             Image(systemName: "figure.2.and.child.holdinghands")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundColor(needsRiderPhone ? YabaColors.dangerRed : YabaColors.baghdadGreen)
+                .foregroundColor(needsRiderPhone ? palette.error : palette.accentText)
 
             Text(summaryText)
                 .font(YabaTypography.labelMediumExtraBold)
-                .foregroundColor(needsRiderPhone ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                .foregroundColor(needsRiderPhone ? palette.error : palette.onSurface)
                 .lineLimit(2)
 
             Spacer(minLength: 4)
@@ -2076,7 +2076,7 @@ struct PassengerHomeView: View {
             } label: {
                 Text(language.tr("تعديل", "Edit"))
                     .font(YabaTypography.labelMediumExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
             }
             .buttonStyle(.plain)
         }
@@ -2084,11 +2084,11 @@ struct PassengerHomeView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                .fill(needsRiderPhone ? YabaColors.dangerSurface : YabaColors.mintSoft)
+                .fill(needsRiderPhone ? palette.errorSurface : palette.accentBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                .stroke(needsRiderPhone ? YabaColors.dangerRed.opacity(0.4) : YabaColors.baghdadGreen.opacity(0.28), lineWidth: 1)
+                .stroke(needsRiderPhone ? palette.error.opacity(0.45) : palette.accentBorder.opacity(0.35), lineWidth: 1)
         )
     }
 
@@ -2117,10 +2117,10 @@ struct PassengerHomeView: View {
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(YabaColors.mintSoft))
-                        .overlay(Circle().stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1))
+                        .background(Circle().fill(palette.accentBg))
+                        .overlay(Circle().stroke(palette.accentBorder.opacity(0.3), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(language.tr("عكس الوجهتين", "Swap locations"))
@@ -2136,7 +2136,7 @@ struct PassengerHomeView: View {
                     .foregroundColor(tripMode == .twoStops ? YabaColors.pureWhite : palette.onSurface)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(tripMode == .twoStops ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
+                    .background(Capsule().fill(tripMode == .twoStops ? YabaColors.baghdadGreen : palette.surfaceVariant))
                     .overlay(Capsule().stroke(tripMode == .twoStops ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -2151,7 +2151,7 @@ struct PassengerHomeView: View {
                     .foregroundColor(isRoundTripMode ? YabaColors.pureWhite : palette.onSurface)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(isRoundTripMode ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
+                    .background(Capsule().fill(isRoundTripMode ? YabaColors.baghdadGreen : palette.surfaceVariant))
                     .overlay(Capsule().stroke(isRoundTripMode ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -2336,7 +2336,7 @@ struct PassengerHomeView: View {
                                     .foregroundColor(palette.onSurfaceVariant)
                                 Text(dropoffLabel)
                                     .font(YabaTypography.labelLargeBold)
-                                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                                    .foregroundColor(palette.onSurface)
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2393,7 +2393,7 @@ struct PassengerHomeView: View {
                         )
 
                         Rectangle()
-                            .fill(YabaColors.baghdadGreen.opacity(0.18))
+                            .fill(palette.accentBorder.opacity(0.24))
                             .frame(width: 1, height: 24)
 
                         routeMetricCell(
@@ -2403,7 +2403,7 @@ struct PassengerHomeView: View {
                         )
 
                         Rectangle()
-                            .fill(YabaColors.baghdadGreen.opacity(0.18))
+                            .fill(palette.accentBorder.opacity(0.24))
                             .frame(width: 1, height: 24)
 
                         VStack(spacing: 2) {
@@ -2416,12 +2416,12 @@ struct PassengerHomeView: View {
                                 Text(language.currency(step2FareIqd))
                                     .font(YabaTypography.labelLargeExtraBold)
                                     .yabaTabularNumerals()
-                                    .foregroundColor(YabaColors.baghdadGreen)
+                                    .foregroundColor(palette.accentText)
                                     .lineLimit(1)
                             } else if isLoadingQuote {
                                 ProgressView()
                                     .scaleEffect(0.75)
-                                    .tint(YabaColors.baghdadGreen)
+                                    .tint(palette.accentText)
                                     .frame(height: 18)
                             } else {
                                 Text("—")
@@ -2436,11 +2436,11 @@ struct PassengerHomeView: View {
                     .padding(.vertical, 9)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(YabaColors.mintSoft)
+                            .fill(palette.accentBg)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(YabaColors.baghdadGreen.opacity(0.18), lineWidth: 1)
+                            .stroke(palette.accentBorder.opacity(0.32), lineWidth: 1)
                     )
                 }
 
@@ -2454,12 +2454,12 @@ struct PassengerHomeView: View {
                         )
                     )
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .foregroundColor(palette.warnFg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.sandBeigeLight))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.historicGold.opacity(0.45), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 10).fill(palette.warnBg))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.warnBorder.opacity(0.5), lineWidth: 1))
                 }
             }
             .padding(12)
@@ -2483,7 +2483,7 @@ struct PassengerHomeView: View {
             let savedKm = String(format: "%.1f", twoStopsSavingsMeters(pickup: pickupPoint, firstStop: stop, finalStop: drop) / 1000.0)
             HStack(spacing: 10) {
                 Image(systemName: "arrow.triangle.2.circlepath")
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                 Text(
                     language.tr(
                         "عكس ترتيب الوجهتين يوفر حوالي \(savedKm) كم",
@@ -2502,10 +2502,10 @@ struct PassengerHomeView: View {
                     triggerFetchPreviewRoute()
                 }
                 .font(YabaTypography.labelMediumExtraBold)
-                .foregroundColor(YabaColors.baghdadGreen)
+                .foregroundColor(palette.accentText)
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.mintSoft))
+            .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentBg))
         }
 
         // Schedule This Ride For Later (`YabaJourneyStepCards.kt:939-964`)
@@ -2516,7 +2516,7 @@ struct PassengerHomeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "clock.fill")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreen)
+                        .foregroundColor(palette.accentText)
                     Text(
                         language.tr(
                             "جدولة هذه الرحلة لوقت لاحق",
@@ -2525,7 +2525,7 @@ struct PassengerHomeView: View {
                         )
                     )
                     .font(YabaTypography.labelLargeExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                    .foregroundColor(palette.onSurface)
                     .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
@@ -2536,7 +2536,7 @@ struct PassengerHomeView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                        .stroke(YabaColors.baghdadGreen.opacity(0.45), lineWidth: 1)
+                        .stroke(palette.accentBorder.opacity(0.45), lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -3150,7 +3150,7 @@ struct PassengerHomeView: View {
             } label: {
                 Text(language.tr("تعديل النقاط", "Edit points"))
                     .font(YabaTypography.labelSmallExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(palette.subtleBg))
@@ -3171,14 +3171,14 @@ struct PassengerHomeView: View {
                     )
                 )
                 .font(YabaTypography.labelSmallBold)
-                .foregroundColor(palette.onSurface)
+                .foregroundColor(palette.warnFg)
                 .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.softGoldSurface))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(YabaColors.warningAmber.opacity(0.45), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12).fill(palette.warnBg))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.warnBorder.opacity(0.5), lineWidth: 1))
         }
 
         if familyRide || bookingForOther {
@@ -3215,11 +3215,11 @@ struct PassengerHomeView: View {
                             Text(language.tr("نقداً", "Cash"))
                                 .font(YabaTypography.labelSmallExtraBold)
                         }
-                        .foregroundColor(selectedPayment == .cash ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                        .foregroundColor(selectedPayment == .cash ? YabaColors.pureWhite : palette.onSurface)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(selectedPayment == .cash ? YabaColors.baghdadGreen : YabaColors.pureWhite))
-                        .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.32), lineWidth: 1))
+                        .background(Capsule().fill(selectedPayment == .cash ? YabaColors.baghdadGreen : palette.surfaceElevated))
+                        .overlay(Capsule().stroke(selectedPayment == .cash ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
 
@@ -3232,11 +3232,11 @@ struct PassengerHomeView: View {
                             Text(language.tr("المحفظة", "Wallet"))
                                 .font(YabaTypography.labelSmallExtraBold)
                         }
-                        .foregroundColor(selectedPayment == .wallet ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                        .foregroundColor(selectedPayment == .wallet ? YabaColors.pureWhite : palette.onSurface)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(selectedPayment == .wallet ? YabaColors.baghdadGreen : YabaColors.pureWhite))
-                        .overlay(Capsule().stroke(YabaColors.baghdadGreen.opacity(0.32), lineWidth: 1))
+                        .background(Capsule().fill(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.surfaceElevated))
+                        .overlay(Capsule().stroke(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -3258,7 +3258,7 @@ struct PassengerHomeView: View {
                         Text(fareQuote != nil ? language.currency(finalFare) : "—")
                             .font(YabaTypography.titleMediumExtraBold)
                             .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                     }
                     Text(
                         language.tr(
@@ -3287,7 +3287,7 @@ struct PassengerHomeView: View {
                         Text(fareQuote != nil ? language.currency(finalFare) : "—")
                             .font(YabaTypography.titleMediumExtraBold)
                             .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                     }
                 }
             }
@@ -3296,24 +3296,24 @@ struct PassengerHomeView: View {
                 HStack {
                     Text(language.tr("انتهت صلاحية التسعيرة، حدّث السعر للمتابعة", "Fare quote expired, refresh to continue"))
                         .font(YabaTypography.labelSmall)
-                        .foregroundColor(YabaColors.dangerRed)
+                        .foregroundColor(palette.error)
                     Spacer()
                     Button(language.tr("تحديث", "Refresh")) {
                         Task { await loadQuoteAndAdvanceToTiers() }
                     }
                     .font(YabaTypography.labelMediumExtraBold)
-                    .foregroundColor(YabaColors.baghdadGreen)
+                    .foregroundColor(palette.accentText)
                 }
             }
         }
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                .fill(YabaColors.mintSoft)
+                .fill(palette.accentBg)
         )
         .overlay(
             RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                .stroke(YabaColors.baghdadGreen.opacity(0.24), lineWidth: 1)
+                .stroke(palette.accentBorder.opacity(0.32), lineWidth: 1)
         )
 
         // Promo Code Row (`WarmIvory` 14pt card matching `YabaJourneyStepCards.kt:1674-1711`)
@@ -3334,7 +3334,7 @@ struct PassengerHomeView: View {
                         )
                 )
                 .font(YabaTypography.labelLargeBold)
-                .foregroundColor(activePromoCode.isEmpty ? palette.onSurface : YabaColors.baghdadGreen)
+                .foregroundColor(activePromoCode.isEmpty ? palette.onSurface : palette.accentText)
                 .lineLimit(1)
                 Spacer()
                 Image(systemName: "chevron.down")

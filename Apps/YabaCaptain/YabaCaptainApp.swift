@@ -138,14 +138,14 @@ struct YabaCaptainApp: App {
 
                         if let toast = store.toastMessage {
                             VStack {
-                                Spacer()
                                 CaptainBannerToast(message: toast, isError: store.toastIsError) {
                                     store.toastMessage = nil
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.bottom, 22)
+                                .padding(.top, 58)
+                                Spacer()
                             }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(.move(edge: .top).combined(with: .opacity))
                             .zIndex(30)
                         }
                     }
