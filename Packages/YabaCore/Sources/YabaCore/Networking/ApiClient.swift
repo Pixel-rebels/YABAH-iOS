@@ -396,7 +396,7 @@ public final class ApiClient: Sendable {
         method: String = "GET",
         body: RequestBody? = nil,
         extraHeaders: [String: String] = [:],
-        let timeoutInterval: TimeInterval? = nil,
+        timeoutInterval: TimeInterval? = nil,
         requireUserToken: Bool = true,
         includeTrustedDeviceHeaders: Bool = true
     ) async throws -> ResponseBody {
