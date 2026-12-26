@@ -31,7 +31,7 @@ public struct YabaBroadcastBannerView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if let title, !title.isEmpty {
                             Text(title)
-                                .font(YabaTypography.captionBold)
+                                .font(YabaTypography.labelMediumBold)
                                 .foregroundColor(accentColor(for: banner.level))
                                 .lineLimit(1)
                         }
