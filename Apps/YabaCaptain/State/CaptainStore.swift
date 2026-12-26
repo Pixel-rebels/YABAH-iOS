@@ -64,12 +64,11 @@ final class CaptainStore: NSObject, ObservableObject {
     }
     @Published var selectedQuickFilter: String = "all" // "all", "economy", "taxi"
     @Published var returnToHomeEnabled: Bool = false
-    @Published var returnHomeUsageCount: Int = 2
-    @Published var returnHomeDestinationZone: String = UserDefaults.standard.string(forKey: "yaba_cap_home_zone") ?? "المنصور" {
+    @Published var returnHomeUsageCount: Int = 0
+    @Published var returnHomeDestinationZone: String = UserDefaults.standard.string(forKey: "yaba_cap_home_zone") ?? "" {
         didSet { UserDefaults.standard.set(returnHomeDestinationZone, forKey: "yaba_cap_home_zone") }
     }
     @Published var dismissedRadarTripIds: Set<String> = []
-    @Published var showYearCountdownBanner: Bool = true
     @Published var broadcastBanner: InAppBroadcastBanner?
     @Published var broadcastBannerDismissed: Bool = false
     @Published var smartUpdatePolicy: SmartUpdatePolicyState?
@@ -496,9 +495,6 @@ final class CaptainStore: NSObject, ObservableObject {
     func refreshVipStatus() async {
         if let fetched = try? await apiClient.fetchVipStatus(role: "captain") {
             vipStatus = fetched
-            if fetched.currentLevel >= 4 {
-                returnHomeUsageCount = max(returnHomeUsageCount, 2)
-            }
         }
     }
 
@@ -1874,16 +1870,30 @@ final class CaptainStore: NSObject, ObservableObject {
             activeDestination = .subscriptions
         } else if type.contains("vip") {
             showVipHubSheet = true
-        } else if type.contains("support") {
-            activeDestination = .portalAndDocs
+        } else if type.contains("earn") || type.contains("payout") {
+            activeDestination = .earnings
+        } else if type.contains("wallet") {
+            activeDestination = .wallet
+        } else if type.contains("violat") || type.contains("enforce") {
+            activeDestination = .violations
+        } else if type.contains("support") || type.contains("doc") {
+            activeDestination = .support
+        } else if type.contains("trip") || type.contains("radar") || type.contains("offer") || type.contains("chat") {
+            activeDestination = .homeRadar
+            bottomSheetDetent = .half
+            await refreshActiveTrip()
+            if isOnline && activeTrip == nil {
+                await refreshRadar()
+            }
+        } else if type.contains("notif") {
+            activeDestination = .notifications
         } else {
             await refreshAllCoreData()
         }
     }
 
     func refreshMaintenanceOnForeground() async {
-        if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode),
-           maint.isActive || maint.updateRequired {
+        if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode) {
             if maint.isActive {
                 rootGate = .maintenance(
                     titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
@@ -1894,7 +1904,15 @@ final class CaptainStore: NSObject, ObservableObject {
                     messageAr: language == .english ? maint.messageEn : maint.messageAr,
                     storeUrl: maint.updateUrl
                 )
+            } else if case .maintenance = rootGate {
+                await bootstrap()
             }
+        }
+        if let update = await apiClient.checkSmartAppUpdate(
+            installedVersionCode: config.versionCode,
+            hasActiveTrip: activeTrip != nil
+        ) {
+            smartUpdatePolicy = update
         }
     }
 
@@ -1922,44 +1940,48 @@ final class CaptainStore: NSObject, ObservableObject {
         return now
     }
 
-    func toggleReturnToHome(zone: String) {
-        let clean = zone.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else {
-            returnToHomeEnabled = false
-            if let uid = currentSession?.userId {
-                Task { _ = try? await apiClient.updateCaptainDestinationMode(captainId: uid, enabled: false) }
+    func setDestinationMode(
+        enabled: Bool,
+        zoneAr: String? = nil,
+        zoneEn: String? = nil,
+        targetLat: Double? = nil,
+        targetLng: Double? = nil
+    ) async {
+        guard let uid = currentSession?.userId else { return }
+        let cleanAr = zoneAr?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if enabled && (cleanAr ?? "").isEmpty { return }
+        do {
+            let updated = try await apiClient.updateCaptainDestinationMode(
+                captainId: uid,
+                enabled: enabled,
+                targetLat: targetLat,
+                targetLng: targetLng,
+                labelAr: cleanAr,
+                labelEn: zoneEn?.trimmingCharacters(in: .whitespacesAndNewlines) ?? cleanAr
+            )
+            serverDestinationMode = updated
+            returnHomeUsageCount = updated.remainingUses
+            returnToHomeEnabled = updated.enabled
+            if let serverLabel = updated.labelAr, !serverLabel.isEmpty {
+                returnHomeDestinationZone = serverLabel
             }
-            return
-        }
-        let nextEnabled = !returnToHomeEnabled
-        if nextEnabled && returnHomeUsageCount <= 0 {
-            showToast(language.tr("انتهت محاولات اتجاهي للبيت لهذا اليوم", "Daily Heading Home uses exhausted"), isError: true)
-            return
-        }
-        guard let uid = currentSession?.userId else {
-            returnToHomeEnabled = nextEnabled
-            returnHomeDestinationZone = clean
-            return
-        }
-        Task {
-            do {
-                let updated = try await apiClient.updateCaptainDestinationMode(
-                    captainId: uid,
-                    enabled: nextEnabled,
-                    labelAr: clean,
-                    labelEn: clean
-                )
-                serverDestinationMode = updated
-                returnHomeUsageCount = updated.remainingUses
-                returnToHomeEnabled = updated.enabled
-                returnHomeDestinationZone = updated.labelAr ?? clean
-            } catch {
-                if nextEnabled {
-                    returnHomeUsageCount = max(0, returnHomeUsageCount - 1)
-                }
-                returnHomeDestinationZone = clean
-                returnToHomeEnabled = nextEnabled
+            if updated.enabled {
+                showToast(language.tr("تم ضبط وجهة البيت: \(returnHomeDestinationZone)", "Go-Home zone: \(returnHomeDestinationZone)"))
+            } else {
+                showToast(language.tr("تم إيقاف وضع اتجاهي للبيت.", "Toward-Home mode disabled."))
             }
+            if isOnline {
+                await refreshRadar()
+            }
+        } catch let apiError as ApiError {
+            showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
+            if let refreshed = await apiClient.fetchCaptainDestinationMode(captainId: uid) {
+                serverDestinationMode = refreshed
+                returnHomeUsageCount = refreshed.remainingUses
+                returnToHomeEnabled = refreshed.enabled
+            }
+        } catch {
+            showToast(language.tr("تعذر تحديث وضع اتجاهي للبيت حالياً.", "Unable to update Toward-Home mode right now."), isError: true)
         }
     }
 

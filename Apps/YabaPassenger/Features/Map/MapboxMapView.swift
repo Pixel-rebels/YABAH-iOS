@@ -105,6 +105,7 @@ public struct MapboxMapView: UIViewRepresentable {
     public let assignedCaptainColorAr: String?
     public let nearbyCaptains: [NearbyCaptainMarker]
     public let showNearbyCars: Bool
+    public let enable3dVehicles: Bool
     public let routeCoordinates: [CLLocationCoordinate2D]
     public let speedIntervals: [SpeedReadingInterval]
     public let isRoundTrip: Bool
@@ -135,6 +136,7 @@ public struct MapboxMapView: UIViewRepresentable {
         assignedCaptainColorAr: String? = nil,
         nearbyCaptains: [NearbyCaptainMarker] = [],
         showNearbyCars: Bool = true,
+        enable3dVehicles: Bool = true,
         routeCoordinates: [CLLocationCoordinate2D] = [],
         speedIntervals: [SpeedReadingInterval] = [],
         isRoundTrip: Bool = false,
@@ -164,6 +166,7 @@ public struct MapboxMapView: UIViewRepresentable {
         self.assignedCaptainColorAr = assignedCaptainColorAr
         self.nearbyCaptains = nearbyCaptains
         self.showNearbyCars = showNearbyCars
+        self.enable3dVehicles = enable3dVehicles
         self.routeCoordinates = routeCoordinates
         self.speedIntervals = speedIntervals
         self.isRoundTrip = isRoundTrip
@@ -703,6 +706,7 @@ public struct MapboxMapView: UIViewRepresentable {
                 assignedClass: parent.assignedCaptainVehicleClass,
                 assignedColor: parent.assignedCaptainColorHex,
                 showNearby: parent.showNearbyCars,
+                enable3d: parent.enable3dVehicles,
                 nearby: parent.nearbyCaptains
             )
             guard lastCarsRenderKey != carsKey else { return }
@@ -712,7 +716,7 @@ public struct MapboxMapView: UIViewRepresentable {
             if let coord = parent.assignedCaptainCoordinate {
                 var pin = PointAnnotation(coordinate: coord)
                 let bearing = parent.assignedCaptainBearing ?? 0
-                if let spriteImg = YabaBundleResources.vehicle3dFrameImage(
+                if parent.enable3dVehicles, let spriteImg = YabaBundleResources.vehicle3dFrameImage(
                     vehicleClass: parent.assignedCaptainVehicleClass,
                     bodyStyle: nil,
                     colorCode: parent.assignedCaptainColorHex,
@@ -751,7 +755,7 @@ public struct MapboxMapView: UIViewRepresentable {
             for captain in parent.nearbyCaptains.prefix(10) {
                 var pin = PointAnnotation(coordinate: CLLocationCoordinate2D(latitude: captain.lat, longitude: captain.lng))
                 let bearing = captain.bearing ?? 0
-                if let spriteImg = YabaBundleResources.vehicle3dFrameImage(
+                if parent.enable3dVehicles, let spriteImg = YabaBundleResources.vehicle3dFrameImage(
                     vehicleClass: captain.vehicleClass,
                     bodyStyle: nil,
                     colorCode: captain.verifiedColorCode,
@@ -825,17 +829,18 @@ public struct MapboxMapView: UIViewRepresentable {
             assignedClass: String?,
             assignedColor: String?,
             showNearby: Bool,
+            enable3d: Bool,
             nearby: [NearbyCaptainMarker]
         ) -> String {
             if let c = assignedCoord {
                 let b = Int((assignedBearing ?? 0).rounded())
-                return String(format: "A:%.5f,%.5f:%d:%@:%@", c.latitude, c.longitude, b, assignedClass ?? "", assignedColor ?? "")
+                return String(format: "A:%d:%.5f,%.5f:%d:%@:%@", enable3d ? 1 : 0, c.latitude, c.longitude, b, assignedClass ?? "", assignedColor ?? "")
             }
-            guard showNearby, !nearby.isEmpty else { return "none" }
+            guard showNearby, !nearby.isEmpty else { return "none:\(enable3d)" }
             let listKey = nearby.prefix(10).map {
                 String(format: "%.4f,%.4f,%d", $0.lat, $0.lng, Int(($0.bearing ?? 0).rounded()))
             }.joined(separator: ";")
-            return "N:\(listKey)"
+            return "N:\(enable3d):\(listKey)"
         }
 
         private static func cameraFitting(

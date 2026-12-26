@@ -22,6 +22,8 @@ struct CreateScheduledRideDialog: View {
     @State private var vehicleClass: String = "taxi"
     @State private var notes: String = ""
     @State private var isSubmitting = false
+    @State private var isLoadingQuote = false
+    @State private var quoteError: String?
     @State private var errorMessage: String?
     @State private var serverQuotedFareIqd: Int?
 
@@ -160,9 +162,19 @@ struct CreateScheduledRideDialog: View {
                         tierPill("prime", title: language.tr("برايم", "Prime"), mult: "1.5x")
                     }
 
-                    if let est = estimatedFareIqd {
+                    if isLoadingQuote {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(YabaColors.baghdadGreen)
+                            Text(language.tr("جاري حساب التسعيرة من الخادم...", "Fetching server fare quote..."))
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
+                    } else if let est = estimatedFareIqd {
                         HStack {
-                            Text(language.tr("الأجرة التقديرية المبدئية", "Estimated fare"))
+                            Text(language.tr("الأجرة التقديرية المعتمدة", "Server-quoted fare"))
                                 .font(YabaTypography.bodyMedium)
                                 .foregroundColor(palette.onSurfaceVariant)
                             Spacer()
@@ -173,6 +185,20 @@ struct CreateScheduledRideDialog: View {
                         }
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 12).fill(palette.accentBg))
+                    } else if dropoffPoint != nil, let quoteError {
+                        HStack(spacing: 8) {
+                            Text(quoteError)
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(YabaColors.dangerRed)
+                            Spacer()
+                            Button(language.tr("إعادة المحاولة", "Retry")) {
+                                Task { await refreshServerFareQuote() }
+                            }
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(YabaColors.baghdadGreen)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.dangerSurface))
                     }
 
                     YabaTextField(
@@ -218,35 +244,43 @@ struct CreateScheduledRideDialog: View {
     private func refreshServerFareQuote() async {
         guard let dropoffPoint else {
             serverQuotedFareIqd = nil
+            quoteError = nil
             return
         }
+        isLoadingQuote = true
+        quoteError = nil
+        defer { isLoadingQuote = false }
         let req = QuoteFareRequest(
             pickup: pickupPoint,
             dropoff: dropoffPoint,
             cityId: 1,
             includeGeometry: false
         )
-        if let quote = try? await sessionStore.apiClient.fetchFareQuote(request: req) {
-            let matched = quote.options.first(where: { $0.vehicleClass == vehicleClass })?.finalFareIqd ?? quote.estimatedFareIqd
-            if matched > 0 {
-                serverQuotedFareIqd = matched
+        do {
+            if let quote = try await sessionStore.apiClient.fetchFareQuote(request: req) {
+                let matched = quote.options.first(where: { $0.vehicleClass == vehicleClass })?.finalFareIqd ?? quote.estimatedFareIqd
+                if matched > 0 {
+                    serverQuotedFareIqd = matched
+                } else {
+                    serverQuotedFareIqd = nil
+                    quoteError = language.tr("تعذّر الحصول على التسعيرة من الخادم.", "Unable to fetch server fare quote.")
+                }
+            } else {
+                serverQuotedFareIqd = nil
+                quoteError = language.tr("تعذّر الحصول على التسعيرة من الخادم.", "Unable to fetch server fare quote.")
             }
+        } catch let apiError as ApiError {
+            serverQuotedFareIqd = nil
+            quoteError = apiError.localizedMessage(for: language)
+        } catch {
+            serverQuotedFareIqd = nil
+            quoteError = language.tr("تعذّر الاتصال بخدمة التسعيرة.", "Could not reach pricing service.")
         }
     }
 
     private var estimatedFareIqd: Int? {
-        if let serverQuotedFareIqd, serverQuotedFareIqd > 0 {
-            return serverQuotedFareIqd
-        }
-        guard let dropoffPoint else { return nil }
-        let straight = GeoMath.distanceMeters(
-            lat1: pickupPoint.lat, lng1: pickupPoint.lng,
-            lat2: dropoffPoint.lat, lng2: dropoffPoint.lng
-        )
-        let roadKm = (straight * 1.28) / 1000.0
-        let multiplier: Double = (vehicleClass == "prime") ? 1.5 : (vehicleClass == "comfort" ? 1.25 : 1.0)
-        let raw = max(2500.0, (1500.0 + roadKm * 650.0) * multiplier)
-        return Int((raw / 250.0).rounded() * 250.0)
+        guard let serverQuotedFareIqd, serverQuotedFareIqd > 0 else { return nil }
+        return serverQuotedFareIqd
     }
 
     private func dayChip(_ offset: Int, title: String) -> some View {

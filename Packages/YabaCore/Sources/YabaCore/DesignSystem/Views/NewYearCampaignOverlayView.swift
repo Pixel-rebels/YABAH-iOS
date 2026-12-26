@@ -26,7 +26,7 @@ public struct NewYearCampaignBannerView: View {
         Group {
             if !dismissed, let campaign, campaign.enabled {
                 let title = (language == .english && !campaign.titleEn.isEmpty) ? campaign.titleEn : campaign.titleAr
-                let subtitle = (language == .english ? campaign.subtitleEn : campaign.subtitleAr) ?? countdownText(targetMs: campaign.targetEpochMs)
+                let staticSubtitle = (language == .english ? campaign.subtitleEn : campaign.subtitleAr)
 
                 HStack(spacing: 10) {
                     Image(systemName: "sparkles")
@@ -38,11 +38,13 @@ public struct NewYearCampaignBannerView: View {
                             .font(YabaTypography.labelLargeExtraBold)
                             .foregroundColor(.white)
                             .lineLimit(1)
-                        if let subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
+                        if let staticSubtitle, !staticSubtitle.isEmpty {
+                            Text(staticSubtitle)
                                 .font(YabaTypography.labelSmall)
                                 .foregroundColor(YabaColors.sandBeigeLight)
                                 .lineLimit(1)
+                        } else if let targetMs = campaign.targetEpochMs {
+                            CampaignServerCountdownText(targetEpochMs: targetMs, serverOffsetMs: serverOffsetMs)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,12 +122,9 @@ public struct NewYearCampaignBannerView: View {
     }
 
     private func loadCampaign() async {
-        let localBefore = Int64(Date().timeIntervalSince1970 * 1000)
-        if let t = await apiClient.fetchCampaignTime() {
-            let localAfter = Int64(Date().timeIntervalSince1970 * 1000)
-            serverOffsetMs = t.serverTimeEpochMs - ((localBefore + localAfter) / 2)
-        }
-        if let cfg = await apiClient.fetchCampaignConfig() {
+        let client = NewYearCampaignClient(apiClient: apiClient)
+        serverOffsetMs = await client.fetchServerTimeOffsetMs()
+        if let cfg = await client.fetchConfig() {
             campaign = cfg
         }
     }
@@ -133,20 +132,36 @@ public struct NewYearCampaignBannerView: View {
     private func launchPlayback(campaignId: String) async {
         isLoadingPlayback = true
         defer { isLoadingPlayback = false }
-        if let auth = await apiClient.authorizeCampaignPlayback(campaignId: campaignId) {
+        let client = NewYearCampaignClient(apiClient: apiClient)
+        if let auth = await client.authorizePlayback(campaignId: campaignId) {
             playbackAuth = auth
-            await apiClient.reportCampaignEvent("started", campaignId: auth.campaignId, sessionId: auth.sessionId)
+            await client.reportEvent("started", campaignId: auth.campaignId, sessionId: auth.sessionId)
             showPlayerSheet = true
         }
     }
+}
 
-    private func countdownText(targetMs: Int64?) -> String? {
-        guard let targetMs else { return nil }
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000) + serverOffsetMs
-        let diffSec = max(0, (targetMs - nowMs) / 1000)
-        if diffSec <= 0 { return nil }
-        let days = diffSec / 86_400
-        let hours = (diffSec % 86_400) / 3600
-        return language.tr("باقي \(days) يوم و \(hours) ساعة", "\(days)d \(hours)h remaining")
+private struct CampaignServerCountdownText: View {
+    @Environment(\.yabaLanguage) private var language
+    let targetEpochMs: Int64
+    let serverOffsetMs: Int64
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let nowMs = Int64(context.date.timeIntervalSince1970 * 1000) + serverOffsetMs
+            let diffSec = max(0, (targetEpochMs - nowMs) / 1000)
+            if diffSec > 0 {
+                let days = diffSec / 86_400
+                let hours = (diffSec % 86_400) / 3_600
+                let mins = (diffSec % 3_600) / 60
+                let secs = diffSec % 60
+                let hms = String(format: "%02d:%02d:%02d", hours, mins, secs)
+                Text(language.tr("باقي \(days) يوم • \(hms)", "\(days)d • \(hms) remaining"))
+                    .font(YabaTypography.labelSmall)
+                    .foregroundColor(YabaColors.sandBeigeLight)
+                    .yabaTabularNumerals()
+                    .lineLimit(1)
+            }
+        }
     }
 }

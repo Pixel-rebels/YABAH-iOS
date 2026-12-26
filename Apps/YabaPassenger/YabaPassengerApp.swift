@@ -171,6 +171,9 @@ struct YabaPassengerApp: App {
                         .zIndex(40)
                     }
 
+                    YabaSmartUpdateOverlayView(policy: sessionStore.smartUpdatePolicy)
+                        .zIndex(42)
+
                     if networkMonitor.isOffline && sessionStore.gateState != .restoring {
                         YabaOfflineBanner(language: sessionStore.language) {
                             Task {
@@ -516,10 +519,12 @@ final class PassengerSessionStore: ObservableObject {
             isMapboxTokenReady = true
             return
         }
-        if let cfg = try? await apiClient.fetchMapConfig(),
-           !cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            MapboxOptions.accessToken = cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines)
-            isMapboxTokenReady = true
+        if let cfg = try? await apiClient.fetchMapConfig() {
+            enable3dVehicles = cfg.enable3dVehicles
+            if !cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                MapboxOptions.accessToken = cfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                isMapboxTokenReady = true
+            }
         }
         #endif
     }

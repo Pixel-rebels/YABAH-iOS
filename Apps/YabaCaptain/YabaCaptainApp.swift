@@ -112,6 +112,10 @@ struct YabaCaptainApp: App {
                     ZStack {
                         rootContent
 
+                        YabaSmartUpdateOverlayView(policy: store.smartUpdatePolicy)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .zIndex(25)
+
                         if case .authenticated = store.rootGate, store.isDrawerOpen {
                             Color.black.opacity(0.55)
                                 .ignoresSafeArea()

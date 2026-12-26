@@ -163,6 +163,25 @@ public struct SmartUpdatePolicyState: Sendable, Equatable {
 
 public struct CampaignTimeResponse: Decodable, Sendable {
     public let serverTimeEpochMs: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case serverTimeEpochMs = "server_time_epoch_ms"
+        case camelServerTimeEpochMs = "serverTimeEpochMs"
+        case epochMs = "epoch_ms"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let v = try? c.decodeIfPresent(Int64.self, forKey: .serverTimeEpochMs) {
+            self.serverTimeEpochMs = v
+        } else if let v = try? c.decodeIfPresent(Int64.self, forKey: .camelServerTimeEpochMs) {
+            self.serverTimeEpochMs = v
+        } else if let v = try? c.decodeIfPresent(Int64.self, forKey: .epochMs) {
+            self.serverTimeEpochMs = v
+        } else {
+            self.serverTimeEpochMs = Int64(Date().timeIntervalSince1970 * 1000)
+        }
+    }
 }
 
 public struct CampaignConfigResponse: Decodable, Sendable, Equatable {

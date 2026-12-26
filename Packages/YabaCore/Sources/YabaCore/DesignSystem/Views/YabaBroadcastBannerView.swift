@@ -99,3 +99,135 @@ public struct YabaBroadcastBannerView: View {
         }
     }
 }
+
+/// Shared Smart App Update Overlay wired to `POST /api/v1/app/update-check` & `app_update_policies`.
+public struct YabaSmartUpdateOverlayView: View {
+    @Environment(\.yabaLanguage) private var language
+    @Environment(\.openURL) private var openURL
+
+    public let policy: SmartUpdatePolicyState?
+    @State private var dismissedOptionalVersion: Int = 0
+    @State private var dismissedDeferred: Bool = false
+
+    public init(policy: SmartUpdatePolicyState?) {
+        self.policy = policy
+    }
+
+    public var body: some View {
+        if let policy {
+            switch policy.decision {
+            case .noUpdate:
+                EmptyView()
+
+            case .requiredUpdate:
+                ZStack {
+                    Color.black.opacity(0.65).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 44, weight: .bold))
+                            .foregroundColor(YabaColors.baghdadGreen)
+                        Text(language.tr("تحديث إلزامي للتطبيق", "Required App Update"))
+                            .font(YabaTypography.titleLargeExtraBold)
+                            .foregroundColor(YabaColors.iraqiCharcoal)
+                        let notes = (language == .english && !policy.releaseNotesEn.isEmpty) ? policy.releaseNotesEn : policy.releaseNotesAr
+                        if !notes.isEmpty {
+                            Text(notes)
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(YabaColors.mutedSlate)
+                                .multilineTextAlignment(.center)
+                        }
+                        if let raw = policy.storeUrl, let url = URL(string: raw) {
+                            Button {
+                                openURL(url)
+                            } label: {
+                                Text(language.tr("تحديث الآن", "Update Now"))
+                                    .font(YabaTypography.titleSmallExtraBold)
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 46)
+                                    .background(RoundedRectangle(cornerRadius: 14).fill(YabaColors.baghdadGreen))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(22)
+                    .background(RoundedRectangle(cornerRadius: 22).fill(YabaColors.warmIvoryBg))
+                    .padding(24)
+                }
+
+            case .deferredUpdate:
+                if !dismissedDeferred {
+                    let msg = policy.deferredBannerAr.isEmpty
+                        ? language.tr("يتوفر تحديث إلزامي وسيُطلب بعد انتهاء رحلتك الحالية.", "A required update is ready and will apply after your active trip.")
+                        : policy.deferredBannerAr
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                            .foregroundColor(YabaColors.vipGoldBright)
+                        Text(msg)
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button {
+                            dismissedDeferred = true
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreenDeep.opacity(0.95)))
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                }
+
+            case .optionalUpdate:
+                if dismissedOptionalVersion != policy.latestVersionCode {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(YabaColors.vipGoldBright)
+                        Text(
+                            language.tr(
+                                "يتوفر تحديث جديد (\(policy.latestVersionName.isEmpty ? "v\(policy.latestVersionCode)" : policy.latestVersionName))",
+                                "New update available (\(policy.latestVersionName.isEmpty ? "v\(policy.latestVersionCode)" : policy.latestVersionName))"
+                            )
+                        )
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let raw = policy.storeUrl, let url = URL(string: raw) {
+                            Button {
+                                openURL(url)
+                            } label: {
+                                Text(language.tr("تحديث", "Update"))
+                                    .font(YabaTypography.labelSmallExtraBold)
+                                    .foregroundColor(YabaColors.baghdadGreenDeep)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(YabaColors.sandBeige))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button {
+                            dismissedOptionalVersion = policy.latestVersionCode
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(YabaColors.baghdadGreen.opacity(0.96)))
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                }
+            }
+        }
+    }
+}

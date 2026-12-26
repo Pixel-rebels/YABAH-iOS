@@ -199,6 +199,7 @@ struct PassengerHomeView: View {
     @State private var deepLinkChatTrip: ActiveTripSummary? = nil
     @State private var activeFamilyTrackingSession: FamilyTrackingSessionItem? = nil
     @State private var showAppealSheet = false
+    @State private var riderServicePricingEnabled: Bool = true
 
     // Tickers & Polling
     @State private var realtimeTask: Task<Void, Never>? = nil
@@ -244,6 +245,7 @@ struct PassengerHomeView: View {
                 assignedCaptainColorAr: activeTrip?.captain?.vehicleColorAr,
                 nearbyCaptains: (activeTrip == nil || activeTrip?.stage == .requested) ? nearbyCaptains : [],
                 showNearbyCars: (activeTrip == nil || activeTrip?.stage == .requested) && showNearbyCars,
+                enable3dVehicles: sessionStore.enable3dVehicles,
                 routeCoordinates: displayedRouteCoordinates,
                 speedIntervals: displayedSpeedIntervals,
                 isRoundTrip: (tripMode == .roundTrip) || (activeTrip?.tripMode.lowercased() == "round_trip"),
@@ -3688,8 +3690,11 @@ struct PassengerHomeView: View {
 
     private func refreshEnforcementAndMeta() async {
         let userId = sessionStore.currentSession?.userId ?? ""
-        if let riderStatus = try? await sessionStore.apiClient.fetchRiderServiceStatus(), !riderStatus.pricingEnabled {
-            serviceAreaAlertMessage = language.tr("طلب المشاوير متوقف مؤقتاً حالياً.", "Ride requests are paused right now.")
+        if let riderStatus = try? await sessionStore.apiClient.fetchRiderServiceStatus() {
+            riderServicePricingEnabled = riderStatus.pricingEnabled
+            if !riderStatus.pricingEnabled {
+                serviceAreaAlertMessage = language.tr("طلب المشاوير متوقف مؤقتاً حالياً.", "Ride requests are paused right now.")
+            }
         }
         do {
             let wallet = try await sessionStore.apiClient.fetchWalletSummary(limit: 5)
@@ -4556,6 +4561,11 @@ struct PassengerHomeView: View {
             activeRequestID = newID
         }
         guard !isResolvingDropoff, !isFetchingRoute, let dropoff = dropoffPoint else { return }
+        if !riderServicePricingEnabled {
+            quoteError = language.tr("طلب المشاوير متوقف مؤقتاً حالياً.", "Ride requests are paused right now.")
+            serviceAreaAlertMessage = quoteError
+            return
+        }
         guard !isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: dropoff) else {
             if quoteRequestID == activeRequestID {
                 quoteError = sameLocationValidationMessage

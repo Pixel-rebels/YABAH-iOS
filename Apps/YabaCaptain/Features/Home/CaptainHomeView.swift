@@ -143,28 +143,9 @@ struct CaptainHomeView: View {
                 .presentationDetents([.medium, .large])
                 .interactiveDismissDisabled(store.isSubmittingSettlement)
         }
-        .confirmationDialog(
-            language.tr("اختر منطقة «اتجاهي للبيت»", "Choose Toward-Home District"),
-            isPresented: $showHomeAreaPicker
-        ) {
-            ForEach(["المنصور", "الكرادة", "اليرموك", "زيونة", "الأعظمية", "الدورة", "الجادرية"], id: \.self) { zone in
-                Button(zone) {
-                    store.toggleReturnToHome(zone: zone)
-                    if store.returnToHomeEnabled {
-                        if store.isOnline {
-                            Task { await store.refreshRadar() }
-                        }
-                        store.showToast(language.tr("تم ضبط وجهة البيت: \(zone)", "Go-Home zone: \(zone)"))
-                    }
-                }
-            }
-            if store.returnToHomeEnabled {
-                Button(language.tr("إيقاف الفلتر", "Disable Filter"), role: .destructive) {
-                    store.returnToHomeEnabled = false
-                    if store.isOnline { Task { await store.refreshRadar() } }
-                }
-            }
-            Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
+        .sheet(isPresented: $showHomeAreaPicker) {
+            CaptainDestinationModeSheet()
+                .environmentObject(store)
         }
     }
 
@@ -318,10 +299,10 @@ struct CaptainHomeView: View {
                 CaptainFilterChip(
                     label: language.tr(
                         store.vipStatus.currentLevel >= 4
-                            ? (store.returnToHomeEnabled ? "اتجاهي: \(store.returnHomeDestinationZone)" : "اتجاهي للبيت • \(store.returnHomeUsageCount)/2")
+                            ? (store.returnToHomeEnabled ? "اتجاهي: \(store.returnHomeDestinationZone)" : "اتجاهي للبيت • \(store.serverDestinationMode.remainingUses)/\(store.serverDestinationMode.dailyLimit)")
                             : "اتجاهي للبيت (VIP 4+)",
                         store.vipStatus.currentLevel >= 4
-                            ? (store.returnToHomeEnabled ? "Home: \(store.returnHomeDestinationZone)" : "Toward Home • \(store.returnHomeUsageCount)/2")
+                            ? (store.returnToHomeEnabled ? "Home: \(store.returnHomeDestinationZone)" : "Toward Home • \(store.serverDestinationMode.remainingUses)/\(store.serverDestinationMode.dailyLimit)")
                             : "Toward Home (VIP 4+)"
                     ),
                     icon: "house.fill",
@@ -1715,64 +1696,120 @@ struct CaptainHomeView: View {
     }
 }
 
-private struct CaptainYearCountdownBanner: View {
+private struct CaptainDestinationModeSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.yabaLanguage) private var language
-    @Environment(\.scenePhase) private var scenePhase
-    let onDismiss: () -> Void
+    @EnvironmentObject private var store: CaptainStore
 
-    private static let target2027Date: Date? = {
-        var comps = DateComponents()
-        comps.year = 2027
-        comps.month = 1
-        comps.day = 1
-        comps.hour = 0
-        comps.minute = 0
-        comps.second = 0
-        comps.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 10800)
-        return Calendar(identifier: .gregorian).date(from: comps)
-    }()
-
-    static func isBefore2027(now: Date = Date()) -> Bool {
-        guard let target = target2027Date else { return false }
-        return target.timeIntervalSince(now) > 0
-    }
+    @State private var query: String = ""
+    @State private var results: [PlaceSuggestion] = []
+    @State private var isSearching: Bool = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let now = scenePhase == .active ? context.date : Date()
-            let remaining = max(0, (Self.target2027Date ?? now).timeIntervalSince(now))
-            let days = Int(remaining / 86_400)
-            let remAfterDays = Int(remaining) % 86_400
-            let hrs = remAfterDays / 3_600
-            let mins = (remAfterDays % 3_600) / 60
-            let secs = remAfterDays % 60
-            let hms = String(format: "%02d:%02d:%02d", hrs, mins, secs)
-
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(CaptainColors.cream)
-
-                Text(language.tr("عام 2027 بعد \(days) يوم • \(hms)", "2027 in \(days)d • \(hms)"))
+        NavigationStack {
+            VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(
+                        language.tr(
+                            "المتبقي اليوم: \(store.serverDestinationMode.remainingUses) من \(store.serverDestinationMode.dailyLimit)",
+                            "Remaining today: \(store.serverDestinationMode.remainingUses) of \(store.serverDestinationMode.dailyLimit)"
+                        )
+                    )
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(CaptainColors.cream)
                     .yabaTabularNumerals()
-                    .lineLimit(1)
 
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(CaptainColors.textMuted)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(CaptainColors.card))
+                    if store.returnToHomeEnabled {
+                        HStack {
+                            Text(language.tr("الوجهة النشطة: \(store.returnHomeDestinationZone)", "Active target: \(store.returnHomeDestinationZone)"))
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                            Spacer()
+                            Button(language.tr("إيقاف", "Disable"), role: .destructive) {
+                                Task {
+                                    await store.setDestinationMode(enabled: false)
+                                    dismiss()
+                                }
+                            }
+                            .font(YabaTypography.labelMediumBold)
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                TextField(language.tr("ابحث عن منطقة أو نقطة باتجاه بيتك...", "Search district or landmark toward home..."), text: $query)
+                    .font(YabaTypography.bodyLarge)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surfaceElevated))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                    .task(id: query) {
+                        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard clean.count >= 2 else {
+                            results = []
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        guard !Task.isCancelled else { return }
+                        isSearching = true
+                        defer { isSearching = false }
+                        let coord = store.hasGpsFix ? store.captainCoordinate : GeoMath.baghdadCenter.coordinate
+                        results = (try? await store.apiClient.searchPlaces(
+                            SearchPlacesRequest(query: clean, cityId: 1, latitude: coord.latitude, longitude: coord.longitude, limit: 12)
+                        )) ?? []
+                    }
+
+                if isSearching {
+                    ProgressView().tint(CaptainColors.cream)
+                }
+
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(results) { place in
+                            Button {
+                                Task {
+                                    await store.setDestinationMode(
+                                        enabled: true,
+                                        zoneAr: place.nameAr,
+                                        zoneEn: place.nameEn ?? place.nameAr,
+                                        targetLat: place.latitude,
+                                        targetLng: place.longitude
+                                    )
+                                    dismiss()
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(place.nameAr)
+                                        .font(YabaTypography.titleSmallBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                    if let area = place.areaAr ?? place.districtNameAr {
+                                        Text("\(place.governorateNameAr) • \(area)")
+                                            .font(YabaTypography.labelSmall)
+                                            .foregroundColor(CaptainColors.textMuted)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(CaptainColors.surface.opacity(0.95)))
-            .overlay(Capsule().stroke(CaptainColors.cream.opacity(0.35), lineWidth: 1))
-            .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
+            .padding(16)
+            .background(CaptainColors.bgDeep.ignoresSafeArea())
+            .navigationTitle(language.tr("اتجاهي للبيت", "Toward Home Mode"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.tr("إغلاق", "Close")) { dismiss() }
+                }
+            }
         }
+        .environment(\.layoutDirection, language.layoutDirection)
     }
 }
 
