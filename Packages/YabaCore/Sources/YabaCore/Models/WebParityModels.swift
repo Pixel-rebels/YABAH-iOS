@@ -12,7 +12,7 @@ public struct InAppBroadcastBanner: Codable, Sendable, Equatable {
         textAr: String = "",
         textEn: String = "",
         level: String = "info",
-        actionRoute: String? = nullString
+        actionRoute: String? = nil
     ) {
         self.enabled = enabled
         self.textAr = textAr
@@ -20,8 +20,6 @@ public struct InAppBroadcastBanner: Codable, Sendable, Equatable {
         self.level = level
         self.actionRoute = actionRoute
     }
-
-    private static let nullString: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case enabled
