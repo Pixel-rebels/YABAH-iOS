@@ -166,70 +166,7 @@ struct CaptainSubscriptionView: View {
 
                     // Step 2: Transfer to Number (Screens 20, 21, 22)
                     stepHeader(number: "2", title: language.tr("حوّل إلى رقم الحوالة", "Transfer to Account Number"))
-
-                    let transferNumberText = transferNumber ?? language.tr("جاري التحميل من السيرفر...", "Loading from server...")
-                    let amountDueText: String? = fallbackPrice > 0
-                        ? language.tr(
-                            "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
-                            "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
-                        )
-                        : nil
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "wallet.bifold.fill")
-                                .foregroundColor(CaptainColors.cream)
-                            Text(language.tr("رقم الحوالة", "Transfer Number"))
-                                .font(YabaTypography.titleSmallExtraBold)
-                                .foregroundColor(CaptainColors.textPrimary)
-                        }
-
-                        HStack {
-                            Text(transferNumberText)
-                                .font(YabaTypography.font(size: transferNumber == nil ? 14 : 22, weight: .bold))
-                                .foregroundColor(transferNumber == nil ? CaptainColors.textMuted : CaptainColors.cream)
-                                .environment(\.layoutDirection, .leftToRight)
-                                .yabaTabularNumerals()
-
-                            Spacer()
-
-                            if let transferNumber {
-                                Button {
-                                    UIPasteboard.general.string = transferNumber
-                                    CaptainSoundManager.shared.playInteractiveTap()
-                                    store.showToast(language.tr("تم نسخ رقم الحوالة ✓", "Transfer number copied ✓"))
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "doc.on.doc")
-                                        Text(language.tr("نسخ", "Copy"))
-                                    }
-                                    .font(YabaTypography.titleSmallExtraBold)
-                                    .foregroundColor(CaptainColors.creamDarkInk)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 40)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
-                                }
-                            } else {
-                                Button(language.tr("تحديث", "Retry")) {
-                                    Task { await store.refreshSubscriptionPlans() }
-                                }
-                                .font(YabaTypography.labelLargeBold)
-                                .foregroundColor(CaptainColors.cream)
-                            }
-                        }
-                        .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.bgDeep))
-
-                        if let amountDueText {
-                            Text(amountDueText)
-                                .font(YabaTypography.titleSmallExtraBold)
-                                .foregroundColor(CaptainColors.textPrimary)
-                                .yabaTabularNumerals()
-                        }
-                    }
-                    .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CaptainColors.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(CaptainColors.cream, lineWidth: 1.4))
+                    transferNumberCard(transferNumber: transferNumber, fallbackPrice: fallbackPrice)
 
                     // Step 3: Upload Receipt & Submit (Screen 22)
                     stepHeader(number: "3", title: language.tr("ارفع الوصل وأرسل", "Upload Receipt & Send"))
@@ -430,6 +367,73 @@ struct CaptainSubscriptionView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func transferNumberCard(transferNumber: String?, fallbackPrice: Int) -> some View {
+        let transferNumberText = transferNumber ?? language.tr("جاري التحميل من السيرفر...", "Loading from server...")
+        let amountDueText: String? = fallbackPrice > 0
+            ? language.tr(
+                "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
+                "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
+            )
+            : nil
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "wallet.bifold.fill")
+                    .foregroundColor(CaptainColors.cream)
+                Text(language.tr("رقم الحوالة", "Transfer Number"))
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+            }
+
+            HStack {
+                Text(transferNumberText)
+                    .font(YabaTypography.font(size: transferNumber == nil ? 14 : 22, weight: .bold))
+                    .foregroundColor(transferNumber == nil ? CaptainColors.textMuted : CaptainColors.cream)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .yabaTabularNumerals()
+
+                Spacer()
+
+                if let transferNumber {
+                    Button {
+                        UIPasteboard.general.string = transferNumber
+                        CaptainSoundManager.shared.playInteractiveTap()
+                        store.showToast(language.tr("تم نسخ رقم الحوالة ✓", "Transfer number copied ✓"))
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.on.doc")
+                            Text(language.tr("نسخ", "Copy"))
+                        }
+                        .font(YabaTypography.titleSmallExtraBold)
+                        .foregroundColor(CaptainColors.creamDarkInk)
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                    }
+                } else {
+                    Button(language.tr("تحديث", "Retry")) {
+                        Task { await store.refreshSubscriptionPlans() }
+                    }
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(CaptainColors.cream)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.bgDeep))
+
+            if let amountDueText {
+                Text(amountDueText)
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .foregroundColor(CaptainColors.textPrimary)
+                    .yabaTabularNumerals()
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CaptainColors.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(CaptainColors.cream, lineWidth: 1.4))
     }
 
     private func effectiveSubPrice(base: Int) -> Int {
