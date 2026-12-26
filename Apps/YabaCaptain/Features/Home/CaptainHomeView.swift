@@ -1885,9 +1885,11 @@ private struct CaptainArrivalWaitBannerView: View {
 
 private struct CaptainTripChatSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
     @State private var draft = ""
+    @State private var callError: String?
 
     private var quickReplies: [String] {
         [
@@ -2032,20 +2034,31 @@ private struct CaptainTripChatSheet: View {
                     Button(language.tr("إغلاق", "Close")) { dismiss() }
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    if let rawPhone = store.activeTrip?.contactPhoneE164,
-                       !rawPhone.isEmpty,
-                       !rawPhone.contains("*") {
-                        let digits = rawPhone.filter { $0.isNumber || $0 == "+" }
-                        if let telUrl = URL(string: "tel://\(digits)") {
-                            Button {
-                                UIApplication.shared.open(telUrl)
-                            } label: {
-                                Image(systemName: "phone.fill")
+                    if let tripId = store.activeTrip?.tripId {
+                        Button {
+                            Task {
+                                callError = nil
+                                if let contact = try? await store.apiClient.fetchActiveTripContact(tripId: tripId),
+                                   contact.callAllowed,
+                                   let phone = contact.phoneNumber?.filter({ $0.isNumber || $0 == "+" }),
+                                   !phone.isEmpty,
+                                   let telUrl = URL(string: "tel://\(phone)") {
+                                    openURL(telUrl)
+                                } else {
+                                    callError = language.tr("رقم التواصل غير متاح لهذه الرحلة حالياً.", "Contact number unavailable.")
+                                }
                             }
-                            .accessibilityLabel(language.tr("اتصال", "Call"))
+                        } label: {
+                            Image(systemName: "phone.fill")
                         }
+                        .accessibilityLabel(language.tr("اتصال", "Call"))
                     }
                 }
+            }
+            .alert(language.tr("تنبيه الاتصال", "Call notice"), isPresented: Binding(get: { callError != nil }, set: { if !$0 { callError = nil } })) {
+                Button(language.tr("حسناً", "OK"), role: .cancel) {}
+            } message: {
+                Text(callError ?? "")
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
