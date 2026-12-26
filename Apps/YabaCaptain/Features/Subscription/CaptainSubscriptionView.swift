@@ -415,7 +415,7 @@ struct CaptainSubscriptionView: View {
                     }
                 } else {
                     Button(language.tr("تحديث", "Retry")) {
-                        Task { await store.refreshSubscriptionPlans() }
+                        Task { await store.loadSubscriptionData() }
                     }
                     .font(YabaTypography.labelLargeBold)
                     .foregroundColor(CaptainColors.cream)
