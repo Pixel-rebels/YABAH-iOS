@@ -220,22 +220,14 @@ struct CreateScheduledRideDialog: View {
             serverQuotedFareIqd = nil
             return
         }
-        let straight = GeoMath.distanceMeters(
-            lat1: pickupPoint.lat, lng1: pickupPoint.lng,
-            lat2: dropoffPoint.lat, lng2: dropoffPoint.lng
-        )
-        let req = FareQuoteRequest(
+        let req = QuoteFareRequest(
+            pickup: pickupPoint,
+            dropoff: dropoffPoint,
             cityId: 1,
-            pickupLat: pickupPoint.lat,
-            pickupLng: pickupPoint.lng,
-            dropoffLat: dropoffPoint.lat,
-            dropoffLng: dropoffPoint.lng,
-            distanceM: max(100, Int(straight * 1.28)),
-            durationS: max(60, Int((straight * 1.28) / 8.5)),
-            vehicleClass: vehicleClass
+            includeGeometry: false
         )
-        if let quote = try? await sessionStore.apiClient.quoteFare(req) {
-            let matched = quote.options.first(where: { $0.vehicleClass == vehicleClass })?.fareIqd ?? quote.fareIqd
+        if let quote = try? await sessionStore.apiClient.fetchFareQuote(request: req) {
+            let matched = quote.options.first(where: { $0.vehicleClass == vehicleClass })?.finalFareIqd ?? quote.estimatedFareIqd
             if matched > 0 {
                 serverQuotedFareIqd = matched
             }
