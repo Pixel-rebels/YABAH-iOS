@@ -880,6 +880,10 @@ struct CaptainAuthView: View {
         let client = store.apiClient
 
         do {
+            if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                return
+            }
             let caps = try await resolveVerifiedCapabilities()
 
             if !caps.phoneOtpEnabled {
@@ -961,6 +965,10 @@ struct CaptainAuthView: View {
         let client = store.apiClient
 
         do {
+            if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                return
+            }
             let caps = try await resolveVerifiedCapabilities()
 
             if !caps.phoneOtpEnabled {
@@ -1023,6 +1031,10 @@ struct CaptainAuthView: View {
         let client = store.apiClient
 
         do {
+            if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                return
+            }
             let caps = try await resolveVerifiedCapabilities()
             guard caps.phoneOtpEnabled else {
                 errorMessage = language.tr(

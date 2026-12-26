@@ -377,6 +377,8 @@ struct PromoCodesSheetView: View {
     @State private var isValidating = false
     @State private var statusError: String?
     @State private var copiedReferralCode = false
+    @State private var serverPromos: [ActivePromoItem] = []
+    @State private var isLoadingPromos = false
 
     var body: some View {
         NavigationStack {
@@ -467,42 +469,55 @@ struct PromoCodesSheetView: View {
                         .font(YabaTypography.titleSmallExtraBold)
                         .foregroundColor(palette.onSurface)
 
-                    ForEach(YabaPromoCoupon.baghdadDefaults) { coupon in
-                        let isActive = activePromoCode.caseInsensitiveCompare(coupon.code) == .orderedSame
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(coupon.code)
-                                    .font(YabaTypography.titleMediumExtraBold)
-                                    .foregroundColor(palette.accentText)
-                                Spacer()
-                                Text(coupon.localizedTitle(for: language))
-                                    .font(YabaTypography.labelLargeExtraBold)
-                                    .foregroundColor(YabaColors.successGreen)
-                            }
-                            Text(coupon.localizedSubtitle(for: language))
-                                .font(YabaTypography.bodySmall)
-                                .foregroundColor(palette.onSurfaceVariant)
+                    if isLoadingPromos {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    } else if serverPromos.isEmpty {
+                        Text(language.tr("لا توجد عروض نشطة حالياً — يمكنك إدخال كود خصم يدوياً أعلاه.", "No active server promos right now — enter a promo code above."))
+                            .font(YabaTypography.bodySmall)
+                            .foregroundColor(palette.onSurfaceVariant)
+                    } else {
+                        ForEach(serverPromos) { coupon in
+                            let isActive = activePromoCode.caseInsensitiveCompare(coupon.code) == .orderedSame
+                            let valueLabel = coupon.discountType == "percent"
+                                ? "\(coupon.discountValue)%"
+                                : BaghdadPeriodClock.formatIqd(coupon.discountValue, language: language)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(coupon.code)
+                                        .font(YabaTypography.titleMediumExtraBold)
+                                        .foregroundColor(palette.accentText)
+                                    Spacer()
+                                    Text(valueLabel)
+                                        .font(YabaTypography.labelLargeExtraBold)
+                                        .foregroundColor(YabaColors.successGreen)
+                                }
+                                Text(coupon.descriptionAr ?? coupon.titleAr)
+                                    .font(YabaTypography.bodySmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
 
-                            Button {
-                                codeInput = coupon.code
-                                Task { await applyCode(coupon.code) }
-                            } label: {
-                                Text(
-                                    isActive
-                                        ? language.tr("مفعّل حالياً ✓", "Active ✓")
-                                        : language.tr("استخدام هذا الرمز", "Use this code")
-                                )
-                                    .font(YabaTypography.labelLargeExtraBold)
-                                    .foregroundColor(isActive ? YabaColors.pureWhite : palette.accentText)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 40)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(isActive ? YabaColors.turquoise : palette.accentBg))
+                                Button {
+                                    codeInput = coupon.code
+                                    Task { await applyCode(coupon.code) }
+                                } label: {
+                                    Text(
+                                        isActive
+                                            ? language.tr("مفعّل حالياً ✓", "Active ✓")
+                                            : language.tr("استخدام هذا الرمز", "Use this code")
+                                    )
+                                        .font(YabaTypography.labelLargeExtraBold)
+                                        .foregroundColor(isActive ? YabaColors.pureWhite : palette.accentText)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 40)
+                                        .background(RoundedRectangle(cornerRadius: 10).fill(isActive ? YabaColors.turquoise : palette.accentBg))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
+                            .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(isActive ? YabaColors.turquoise : palette.outline, lineWidth: 1))
                         }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
-                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(isActive ? YabaColors.turquoise : palette.outline, lineWidth: 1))
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
@@ -517,6 +532,11 @@ struct PromoCodesSheetView: View {
             }
             .onAppear {
                 codeInput = activePromoCode
+            }
+            .task {
+                isLoadingPromos = true
+                serverPromos = await sessionStore.apiClient.fetchActivePromos()
+                isLoadingPromos = false
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)

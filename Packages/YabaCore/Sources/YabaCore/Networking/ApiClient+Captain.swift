@@ -1554,3 +1554,75 @@ private enum AnyCodableJSON: Decodable, Sendable {
         }
     }
 }
+
+
+public extension ApiClient {
+    func fetchCaptainDestinationMode(captainId: String) async -> CaptainDestinationModeState? {
+        struct Env: Decodable {
+            let mode: CaptainDestinationModeState?
+            let destinationMode: CaptainDestinationModeState?
+            enum CodingKeys: String, CodingKey {
+                case mode
+                case destinationMode = "destination_mode"
+            }
+        }
+        guard let data = try? await sendRawData(
+            path: YabaEndpoints.Parity.captainDestinationMode(captainId: captainId),
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: true
+        ) else { return nil }
+        if let env = try? JSONDecoder().decode(Env.self, from: data), let m = env.mode ?? env.destinationMode {
+            return m
+        }
+        return try? JSONDecoder().decode(CaptainDestinationModeState.self, from: data)
+    }
+
+    func updateCaptainDestinationMode(
+        captainId: String,
+        enabled: Bool,
+        targetLat: Double? = nil,
+        targetLng: Double? = nil,
+        labelAr: String? = nil,
+        labelEn: String? = nil
+    ) async throws -> CaptainDestinationModeState {
+        struct Req: Encodable {
+            let enabled: Bool
+            let targetLat: Double?
+            let targetLng: Double?
+            let labelAr: String?
+            let labelEn: String?
+            enum CodingKeys: String, CodingKey {
+                case enabled
+                case targetLat = "target_lat"
+                case targetLng = "target_lng"
+                case labelAr = "label_ar"
+                case labelEn = "label_en"
+            }
+        }
+        struct Env: Decodable {
+            let mode: CaptainDestinationModeState?
+            let destinationMode: CaptainDestinationModeState?
+            enum CodingKeys: String, CodingKey {
+                case mode
+                case destinationMode = "destination_mode"
+            }
+        }
+        let data = try await sendRawData(
+            path: YabaEndpoints.Parity.captainDestinationMode(captainId: captainId),
+            method: "PUT",
+            body: Req(
+                enabled: enabled,
+                targetLat: targetLat,
+                targetLng: targetLng,
+                labelAr: labelAr,
+                labelEn: labelEn
+            ),
+            requireUserToken: true
+        )
+        if let env = try? JSONDecoder().decode(Env.self, from: data), let m = env.mode ?? env.destinationMode {
+            return m
+        }
+        return try JSONDecoder().decode(CaptainDestinationModeState.self, from: data)
+    }
+}

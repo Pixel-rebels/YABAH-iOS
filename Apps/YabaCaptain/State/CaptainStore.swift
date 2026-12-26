@@ -70,6 +70,10 @@ final class CaptainStore: NSObject, ObservableObject {
     }
     @Published var dismissedRadarTripIds: Set<String> = []
     @Published var showYearCountdownBanner: Bool = true
+    @Published var broadcastBanner: InAppBroadcastBanner?
+    @Published var broadcastBannerDismissed: Bool = false
+    @Published var smartUpdatePolicy: SmartUpdatePolicyState?
+    @Published var serverDestinationMode: CaptainDestinationModeState = CaptainDestinationModeState()
     @Published var showMapAppearanceCard: Bool = false
     @Published var showRadarClassesSheet: Bool = false
     @Published var bottomSheetDetent: CaptainSheetDetent = .half
@@ -229,6 +233,7 @@ final class CaptainStore: NSObject, ObservableObject {
     let apiClient: ApiClient
     let realtimeClient: PhoenixWebSocketClient
     let chatRealtimeClient: TripChatRealtimeClient
+    let maintenanceRealtimeClient: AppMaintenanceRealtimeClient
 
     private var locationManager: CLLocationManager?
     private var radarPollingTask: Task<Void, Never>?
@@ -237,6 +242,7 @@ final class CaptainStore: NSObject, ObservableObject {
     private var heartbeatTask: Task<Void, Never>?
     private var tripRealtimeTask: Task<Void, Never>?
     private var tripChatRealtimeTask: Task<Void, Never>?
+    private var maintenanceWatchTask: Task<Void, Never>?
     private var isBootstrapping = false
     private var isUpdatingLocation = false
     private var lastStatusRefreshAt: Date?
@@ -259,6 +265,7 @@ final class CaptainStore: NSObject, ObservableObject {
             config: cfg,
             authInterceptor: client.authInterceptor
         )
+        self.maintenanceRealtimeClient = AppMaintenanceRealtimeClient(config: cfg)
         super.init()
     }
 
@@ -283,6 +290,7 @@ final class CaptainStore: NSObject, ObservableObject {
         isBootstrapping = true
         defer { isBootstrapping = false }
         rootGate = .splash
+        startMaintenanceMonitor()
 
         async let maintTask: AppMaintenanceStatus? = try? apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode)
         async let outcomeTask: SessionRestoreOutcome = apiClient.restoreOrVerifySession()
@@ -357,6 +365,7 @@ final class CaptainStore: NSObject, ObservableObject {
         requestPushAuthorizationIfNeeded()
         startPresenceHeartbeatLoop()
         await refreshAllCoreData()
+        await refreshWebsiteParityConfigs(captainId: session.userId)
         startRadarLoop()
 
         await loadDocuments()
@@ -1766,6 +1775,68 @@ final class CaptainStore: NSObject, ObservableObject {
         }
     }
 
+    func refreshWebsiteParityConfigs(captainId: String) async {
+        if let banner = await apiClient.fetchInAppBroadcastBanner() {
+            broadcastBanner = banner
+            broadcastBannerDismissed = false
+        }
+        if let update = await apiClient.checkSmartAppUpdate(
+            installedVersionCode: config.versionCode,
+            hasActiveTrip: activeTrip != nil
+        ) {
+            smartUpdatePolicy = update
+        }
+        if let mode = await apiClient.fetchCaptainDestinationMode(captainId: captainId) {
+            serverDestinationMode = mode
+            returnHomeUsageCount = mode.remainingUses
+            returnToHomeEnabled = mode.enabled
+            if let label = mode.labelAr, !label.isEmpty {
+                returnHomeDestinationZone = label
+            }
+        }
+        _ = try? await apiClient.fetchMapConfig()
+    }
+
+    private func startMaintenanceMonitor() {
+        maintenanceWatchTask?.cancel()
+        maintenanceWatchTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await maintenanceRealtimeClient.watchMaintenance()
+            for await event in stream {
+                if case .maintenanceChanged = event {
+                    await self.refreshMaintenanceOnForeground()
+                }
+            }
+        }
+    }
+
+    func handleIncomingPush(userInfo: [AnyHashable: Any], opened: Bool, appState: String) async {
+        let notificationId = (userInfo["notification_id"] as? String) ?? (userInfo["message_id"] as? String)
+        let savedDeviceId = UserDefaults.standard.string(forKey: pushDeviceIdKey)
+        if let notificationId, !notificationId.isEmpty {
+            try? await apiClient.ackPushDelivery(
+                AckPushDeliveryRequest(
+                    notificationId: notificationId,
+                    deviceId: savedDeviceId,
+                    appState: appState,
+                    displayed: true,
+                    opened: opened
+                )
+            )
+        }
+        guard opened else { return }
+        let type = (userInfo["type"] as? String)?.lowercased() ?? ""
+        if type.contains("sub") {
+            activeDestination = .subscriptions
+        } else if type.contains("vip") {
+            showVipHubSheet = true
+        } else if type.contains("support") {
+            activeDestination = .portalAndDocs
+        } else {
+            await refreshAllCoreData()
+        }
+    }
+
     func refreshMaintenanceOnForeground() async {
         if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode),
            maint.isActive || maint.updateRequired {
@@ -1811,18 +1882,40 @@ final class CaptainStore: NSObject, ObservableObject {
         let clean = zone.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else {
             returnToHomeEnabled = false
+            if let uid = currentSession?.userId {
+                Task { _ = try? await apiClient.updateCaptainDestinationMode(captainId: uid, enabled: false) }
+            }
             return
         }
-        if !returnToHomeEnabled {
-            guard returnHomeUsageCount > 0 else {
-                showToast(language.tr("انتهت محاولات اتجاهي للبيت لهذا اليوم", "Daily Heading Home uses exhausted"), isError: true)
-                return
-            }
-            returnHomeUsageCount = max(0, returnHomeUsageCount - 1)
+        let nextEnabled = !returnToHomeEnabled
+        if nextEnabled && returnHomeUsageCount <= 0 {
+            showToast(language.tr("انتهت محاولات اتجاهي للبيت لهذا اليوم", "Daily Heading Home uses exhausted"), isError: true)
+            return
+        }
+        guard let uid = currentSession?.userId else {
+            returnToHomeEnabled = nextEnabled
             returnHomeDestinationZone = clean
-            returnToHomeEnabled = true
-        } else {
-            returnToHomeEnabled = false
+            return
+        }
+        Task {
+            do {
+                let updated = try await apiClient.updateCaptainDestinationMode(
+                    captainId: uid,
+                    enabled: nextEnabled,
+                    labelAr: clean,
+                    labelEn: clean
+                )
+                serverDestinationMode = updated
+                returnHomeUsageCount = updated.remainingUses
+                returnToHomeEnabled = updated.enabled
+                returnHomeDestinationZone = updated.labelAr ?? clean
+            } catch {
+                if nextEnabled {
+                    returnHomeUsageCount = max(0, returnHomeUsageCount - 1)
+                }
+                returnHomeDestinationZone = clean
+                returnToHomeEnabled = nextEnabled
+            }
         }
     }
 

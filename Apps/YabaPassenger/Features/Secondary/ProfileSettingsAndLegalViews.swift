@@ -273,56 +273,54 @@ struct ProfileSettingsAndLegalView: View {
                     .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
 
-                    // Favorite Captains Card (DEV `YabahUserProfileScreen` vc23)
-                    if sessionStore.config.environment == .dev {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(language.tr("كباتني المفضلين", "Favorite Captains"))
-                                .font(YabaTypography.titleSmallExtraBold)
+                    // Favorite Captains Card
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(language.tr("كباتني المفضلين", "Favorite Captains"))
+                            .font(YabaTypography.titleSmallExtraBold)
 
-                            if favoriteCaptains.isEmpty {
-                                Text(
-                                    language.tr(
-                                        "لم تقم بإضافة أي كابتن إلى المفضلة بعد (يمكنك إضافتهم عند تقييم الرحلة 5 نجوم).",
-                                        "No favorite captains yet (you can add them when rating a ride 5 stars)."
-                                    )
+                        if favoriteCaptains.isEmpty {
+                            Text(
+                                language.tr(
+                                    "لم تقم بإضافة أي كابتن إلى المفضلة بعد (يمكنك إضافتهم عند تقييم الرحلة 5 نجوم).",
+                                    "No favorite captains yet (you can add them when rating a ride 5 stars)."
                                 )
-                                    .font(YabaTypography.bodySmall)
-                                    .foregroundColor(palette.onSurfaceVariant)
-                            } else {
-                                ForEach(favoriteCaptains) { cap in
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(cap.captainName)
-                                                .font(YabaTypography.titleSmallBold)
-                                            if let model = cap.vehicleModel {
-                                                Text("\(model) • \(cap.plateNumber ?? "")")
-                                                    .font(YabaTypography.labelSmall)
-                                                    .foregroundColor(palette.onSurfaceVariant)
-                                            }
+                            )
+                                .font(YabaTypography.bodySmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                        } else {
+                            ForEach(favoriteCaptains) { cap in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(cap.captainName)
+                                            .font(YabaTypography.titleSmallBold)
+                                        if let model = cap.vehicleModel {
+                                            Text("\(model) • \(cap.plateNumber ?? "")")
+                                                .font(YabaTypography.labelSmall)
+                                                .foregroundColor(palette.onSurfaceVariant)
                                         }
-                                        Spacer()
-                                        Button {
-                                            Task {
-                                                if let uid = session?.userId {
-                                                    try? await sessionStore.apiClient.removeFavoriteCaptain(passengerId: uid, captainId: cap.captainId)
-                                                    favoriteCaptains.removeAll { $0.captainId == cap.captainId }
-                                                }
-                                            }
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .foregroundColor(YabaColors.dangerRed)
-                                        }
-                                        .buttonStyle(.plain)
                                     }
-                                    .padding(10)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
+                                    Spacer()
+                                    Button {
+                                        Task {
+                                            if let uid = session?.userId {
+                                                try? await sessionStore.apiClient.removeFavoriteCaptain(passengerId: uid, captainId: cap.captainId)
+                                                favoriteCaptains.removeAll { $0.captainId == cap.captainId }
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .foregroundColor(YabaColors.dangerRed)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceVariant))
                             }
                         }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
-                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
                     }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
 
                     // Legal, Rules & Delete Account Card
                     VStack(spacing: 0) {
@@ -371,7 +369,7 @@ struct ProfileSettingsAndLegalView: View {
             .task {
                 phoneStatus = try? await sessionStore.apiClient.fetchPhoneVerificationStatus()
                 linkPhoneInput = session?.phoneE164 ?? ""
-                if let uid = session?.userId, sessionStore.config.environment == .dev {
+                if let uid = session?.userId {
                     favoriteCaptains = (try? await sessionStore.apiClient.fetchFavoriteCaptains(passengerId: uid)) ?? []
                 }
             }

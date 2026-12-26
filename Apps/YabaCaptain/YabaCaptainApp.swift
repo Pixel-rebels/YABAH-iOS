@@ -68,7 +68,17 @@ final class YabaCaptainAppDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        let userInfo = notification.request.content.userInfo
+        await captainStore?.handleIncomingPush(userInfo: userInfo, opened: false, appState: "foreground")
+        return [.banner, .sound, .badge]
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let userInfo = response.notification.request.content.userInfo
+        await captainStore?.handleIncomingPush(userInfo: userInfo, opened: true, appState: "background")
     }
 }
 

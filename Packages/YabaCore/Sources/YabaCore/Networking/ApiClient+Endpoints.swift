@@ -971,8 +971,161 @@ public extension ApiClient {
         try await send(
             path: YabaEndpoints.Places.geoResolve,
             method: "POST",
-            body: GeoResolveRequest(latitude: lat, longitude: lng, appType: "passenger", accuracyM: accuracyM, isMock: false),
+            body: GeoResolveRequest(latitude: lat, longitude: lng, appType: config.appTarget.rawValue, accuracyM: accuracyM, isMock: false),
             requireUserToken: false
+        )
+    }
+
+    func fetchInAppBroadcastBanner() async -> InAppBroadcastBanner? {
+        struct SettingRow: Decodable {
+            let value: InAppBroadcastBanner?
+        }
+        guard let rows: [SettingRow] = try? await send(
+            path: YabaEndpoints.Parity.appSettingsBroadcast,
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: false
+        ) else { return nil }
+        return rows.first?.value
+    }
+
+    func fetchEnable3dVehiclesSetting() async -> Bool? {
+        struct BoolSettingRow: Decodable {
+            let value: Bool?
+        }
+        guard let rows: [BoolSettingRow] = try? await send(
+            path: YabaEndpoints.Parity.appSettings3dVehicles,
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: false
+        ) else { return nil }
+        return rows.first?.value
+    }
+
+    func fetchActivePromos() async -> [ActivePromoItem] {
+        struct Req: Encodable {
+            let action = YabaEndpoints.Trips.Action.listActivePromos.rawValue
+        }
+        struct Env: Decodable {
+            let ok: Bool?
+            let promos: [ActivePromoItem]?
+        }
+        guard let res: Env = try? await send(
+            path: YabaEndpoints.Trips.taxiTrips,
+            method: "POST",
+            body: Req(),
+            requireUserToken: true
+        ) else { return [] }
+        return res.promos ?? []
+    }
+
+    func checkSmartAppUpdate(installedVersionCode: Int, hasActiveTrip: Bool) async -> SmartUpdatePolicyState? {
+        struct UpdateCheckBody: Encodable {
+            let appType: String
+            let platform = "ios"
+            let installedVersionCode: Int
+            let hasActiveTrip: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case appType = "app_type"
+                case platform
+                case installedVersionCode = "installed_version_code"
+                case hasActiveTrip = "has_active_trip"
+            }
+        }
+        struct UpdateCheckResponse: Decodable {
+            let decision: String?
+            let latestVersionCode: Int?
+            let latestVersionName: String?
+            let minSupportedVersionCode: Int?
+            let storeUrl: String?
+            let releaseNotesAr: String?
+            let releaseNotesEn: String?
+            let deferredBannerAr: String?
+
+            enum CodingKeys: String, CodingKey {
+                case decision
+                case latestVersionCode = "latest_version_code"
+                case latestVersionName = "latest_version_name"
+                case minSupportedVersionCode = "min_supported_version_code"
+                case storeUrl = "store_url"
+                case releaseNotesAr = "release_notes_ar"
+                case releaseNotesEn = "release_notes_en"
+                case deferredBannerAr = "deferred_banner_ar"
+            }
+        }
+
+        if let res: UpdateCheckResponse = try? await send(
+            path: YabaEndpoints.Parity.appUpdateCheck,
+            method: "POST",
+            body: UpdateCheckBody(
+                appType: config.appTarget.rawValue,
+                installedVersionCode: installedVersionCode,
+                hasActiveTrip: hasActiveTrip
+            ),
+            requireUserToken: false
+        ) {
+            let decision = SmartUpdateDecision(rawValue: res.decision ?? "") ?? .noUpdate
+            return SmartUpdatePolicyState(
+                decision: decision,
+                installedVersionCode: installedVersionCode,
+                latestVersionCode: max(1, res.latestVersionCode ?? installedVersionCode),
+                latestVersionName: res.latestVersionName ?? "",
+                minSupportedVersionCode: max(1, res.minSupportedVersionCode ?? 1),
+                storeUrl: res.storeUrl,
+                releaseNotesAr: res.releaseNotesAr ?? "",
+                releaseNotesEn: res.releaseNotesEn ?? "",
+                deferredBannerAr: res.deferredBannerAr ?? ""
+            )
+        }
+
+        struct PolicyRow: Decodable {
+            let latestVersionCode: Int?
+            let latestVersionName: String?
+            let minSupportedVersionCode: Int?
+            let storeUrl: String?
+            let releaseNotesAr: String?
+            let releaseNotesEn: String?
+            let deferredBannerAr: String?
+
+            enum CodingKeys: String, CodingKey {
+                case latestVersionCode = "latest_version_code"
+                case latestVersionName = "latest_version_name"
+                case minSupportedVersionCode = "min_supported_version_code"
+                case storeUrl = "store_url"
+                case releaseNotesAr = "release_notes_ar"
+                case releaseNotesEn = "release_notes_en"
+                case deferredBannerAr = "deferred_banner_ar"
+            }
+        }
+        guard let rows: [PolicyRow] = try? await send(
+            path: YabaEndpoints.Parity.appUpdatePolicies(appType: config.appTarget.rawValue),
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: false
+        ), let row = rows.first else {
+            return nil
+        }
+        let minCode = max(1, row.minSupportedVersionCode ?? 1)
+        let latestCode = max(1, row.latestVersionCode ?? installedVersionCode)
+        let decision: SmartUpdateDecision
+        if installedVersionCode < minCode {
+            decision = hasActiveTrip ? .deferredUpdate : .requiredUpdate
+        } else if installedVersionCode < latestCode {
+            decision = .optionalUpdate
+        } else {
+            decision = .noUpdate
+        }
+        return SmartUpdatePolicyState(
+            decision: decision,
+            installedVersionCode: installedVersionCode,
+            latestVersionCode: latestCode,
+            latestVersionName: row.latestVersionName ?? "",
+            minSupportedVersionCode: minCode,
+            storeUrl: row.storeUrl,
+            releaseNotesAr: row.releaseNotesAr ?? "",
+            releaseNotesEn: row.releaseNotesEn ?? "",
+            deferredBannerAr: row.deferredBannerAr ?? ""
         )
     }
 

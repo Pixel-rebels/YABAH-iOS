@@ -299,6 +299,10 @@ final class PassengerSessionStore: ObservableObject {
     @Published var hasProtectedActiveTrip: Bool = false
     @Published var pendingDeepLink: PassengerPushDeepLink?
     @Published var isMapboxTokenReady: Bool = false
+    @Published var enable3dVehicles: Bool = true
+    @Published var broadcastBanner: InAppBroadcastBanner?
+    @Published var broadcastBannerDismissed: Bool = false
+    @Published var smartUpdatePolicy: SmartUpdatePolicyState?
     @Published var showCompleteProfileSheet: Bool = false
 
     @Published var interactiveSoundsEnabled: Bool {
@@ -381,6 +385,7 @@ final class PassengerSessionStore: ObservableObject {
     func bootstrap() async {
         Task { await placesSearchService.preload() }
         Task { await refreshRemoteMapTokenIfMissing() }
+        Task { await refreshWebsiteParityConfigs() }
         startMaintenanceMonitor()
         await restoreSession()
     }
@@ -456,6 +461,7 @@ final class PassengerSessionStore: ObservableObject {
             return
         }
         Task { await refreshRemoteMapTokenIfMissing() }
+        Task { await refreshWebsiteParityConfigs() }
         gateState = .authenticated(session)
         startPresenceHeartbeat()
 
@@ -516,6 +522,22 @@ final class PassengerSessionStore: ObservableObject {
             isMapboxTokenReady = true
         }
         #endif
+    }
+
+    func refreshWebsiteParityConfigs() async {
+        if let banner = await apiClient.fetchInAppBroadcastBanner() {
+            broadcastBanner = banner
+            broadcastBannerDismissed = false
+        }
+        if let flag3d = await apiClient.fetchEnable3dVehiclesSetting() {
+            enable3dVehicles = flag3d
+        }
+        if let update = await apiClient.checkSmartAppUpdate(
+            installedVersionCode: config.versionCode,
+            hasActiveTrip: hasProtectedActiveTrip
+        ) {
+            smartUpdatePolicy = update
+        }
     }
 
     func refreshMaintenanceStatus() async {
@@ -638,7 +660,7 @@ final class PassengerSessionStore: ObservableObject {
     }
 
     func startPresenceHeartbeat() {
-        guard config.environment == .dev, currentSession != nil else { return }
+        guard currentSession != nil else { return }
         presenceHeartbeatTask?.cancel()
         presenceHeartbeatTask = Task { @MainActor [weak self] in
             var intervalSeconds: TimeInterval = 30
@@ -660,7 +682,7 @@ final class PassengerSessionStore: ObservableObject {
     func stopPresenceHeartbeat(reason: String = "backgrounded", loggedOut: Bool = false) async {
         presenceHeartbeatTask?.cancel()
         presenceHeartbeatTask = nil
-        guard config.environment == .dev, currentSession != nil else { return }
+        guard currentSession != nil else { return }
         await apiClient.sendPresenceDisconnect(reason: reason, loggedOut: loggedOut)
     }
 

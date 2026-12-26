@@ -356,13 +356,27 @@ struct CaptainHomeView: View {
 
     @ViewBuilder
     private var infoBannerRow: some View {
-        if store.showYearCountdownBanner && CaptainYearCountdownBanner.isBefore2027() {
-            CaptainYearCountdownBanner {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    store.showYearCountdownBanner = false
-                }
+        VStack(spacing: 6) {
+            if !store.broadcastBannerDismissed {
+                YabaBroadcastBannerView(
+                    banner: store.broadcastBanner,
+                    onAction: { route in
+                        let r = route.lowercased()
+                        if r.contains("vip") { store.showVipHubSheet = true }
+                        else if r.contains("sub") { store.activeDestination = .subscriptions }
+                        else if r.contains("earn") { store.activeDestination = .earnings }
+                    },
+                    onDismiss: { store.broadcastBannerDismissed = true }
+                )
             }
-        } else {
+
+            if let uid = store.currentSession?.userId {
+                NewYearCampaignBannerView(
+                    apiClient: store.apiClient,
+                    refreshKey: uid
+                )
+            }
+
             HStack(spacing: 8) {
                 Circle()
                     .fill(CaptainColors.greenBright)

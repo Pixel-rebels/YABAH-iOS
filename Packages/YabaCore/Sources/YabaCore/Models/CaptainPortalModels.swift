@@ -442,7 +442,7 @@ public struct CaptainTrialInfo: Codable, Sendable, Equatable {
     public init(
         startedAtIso: String? = nil,
         endsAtIso: String? = nil,
-        days: Int = 14,
+        days: Int = 7,
         serverDaysLeft: Int = 0,
         isRunning: Bool = false
     ) {
@@ -465,7 +465,7 @@ public struct CaptainTrialInfo: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.startedAtIso = c.decodeNonBlankStringIfPresent(forKey: .startedAt)
         self.endsAtIso = c.decodeNonBlankStringIfPresent(forKey: .endsAt)
-        self.days = max(1, c.decodeFlexibleIntIfPresent(forKey: .days) ?? 14)
+        self.days = max(1, c.decodeFlexibleIntIfPresent(forKey: .days) ?? 7)
         self.serverDaysLeft = max(0, c.decodeFlexibleIntIfPresent(forKey: .daysLeft) ?? 0)
         self.isRunning = c.decodeFlexibleBoolIfPresent(forKey: .isRunning) ?? false
     }
@@ -505,7 +505,7 @@ public enum CaptainSubscriptionRules {
            ["trial", "active"].contains(sub.status.lowercased()) {
             let isTrial = sub.status.lowercased() == "trial" || (sub.planId == nil && trial != nullIfNil(trial))
             if isTrial {
-                let total = max(1, trial?.days ?? 14)
+                let total = max(1, trial?.days ?? 7)
                 let start = BaghdadPeriodClock.parseIsoDate(trial?.startedAtIso)
                     ?? ends.addingTimeInterval(-TimeInterval(total) * 86_400.0)
                 let span = max(1.0, ends.timeIntervalSince(start))

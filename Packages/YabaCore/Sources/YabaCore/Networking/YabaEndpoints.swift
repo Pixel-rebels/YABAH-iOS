@@ -91,6 +91,7 @@ public enum YabaEndpoints {
             case tripHistory = "trip_history"
             case searchHeartbeat = "search_heartbeat"
             case previewPromo = "preview_promo"
+            case listActivePromos = "list_active_promos"
             case convertRoundTripToOneWay = "convert_round_trip_to_one_way"
 
             // Scheduled rides
@@ -310,6 +311,29 @@ public enum YabaEndpoints {
             case reportLostItem = "report_lost_item"
             case listLostItems = "list_lost_items"
             case updateLostItemStatus = "update_lost_item_status"
+        }
+    }
+
+    // MARK: - 10. Website Parity (Broadcast Banner, Smart Updates, Campaigns, Destination Mode)
+    public enum Parity {
+        public static let appSettingsBroadcast = "rest/v1/app_settings?select=value&key=eq.in_app_broadcast_banner"
+        public static let appSettings3dVehicles = "rest/v1/app_settings?select=value&key=eq.enable_3d_vehicles"
+        public static let appUpdateCheck = "api/v1/app/update-check"
+
+        public static func appUpdatePolicies(appType: String) -> String {
+            "rest/v1/app_update_policies?app_type=eq.\(YabaEndpoints.sanitizedQueryValue(appType))&is_active=eq.true&order=updated_at.desc&limit=1"
+        }
+
+        public static let campaignTime = "campaign/time"
+        public static func campaignConfig(appType: String) -> String {
+            "campaign/config?app_type=\(YabaEndpoints.sanitizedQueryValue(appType))"
+        }
+        public static let campaignAuthorize = "campaign/authorize"
+        public static func campaignEvent(_ event: String) -> String {
+            "campaign/\(YabaEndpoints.sanitizedQueryValue(event))"
+        }
+        public static func captainDestinationMode(captainId: String) -> String {
+            "captains/\(YabaEndpoints.sanitizedUUID(captainId))/destination-mode"
         }
     }
 }

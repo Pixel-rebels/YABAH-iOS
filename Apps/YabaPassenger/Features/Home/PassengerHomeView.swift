@@ -309,6 +309,27 @@ struct PassengerHomeView: View {
                 VStack(spacing: 8) {
                     topHeaderBar(isRTL: isRTL)
 
+                    if !sessionStore.broadcastBannerDismissed {
+                        YabaBroadcastBannerView(
+                            banner: sessionStore.broadcastBanner,
+                            onAction: { route in
+                                let r = route.lowercased()
+                                if r.contains("vip") { presentedRoute = .vipHub }
+                                else if r.contains("wallet") { presentedRoute = .wallet }
+                                else if r.contains("promo") { presentedRoute = .promos }
+                                else if r.contains("support") { presentedRoute = .support }
+                            },
+                            onDismiss: { sessionStore.broadcastBannerDismissed = true }
+                        )
+                    }
+
+                    if let uid = sessionStore.currentSession?.userId {
+                        NewYearCampaignBannerView(
+                            apiClient: sessionStore.apiClient,
+                            refreshKey: uid
+                        )
+                    }
+
                     if let route = routePayload, activeTrip == nil, bookingStep != .plan, mapPickTarget == nil {
                         routeTrafficStatusBar(route: route)
                     }
@@ -3696,6 +3717,9 @@ struct PassengerHomeView: View {
 
     private func refreshEnforcementAndMeta() async {
         let userId = sessionStore.currentSession?.userId ?? ""
+        if let riderStatus = try? await sessionStore.apiClient.fetchRiderServiceStatus(), !riderStatus.pricingEnabled {
+            serviceAreaAlertMessage = language.tr("طلب المشاوير متوقف مؤقتاً حالياً.", "Ride requests are paused right now.")
+        }
         do {
             let wallet = try await sessionStore.apiClient.fetchWalletSummary(limit: 5)
             walletBalanceIqd = wallet.wallet.balanceIqd

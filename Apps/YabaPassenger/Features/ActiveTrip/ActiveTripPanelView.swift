@@ -208,22 +208,20 @@ struct ActiveTripPanelView: View {
                 // Step7 Quick Chat + Safety + Family Share + Round-Trip Controls
                 if trip.tripMode == "round_trip" {
                     roundTripTurnaroundBanner()
-                    if sessionStore.config.environment == .dev {
-                        Button {
-                            showConvertOneWayConfirm = true
-                        } label: {
-                            Label(
-                                language.tr("إنهاء الرحلة كذهاب فقط", "End as one-way trip"),
-                                systemImage: "arrow.uturn.left.circle"
-                            )
-                            .font(YabaTypography.labelLargeBold)
-                            .foregroundColor(YabaColors.historicGold)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(YabaColors.sandBeigeLight))
-                        }
-                        .buttonStyle(.plain)
+                    Button {
+                        showConvertOneWayConfirm = true
+                    } label: {
+                        Label(
+                            language.tr("إنهاء الرحلة كذهاب فقط", "End as one-way trip"),
+                            systemImage: "arrow.uturn.left.circle"
+                        )
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(YabaColors.historicGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(YabaColors.sandBeigeLight))
                     }
+                    .buttonStyle(.plain)
                 }
                 familyShareStripButton(isRTL: isRTL)
                 inTripQuickChatCard()
@@ -346,10 +344,8 @@ struct ActiveTripPanelView: View {
             Button(language.tr("مشاركة الرحلة / زر الأمان", "Share ride / Safety")) {
                 showSafetyDialog = true
             }
-            if sessionStore.config.environment == .dev {
-                Button(language.tr("طوارئ SOS (إنهاء فوري)", "Emergency SOS"), role: .destructive) {
-                    showEmergencyConfirm = true
-                }
+            Button(language.tr("طوارئ SOS (إنهاء فوري)", "Emergency SOS"), role: .destructive) {
+                showEmergencyConfirm = true
             }
             Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
         }
@@ -1718,7 +1714,7 @@ struct TripRatingCardView: View {
                 }
             }
 
-            if stars == 5 && sessionStore.config.environment == .dev {
+            if stars == 5 {
                 Toggle(isOn: $addFavoriteCaptain) {
                     Label(language.tr("إضافة الكابتن إلى المفضلة", "Add captain to favorites"), systemImage: "heart.fill")
                         .font(YabaTypography.bodySmallBold)

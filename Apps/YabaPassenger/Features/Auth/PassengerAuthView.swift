@@ -1058,6 +1058,10 @@ struct PassengerAuthView: View {
         defer { isLoading = false }
 
         do {
+            if let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                return
+            }
             let caps = try await resolveVerifiedCapabilities()
 
             if !caps.phoneOtpEnabled {
@@ -1132,6 +1136,10 @@ struct PassengerAuthView: View {
         defer { isLoading = false }
 
         do {
+            if let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                return
+            }
             let caps = try await resolveVerifiedCapabilities()
 
             if !caps.phoneOtpEnabled {

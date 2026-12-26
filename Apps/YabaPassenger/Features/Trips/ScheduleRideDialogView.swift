@@ -23,6 +23,7 @@ struct CreateScheduledRideDialog: View {
     @State private var notes: String = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var serverQuotedFareIqd: Int?
 
     private let baghdadTimeZone = TimeZone(identifier: "Asia/Baghdad") ?? TimeZone(secondsFromGMT: 3 * 3600) ?? .current
 
@@ -207,11 +208,44 @@ struct CreateScheduledRideDialog: View {
                     YabaBackButton { dismiss() }
                 }
             }
+            .task(id: "\(dropoffPoint?.lat ?? 0):\(dropoffPoint?.lng ?? 0):\(vehicleClass)") {
+                await refreshServerFareQuote()
+            }
         }
         .environment(\.layoutDirection, language.layoutDirection)
     }
 
+    private func refreshServerFareQuote() async {
+        guard let dropoffPoint else {
+            serverQuotedFareIqd = nil
+            return
+        }
+        let straight = GeoMath.distanceMeters(
+            lat1: pickupPoint.lat, lng1: pickupPoint.lng,
+            lat2: dropoffPoint.lat, lng2: dropoffPoint.lng
+        )
+        let req = FareQuoteRequest(
+            cityId: 1,
+            pickupLat: pickupPoint.lat,
+            pickupLng: pickupPoint.lng,
+            dropoffLat: dropoffPoint.lat,
+            dropoffLng: dropoffPoint.lng,
+            distanceM: max(100, Int(straight * 1.28)),
+            durationS: max(60, Int((straight * 1.28) / 8.5)),
+            vehicleClass: vehicleClass
+        )
+        if let quote = try? await sessionStore.apiClient.quoteFare(req) {
+            let matched = quote.options.first(where: { $0.vehicleClass == vehicleClass })?.fareIqd ?? quote.fareIqd
+            if matched > 0 {
+                serverQuotedFareIqd = matched
+            }
+        }
+    }
+
     private var estimatedFareIqd: Int? {
+        if let serverQuotedFareIqd, serverQuotedFareIqd > 0 {
+            return serverQuotedFareIqd
+        }
         guard let dropoffPoint else { return nil }
         let straight = GeoMath.distanceMeters(
             lat1: pickupPoint.lat, lng1: pickupPoint.lng,
