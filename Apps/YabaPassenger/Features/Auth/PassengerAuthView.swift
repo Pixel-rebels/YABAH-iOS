@@ -23,7 +23,6 @@ struct PassengerAuthView: View {
     @State private var acceptedTerms: Bool = true
     @State private var showTermsSheet: Bool = false
     @State private var showPhoneConfirmAlert: Bool = false
-    @State private var otpLength: Int = 6
     @State private var otpCode: String = ""
     @State private var isOtpFieldFocused: Bool = false
     @State private var resendAvailableAt: Date = Date()
@@ -744,7 +743,7 @@ struct PassengerAuthView: View {
     @ViewBuilder
     private func otpVerificationView(isRTL: Bool) -> some View {
         let displayPhone = normalizedIraqiPhone ?? "+964 \(phoneInput)"
-        let fixedBoxCount = otpLength == 4 ? 4 : 6
+        let fixedBoxCount = 6
 
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
@@ -870,6 +869,11 @@ struct PassengerAuthView: View {
                     .onTapGesture {
                         isOtpFieldFocused = true
                     }
+                    .onChange(of: cleanOtpCode) { nextCode in
+                        if nextCode.count == 6 && !isLoading {
+                            Task { await handleVerifyOtp() }
+                        }
+                    }
                     .environment(\.layoutDirection, .leftToRight)
 
                     if let errorMessage, !errorMessage.isEmpty {
@@ -882,7 +886,7 @@ struct PassengerAuthView: View {
                     YabaPrimaryButton(
                         language.tr("تأكيد الدخول", "Verify & sign in"),
                         isLoading: isLoading,
-                        isEnabled: !isLoading && cleanOtpCode.count >= 4
+                        isEnabled: !isLoading && cleanOtpCode.count == 6
                     ) {
                         Task { await handleVerifyOtp() }
                     }
@@ -915,22 +919,6 @@ struct PassengerAuthView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoading || remaining > 0)
-
-                    Button {
-                        otpLength = (otpLength == 4) ? 6 : 4
-                        otpCode = String(cleanOtpCode.prefix(otpLength))
-                    } label: {
-                        Text(
-                            otpLength == 4
-                                ? language.tr("لدي رمز من 6 أرقام", "I have a 6-digit code")
-                                : language.tr("لدي رمز من 4 أرقام", "I have a 4-digit code")
-                        )
-                        .font(YabaTypography.labelMediumExtraBold)
-                        .foregroundColor(palette.accentText)
-                        .padding(.vertical, 2)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isLoading)
 
                     Button {
                         changePhoneNumber()
@@ -1191,11 +1179,11 @@ struct PassengerAuthView: View {
         guard !isLoading else { return }
         errorMessage = nil
         let codeToVerify = cleanOtpCode
-        guard codeToVerify.count >= 4 else {
+        guard codeToVerify.count == 6 else {
             errorMessage = language.tr(
-                "أدخل رمز التحقق بشكل صحيح",
-                "Enter the verification code",
-                "کۆدی پشتڕاستکردنەوە بنووسە"
+                "أدخل رمز التحقق المكوّن من 6 أرقام",
+                "Enter the 6-digit verification code",
+                "کۆدی پشتڕاستکردنەوەی ٦ ژمارەیی بنووسە"
             )
             return
         }

@@ -164,8 +164,42 @@ struct PlaceSearchPanelView: View {
                             .stroke(isQueryFocused ? palette.accentBorder : palette.accentBorder.opacity(0.30), lineWidth: isQueryFocused ? 1.6 : 1.0)
                     )
 
-                    HStack(spacing: 10) {
-                        if target == .pickup, let userCoord = userCoordinate {
+                    HStack(spacing: 8) {
+                        Button {
+                            isQueryFocused = true
+                        } label: {
+                            Label(
+                                language.tr("البحث النصي", "Text search"),
+                                systemImage: "magnifyingglass"
+                            )
+                            .font(YabaTypography.labelMediumExtraBold)
+                            .foregroundColor(YabaColors.pureWhite)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Capsule().fill(YabaColors.baghdadGreen))
+                        }
+                        .buttonStyle(.plain)
+
+                        if let onPickOnMap {
+                            Button {
+                                dismiss()
+                                onPickOnMap()
+                            } label: {
+                                Label(
+                                    language.tr("دبوس الخريطة", "Map pin"),
+                                    systemImage: "mappin.and.ellipse"
+                                )
+                                .font(YabaTypography.labelMediumExtraBold)
+                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(Capsule().fill(YabaColors.sandBeige))
+                                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if let userCoord = userCoordinate, target == .pickup {
                             Button {
                                 let point = LatLngPoint(
                                     lat: userCoord.latitude,
@@ -175,49 +209,50 @@ struct PlaceSearchPanelView: View {
                                 )
                                 selectPointIfAllowed(point, govHint: nil)
                             } label: {
-                                Label(
-                                    language.tr("استخدم موقعي الحالي", "Use my location"),
-                                    systemImage: "location.fill"
-                                )
-                                .font(YabaTypography.labelMediumExtraBold)
-                                .foregroundColor(palette.accentText)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(
-                                    Capsule()
-                                        .fill(palette.accentBg)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(palette.accentBorder.opacity(0.30), lineWidth: 1)
-                                )
+                                Image(systemName: "location.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(palette.accentText)
+                                    .frame(width: 40, height: 36)
+                                    .background(Capsule().fill(palette.accentBg))
+                                    .overlay(Capsule().stroke(palette.accentBorder.opacity(0.30), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(language.tr("استخدم موقعي الحالي", "Use my location"))
                         }
+                    }
 
-                        if let onPickOnMap {
-                            Button {
-                                dismiss()
-                                onPickOnMap()
-                            } label: {
-                                Label(
-                                    language.tr("تحديد من الخريطة", "Choose on map"),
-                                    systemImage: "mappin.and.ellipse"
-                                )
-                                .font(YabaTypography.labelMediumExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreenDeep)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(
-                                    Capsule()
-                                        .fill(YabaColors.sandBeige)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(palette.outline, lineWidth: 1)
-                                )
+                    if !savedPlaces.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(savedPlaces) { place in
+                                    Button {
+                                        selectPointIfAllowed(
+                                            LatLngPoint(
+                                                lat: place.latitude,
+                                                lng: place.longitude,
+                                                addressAr: place.address.isEmpty ? place.label : place.address,
+                                                addressEn: place.address.isEmpty ? place.label : place.address
+                                            ),
+                                            govHint: nil
+                                        )
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: iconForSavedKind(place.category))
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundColor(YabaColors.baghdadGreen)
+                                            Text(place.label)
+                                                .font(YabaTypography.labelMediumBold)
+                                                .foregroundColor(palette.onSurface)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(palette.accentBg))
+                                        .overlay(Capsule().stroke(palette.accentBorder.opacity(0.28), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
 

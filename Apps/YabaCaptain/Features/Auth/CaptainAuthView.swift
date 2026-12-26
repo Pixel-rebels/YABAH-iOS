@@ -25,7 +25,6 @@ struct CaptainAuthView: View {
     @State private var showPhoneConfirmAlert: Bool = false
 
     @State private var otpCode: String = ""
-    @State private var isFourDigitOtp: Bool = false
     @State private var resendAvailableAt: Date = Date()
 
     @State private var capabilities: AuthCapabilities?
@@ -36,7 +35,7 @@ struct CaptainAuthView: View {
     @FocusState private var isPhoneFocused: Bool
     @FocusState private var isNameFocused: Bool
 
-    private var otpLength: Int { isFourDigitOtp ? 4 : 6 }
+    private let otpLength: Int = 6
     private var cleanOtpCode: String {
         Self.normalizeAsciiDigits(otpCode, maxLength: otpLength)
     }
@@ -651,35 +650,18 @@ struct CaptainAuthView: View {
                     isOtpFieldFocused = true
                 }
             }
+            .onChange(of: cleanOtpCode) { nextCode in
+                if nextCode.count == otpLength && !isLoading {
+                    Task { await verifyOtp() }
+                }
+            }
             .environment(\.layoutDirection, .leftToRight)
 
-            HStack {
-                Button {
-                    isFourDigitOtp.toggle()
-                    otpCode = ""
-                    errorMessage = nil
-                    DispatchQueue.main.async {
-                        isOtpFieldFocused = true
-                    }
-                } label: {
-                    Text(
-                        isFourDigitOtp
-                            ? language.tr("لدي رمز من 6 أرقام", "I have a 6-digit code", "کۆدەکەم ٦ ژمارەیە")
-                            : language.tr("لدي رمز من 4 أرقام", "I have a 4-digit code", "کۆدەکەم ٤ ژمارەیە")
-                    )
-                    .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(CaptainColors.cream)
-                }
-                .disabled(isLoading)
-
-                Spacer()
-
-                CaptainOtpResendBar(
-                    resendAvailableAt: resendAvailableAt,
-                    isLoading: isLoading
-                ) {
-                    Task { await requestOtp(createUser: detectedNextStep == .signup) }
-                }
+            CaptainOtpResendBar(
+                resendAvailableAt: resendAvailableAt,
+                isLoading: isLoading
+            ) {
+                Task { await requestOtp(createUser: detectedNextStep == .signup) }
             }
 
             if let errorMessage, !errorMessage.isEmpty {

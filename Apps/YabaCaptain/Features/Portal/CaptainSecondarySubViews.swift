@@ -537,7 +537,7 @@ struct CaptainSupportView: View {
                                             Text(t.subject)
                                                 .font(YabaTypography.bodyMediumBold)
                                                 .foregroundColor(CaptainColors.textPrimary)
-                                            Text("\(t.status) • \(String(t.createdAt.prefix(10)))")
+                                            Text("\(t.status) • \(YabaDateParser.formatLocalDateTime(t.createdAt))")
                                                 .font(YabaTypography.labelSmall)
                                                 .foregroundColor(CaptainColors.cream)
                                         }

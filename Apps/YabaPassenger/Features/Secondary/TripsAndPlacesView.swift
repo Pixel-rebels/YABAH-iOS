@@ -1,4 +1,5 @@
 import CoreLocation
+import MapKit
 import SwiftUI
 import YabaCore
 
@@ -188,6 +189,8 @@ struct TripsAndPlacesView: View {
                     onSaved: { Task { await loadAll() } }
                 )
                 .environmentObject(sessionStore)
+                .environment(\.yabaPalette, YabaSemanticPalette.light)
+                .preferredColorScheme(.light)
             }
             .sheet(isPresented: $showScheduleRideSheet) {
                 CreateScheduledRideDialog(
@@ -196,6 +199,8 @@ struct TripsAndPlacesView: View {
                     onCreated: { Task { await loadAll() } }
                 )
                 .environmentObject(sessionStore)
+                .environment(\.yabaPalette, YabaSemanticPalette.light)
+                .preferredColorScheme(.light)
             }
             .sheet(item: $editingPlace) { place in
                 SaveOrEditPlaceSheet(
@@ -204,12 +209,16 @@ struct TripsAndPlacesView: View {
                     onSaved: { Task { await loadAll() } }
                 )
                 .environmentObject(sessionStore)
+                .environment(\.yabaPalette, YabaSemanticPalette.light)
+                .preferredColorScheme(.light)
             }
             .sheet(item: $selectedTicket) { ticket in
                 SupportTicketThreadSheet(ticket: ticket) {
                     Task { await loadAll() }
                 }
                 .environmentObject(sessionStore)
+                .environment(\.yabaPalette, YabaSemanticPalette.light)
+                .preferredColorScheme(.light)
             }
         }
         .environment(\.yabaPalette, YabaSemanticPalette.light)
@@ -743,27 +752,203 @@ private struct SaveOrEditPlaceSheet: View {
     @State private var address = ""
     @State private var gateLabel = ""
     @State private var landmarkNote = ""
+    @State private var selectedCoordinate: CLLocationCoordinate2D
+    @State private var recenterNonce = 0
+    @State private var isGeocoding = false
+    @State private var suppressNextGeocode = false
+    @State private var geocodeTask: Task<Void, Never>?
+
+    @State private var searchQuery = ""
+    @State private var suggestions: [BaghdadPlaceResult] = []
+    @State private var isSearching = false
+    @State private var searchTask: Task<Void, Never>?
     @State private var isSaving = false
+
+    init(
+        existingPlace: SavedPlaceItem?,
+        coordinate: CLLocationCoordinate2D,
+        onSaved: @escaping () -> Void
+    ) {
+        self.existingPlace = existingPlace
+        self.coordinate = coordinate
+        self.onSaved = onSaved
+        let initialCoord: CLLocationCoordinate2D = existingPlace.map {
+            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
+        } ?? coordinate
+        _selectedCoordinate = State(initialValue: initialCoord)
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    YabaTextField(
-                        title: language.tr("اسم المكان", "Place name"),
-                        placeholder: language.tr("مثال: باب الدوام", "e.g. Work Gate"),
-                        text: $label
-                    )
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Autocomplete Search across all Iraq (no "in Baghdad only" restriction)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(YabaColors.baghdadGreen)
+                            TextField(
+                                language.tr("ابحث عن منطقة أو شارع أو معلم...", "Search area, street, or landmark..."),
+                                text: $searchQuery
+                            )
+                            .font(YabaTypography.bodyMedium)
+                            .foregroundColor(palette.onSurface)
+                            .onChange(of: searchQuery) { next in
+                                scheduleAutocomplete(query: next)
+                            }
+                            if isSearching {
+                                ProgressView().scaleEffect(0.8)
+                            } else if !searchQuery.isEmpty {
+                                Button {
+                                    searchQuery = ""
+                                    suggestions = []
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(palette.onSurfaceVariant)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 46)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(palette.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.outline, lineWidth: 1))
 
-                    HStack(spacing: 8) {
-                        kindChip("home", title: language.tr("البيت", "Home"))
-                        kindChip("work", title: language.tr("الدوام", "Work"))
-                        kindChip("other", title: language.tr("آخر", "Other"))
+                        if !suggestions.isEmpty {
+                            VStack(spacing: 0) {
+                                ForEach(suggestions.prefix(5)) { item in
+                                    Button {
+                                        applyAutocompleteSelection(item)
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: "mappin.circle.fill")
+                                                .foregroundColor(YabaColors.baghdadGreen)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(item.nameAr.isEmpty ? (item.nameEn ?? "") : item.nameAr)
+                                                    .font(YabaTypography.bodyMediumBold)
+                                                    .foregroundColor(palette.onSurface)
+                                                    .lineLimit(1)
+                                                if !item.secondaryText.isEmpty {
+                                                    Text(item.secondaryText)
+                                                        .font(YabaTypography.labelSmall)
+                                                        .foregroundColor(palette.onSurfaceVariant)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 9)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if item.id != suggestions.prefix(5).last?.id {
+                                        Divider()
+                                    }
+                                }
+                            }
+                            .background(RoundedRectangle(cornerRadius: 12).fill(palette.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.outline, lineWidth: 1))
+                        }
+                    }
+
+                    // Interactive Map with Centered Pin + Auto Reverse Geocoding + "My Location" button
+                    ZStack {
+                        SavedPlacePinPickerMapView(
+                            centerCoordinate: $selectedCoordinate,
+                            recenterNonce: recenterNonce,
+                            onRegionSettled: { coord in
+                                if suppressNextGeocode {
+                                    suppressNextGeocode = false
+                                    return
+                                }
+                                scheduleReverseGeocode(coord)
+                            }
+                        )
+                        .frame(height: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(palette.outline, lineWidth: 1)
+                        )
+
+                        // Centered Floating Pin
+                        VStack(spacing: 2) {
+                            Image(systemName: "mappin.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundColor(YabaColors.baghdadGreen)
+                                .background(Circle().fill(YabaColors.pureWhite).padding(5))
+                                .shadow(color: Color.black.opacity(0.22), radius: 4, y: 2)
+                            Ellipse()
+                                .fill(Color.black.opacity(0.22))
+                                .frame(width: 10, height: 4)
+                        }
+                        .offset(y: -14)
+                        .allowsHitTesting(false)
+
+                        // My Location Button & Geocoding Status Pill
+                        VStack {
+                            HStack {
+                                if isGeocoding {
+                                    HStack(spacing: 6) {
+                                        ProgressView().scaleEffect(0.75)
+                                        Text(language.tr("تحديد العنوان...", "Resolving address..."))
+                                            .font(YabaTypography.labelSmallBold)
+                                            .foregroundColor(palette.onSurface)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(YabaColors.pureWhite.opacity(0.94)))
+                                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                                }
+                                Spacer()
+                                Button {
+                                    movePinToCurrentLocation()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "location.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text(language.tr("موقعي الحالي", "My location"))
+                                            .font(YabaTypography.labelMediumBold)
+                                    }
+                                    .foregroundColor(YabaColors.pureWhite)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(Capsule().fill(YabaColors.baghdadGreen))
+                                    .shadow(color: Color.black.opacity(0.18), radius: 4, y: 2)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer()
+                            Text(language.tr("حرّك الخريطة لتحديد الموقع بدقة", "Pan map to pinpoint exact spot"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(palette.onSurface)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(YabaColors.pureWhite.opacity(0.92)))
+                        }
+                        .padding(10)
                     }
 
                     YabaTextField(
-                        title: language.tr("العنوان في بغداد", "Address in Baghdad"),
-                        placeholder: language.tr("المنطقة / الشارع", "Area / Street"),
+                        title: language.tr("اسم المكان", "Place name"),
+                        placeholder: language.tr("مثال: البيت، باب الدوام", "e.g. Home, Work Gate"),
+                        text: $label
+                    )
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(language.tr("التصنيف", "Category"))
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(palette.onSurfaceVariant)
+                        HStack(spacing: 8) {
+                            kindChip("home", title: language.tr("البيت", "Home"))
+                            kindChip("work", title: language.tr("الدوام", "Work"))
+                            kindChip("other", title: language.tr("آخر", "Other"))
+                        }
+                    }
+
+                    YabaTextField(
+                        title: language.tr("العنوان التفصيلي", "Address"),
+                        placeholder: language.tr("المنطقة، الشارع، أو اختر من الخريطة", "Area, street, or pick on map"),
                         text: $address
                     )
                     YabaTextField(
@@ -787,11 +972,11 @@ private struct SaveOrEditPlaceSheet: View {
                             defer { isSaving = false }
                             _ = try? await sessionStore.apiClient.upsertSavedPlace(
                                 id: existingPlace?.id,
-                                label: label,
+                                label: label.trimmingCharacters(in: .whitespacesAndNewlines),
                                 kind: kind,
-                                address: address.isEmpty ? label : address,
-                                latitude: existingPlace?.latitude ?? coordinate.latitude,
-                                longitude: existingPlace?.longitude ?? coordinate.longitude,
+                                address: address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : address,
+                                latitude: selectedCoordinate.latitude,
+                                longitude: selectedCoordinate.longitude,
                                 gateLabel: gateLabel.isEmpty ? nil : gateLabel,
                                 landmarkNote: landmarkNote.isEmpty ? nil : landmarkNote
                             )
@@ -815,8 +1000,10 @@ private struct SaveOrEditPlaceSheet: View {
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
+                .padding(.bottom, 24)
             }
-            .background(palette.background.ignoresSafeArea())
+            .scrollIndicators(.hidden)
+            .background(YabaColors.warmIvoryBg.ignoresSafeArea())
             .navigationTitle(
                 existingPlace == nil
                     ? language.tr("حفظ نقطة الالتقاط", "Save pickup spot")
@@ -835,12 +1022,164 @@ private struct SaveOrEditPlaceSheet: View {
                     address = p.address
                     gateLabel = p.gateLabel ?? ""
                     landmarkNote = p.landmarkNote ?? ""
+                    selectedCoordinate = CLLocationCoordinate2D(latitude: p.latitude, longitude: p.longitude)
+                    suppressNextGeocode = true
+                    recenterNonce += 1
+                } else {
+                    scheduleReverseGeocode(selectedCoordinate)
                 }
+            }
+            .onDisappear {
+                geocodeTask?.cancel()
+                searchTask?.cancel()
             }
         }
         .environment(\.yabaPalette, YabaSemanticPalette.light)
         .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
+    }
+
+    private func movePinToCurrentLocation() {
+        let manager = CLLocationManager()
+        let resolved: CLLocationCoordinate2D
+        if let liveCoord = manager.location?.coordinate,
+           abs(liveCoord.latitude) > 0.001 || abs(liveCoord.longitude) > 0.001 {
+            resolved = liveCoord
+        } else {
+            resolved = coordinate
+        }
+        selectedCoordinate = resolved
+        suppressNextGeocode = false
+        recenterNonce += 1
+        scheduleReverseGeocode(resolved)
+    }
+
+    private func applyAutocompleteSelection(_ item: BaghdadPlaceResult) {
+        let chosenCoord = CLLocationCoordinate2D(latitude: item.latitude, longitude: item.longitude)
+        let title = item.nameAr.isEmpty ? (item.nameEn ?? "") : item.nameAr
+        let resolvedAddress = item.secondaryText.isEmpty || item.secondaryText == title
+            ? title
+            : "\(title) - \(item.secondaryText)"
+        address = resolvedAddress
+        if label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            label = title
+        }
+        searchQuery = ""
+        suggestions = []
+        suppressNextGeocode = true
+        selectedCoordinate = chosenCoord
+        recenterNonce += 1
+    }
+
+    private func scheduleAutocomplete(query: String) {
+        searchTask?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            suggestions = []
+            isSearching = false
+            return
+        }
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            isSearching = true
+            defer { isSearching = false }
+
+            let local = await sessionStore.placesSearchService.search(
+                query: trimmed,
+                cityId: 1,
+                biasLat: selectedCoordinate.latitude,
+                biasLng: selectedCoordinate.longitude,
+                limit: 8,
+                includeAllIraq: true
+            )
+            guard !Task.isCancelled else { return }
+            var merged = local
+            let remoteReq = SearchPlacesRequest(
+                query: trimmed,
+                cityId: 1,
+                latitude: selectedCoordinate.latitude,
+                longitude: selectedCoordinate.longitude,
+                limit: 8
+            )
+            if let remote = try? await sessionStore.apiClient.searchPlaces(remoteReq), !Task.isCancelled {
+                var seen = Set(local.map(\.nameAr))
+                for r in remote where !seen.contains(r.nameAr) {
+                    seen.insert(r.nameAr)
+                    let sec = [r.areaAr, r.districtNameAr, r.governorateNameAr]
+                        .compactMap { $0 }
+                        .filter { !$0.isEmpty && $0 != r.nameAr }
+                        .joined(separator: " · ")
+                    merged.append(
+                        BaghdadPlaceResult(
+                            id: r.id,
+                            nameAr: r.nameAr,
+                            nameEn: r.nameEn,
+                            secondaryText: sec,
+                            category: r.category,
+                            latitude: r.latitude,
+                            longitude: r.longitude,
+                            governorateCode: r.governorateCode,
+                            governorateNameAr: r.governorateNameAr,
+                            serviceAvailable: r.serviceAvailable
+                        )
+                    )
+                }
+            }
+            suggestions = merged
+        }
+    }
+
+    private func scheduleReverseGeocode(_ coord: CLLocationCoordinate2D) {
+        geocodeTask?.cancel()
+        geocodeTask = Task {
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled else { return }
+            isGeocoding = true
+            defer { isGeocoding = false }
+
+            if let near = await sessionStore.placesSearchService.nearestPlace(
+                lat: coord.latitude,
+                lng: coord.longitude,
+                maxDistanceMeters: 80
+            ) {
+                let name = near.nameAr.isEmpty ? (near.nameEn ?? "") : near.nameAr
+                if !name.isEmpty {
+                    address = near.secondaryText.isEmpty ? name : "\(name) - \(near.secondaryText)"
+                    return
+                }
+            }
+
+            let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+            let geocoder = CLGeocoder()
+            if let placemarks = try? await geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "ar_IQ")),
+               let first = placemarks.first,
+               !Task.isCancelled {
+                var parts: [String] = []
+                for p in [first.thoroughfare, first.subLocality, first.locality] {
+                    if let s = p?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !s.isEmpty,
+                       !parts.contains(s) {
+                        parts.append(s)
+                    }
+                }
+                if !parts.isEmpty {
+                    address = parts.prefix(2).joined(separator: " - ")
+                    return
+                }
+            }
+
+            if let nearby = await sessionStore.placesSearchService.nearestPlace(
+                lat: coord.latitude,
+                lng: coord.longitude,
+                maxDistanceMeters: 250
+            ), !Task.isCancelled {
+                let name = nearby.nameAr.isEmpty ? (nearby.nameEn ?? "") : nearby.nameAr
+                if !name.isEmpty {
+                    address = name
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -853,10 +1192,68 @@ private struct SaveOrEditPlaceSheet: View {
                 .font(YabaTypography.labelMediumBold)
                 .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(active ? YabaColors.turquoise : palette.surface))
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 10).fill(active ? YabaColors.baghdadGreen : palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(active ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct SavedPlacePinPickerMapView: UIViewRepresentable {
+    @Binding var centerCoordinate: CLLocationCoordinate2D
+    let recenterNonce: Int
+    let onRegionSettled: (CLLocationCoordinate2D) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.delegate = context.coordinator
+        map.overrideUserInterfaceStyle = .light
+        map.showsUserLocation = true
+        map.showsCompass = false
+        map.showsScale = false
+        let region = MKCoordinateRegion(
+            center: centerCoordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+        )
+        map.setRegion(region, animated: false)
+        context.coordinator.lastRecenterNonce = recenterNonce
+        return map
+    }
+
+    func updateUIView(_ uiView: MKMapView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.lastRecenterNonce != recenterNonce {
+            context.coordinator.lastRecenterNonce = recenterNonce
+            let region = MKCoordinateRegion(
+                center: centerCoordinate,
+                span: uiView.region.span.latitudeDelta > 0.001
+                    ? uiView.region.span
+                    : MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+            )
+            uiView.setRegion(region, animated: true)
+        }
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var parent: SavedPlacePinPickerMapView
+        var lastRecenterNonce: Int = 0
+
+        init(parent: SavedPlacePinPickerMapView) {
+            self.parent = parent
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            let center = mapView.centerCoordinate
+            DispatchQueue.main.async {
+                self.parent.centerCoordinate = center
+                self.parent.onRegionSettled(center)
+            }
+        }
     }
 }
 

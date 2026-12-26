@@ -3545,6 +3545,8 @@ struct PassengerHomeView: View {
         case .support:
             ZeroAiSupportChatView()
                 .environmentObject(sessionStore)
+                .environment(\.yabaPalette, YabaSemanticPalette.light)
+                .preferredColorScheme(.light)
 
         case .profile:
             ProfileSettingsAndLegalView(

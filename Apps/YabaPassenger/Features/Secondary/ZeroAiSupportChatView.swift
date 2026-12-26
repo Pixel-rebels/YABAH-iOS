@@ -11,7 +11,7 @@ private struct LocalSupportEntry: Identifiable {
 
 /// 1:1 SwiftUI parity with `ZeroAiSupportChatSheet.kt`.
 struct ZeroAiSupportChatView: View {
-    @Environment(\.yabaPalette) private var palette
+    private let palette = YabaSemanticPalette.light
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -145,7 +145,7 @@ struct ZeroAiSupportChatView: View {
                                         .foregroundColor(YabaColors.pureWhite)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
-                                        .background(Capsule().fill(YabaColors.darkCharcoal))
+                                        .background(Capsule().fill(YabaColors.baghdadGreen))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -214,6 +214,8 @@ struct ZeroAiSupportChatView: View {
                 await loadInitial()
             }
         }
+        .environment(\.yabaPalette, YabaSemanticPalette.light)
+        .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
     }
 
