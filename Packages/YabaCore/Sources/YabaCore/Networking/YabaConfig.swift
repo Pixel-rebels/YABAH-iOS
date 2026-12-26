@@ -20,7 +20,7 @@ public struct YabaConfig: Sendable {
     public let versionCode: Int
 
     public init(
-        environment: YabaEnvironment = .dev,
+        environment: YabaEnvironment = Self.resolvedBuildEnvironment(),
         appTarget: YabaAppTarget,
         baseURL: URL? = nil,
         publishableKey: String? = nil,

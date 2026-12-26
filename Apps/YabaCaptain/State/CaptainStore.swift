@@ -421,6 +421,9 @@ final class CaptainStore: NSObject, ObservableObject {
 
     func signOut() async {
         stopBackgroundLoops()
+        maintenanceWatchTask?.cancel()
+        maintenanceWatchTask = nil
+        await maintenanceRealtimeClient.stop()
         locationManager?.stopUpdatingLocation()
         isUpdatingLocation = false
         if isOnline {
@@ -1763,7 +1766,14 @@ final class CaptainStore: NSObject, ObservableObject {
                 guard let self else { return }
                 let outcome = await self.apiClient.sendPresenceHeartbeatWithOutcome()
                 if outcome.revoked {
+                    let phone = self.currentSession?.phoneE164 ?? ""
                     await self.signOut()
+                    if outcome.banned {
+                        self.rootGate = .banned(
+                            phone: phone,
+                            reasonAr: outcome.banReason ?? self.language.tr("تم حظر حسابك من استخدام تطبيق يابه.", "Your account has been suspended.")
+                        )
+                    }
                     return
                 }
                 if self.isOnline && self.hasGpsFix {
@@ -1946,13 +1956,22 @@ final class CaptainStore: NSObject, ObservableObject {
     }
 
     func refreshMaintenanceOnForeground() async {
+        let hasProtectedTrip = activeTrip != nil || pendingSettlementTrip != nil
         if let maint = try? await apiClient.fetchAppMaintenanceStatus(versionCode: config.versionCode) {
             if maint.isActive {
-                rootGate = .maintenance(
-                    titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
-                    messageAr: language == .english ? maint.messageEn : maint.messageAr
-                )
-            } else if maint.updateRequired {
+                if hasProtectedTrip {
+                    showToast(
+                        language == .english
+                            ? maint.messageEn
+                            : "صيانة جارية — تگدر تكمّل رحلتك الحالية بشكل طبيعي."
+                    )
+                } else {
+                    rootGate = .maintenance(
+                        titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
+                        messageAr: language == .english ? maint.messageEn : maint.messageAr
+                    )
+                }
+            } else if maint.updateRequired && !hasProtectedTrip {
                 rootGate = .forceUpdate(
                     messageAr: language == .english ? maint.messageEn : maint.messageAr,
                     storeUrl: maint.updateUrl
@@ -1961,9 +1980,12 @@ final class CaptainStore: NSObject, ObservableObject {
                 await bootstrap()
             }
         }
+        if case .authenticated = rootGate {
+            Task { await loadWebsiteParityConfigs() }
+        }
         if let update = await apiClient.checkSmartAppUpdate(
             installedVersionCode: config.versionCode,
-            hasActiveTrip: activeTrip != nil
+            hasActiveTrip: hasProtectedTrip
         ) {
             smartUpdatePolicy = update
         }
@@ -2090,11 +2112,10 @@ final class CaptainStore: NSObject, ObservableObject {
         mapZoomDeltaNonce &+= 1
     }
 
-    func extractTransferNumber() -> String {
+    func extractTransferNumber() -> String? {
         let source = language.isRTL ? paymentInstructions.ar : paymentInstructions.en
-        let digits = source.components(separatedBy: CharacterSet.decimalDigits.inverted)
+        return source.components(separatedBy: CharacterSet.decimalDigits.inverted)
             .first(where: { $0.count >= 6 })
-        return digits ?? "1728895275"
     }
 
     func showToast(_ message: String, isError: Bool = false) {

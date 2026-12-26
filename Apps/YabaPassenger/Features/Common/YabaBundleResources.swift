@@ -12,6 +12,18 @@ enum YabaBundleResources {
     private static var cachedAtlases: [String: UIImage] = [:]
     private static var cachedFrames: [String: UIImage] = [:]
 
+    static func preloadCommonAssetsAsync() {
+        Task.detached(priority: .utility) {
+            let splashUrl = Bundle.main.url(forResource: "yaba_splash_3d_paper_map_compass", withExtension: "webp")
+            let decodedSplash = splashUrl.flatMap { Self.decodeWebP(at: $0) }
+            await MainActor.run {
+                if let decodedSplash, cachedSplashImage == nil {
+                    cachedSplashImage = decodedSplash
+                }
+            }
+        }
+    }
+
     static func splashCompassImage() -> UIImage? {
         if let cached = cachedSplashImage { return cached }
         guard let url = Bundle.main.url(forResource: "yaba_splash_3d_paper_map_compass", withExtension: "webp"),
@@ -104,7 +116,7 @@ enum YabaBundleResources {
         return resized
     }
 
-    private static func decodeWebP(at url: URL) -> UIImage? {
+    nonisolated private static func decodeWebP(at url: URL) -> UIImage? {
         if let direct = UIImage(contentsOfFile: url.path) {
             return direct
         }

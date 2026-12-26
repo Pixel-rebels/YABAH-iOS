@@ -332,6 +332,7 @@ private struct TopupRequestSheet: View {
     }
 
     private func submit() async {
+        guard !isSubmitting else { return }
         errorMessage = nil
         guard let amount = Int(amountText.filter(\.isNumber)), amount >= 1000 else {
             errorMessage = language.tr("يرجى إدخال مبلغ صحيح (1,000 د.ع على الأقل).", "Please enter a valid amount (at least 1,000 IQD).")

@@ -1693,6 +1693,7 @@ struct TripRatingCardView: View {
     }
 
     private func submit() async {
+        guard !isSubmitting else { return }
         errorText = nil
         isSubmitting = true
         defer { isSubmitting = false }
@@ -2052,6 +2053,7 @@ private struct EditPickupSpotSheet: View {
     }
 
     private func save() async {
+        guard !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
         let targetPoint = userCoordinate.map {
@@ -2111,6 +2113,7 @@ private struct CashDisputeSheet: View {
                     isEnabled: reason.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
                 ) {
                     Task {
+                        guard !isSubmitting else { return }
                         isSubmitting = true
                         defer { isSubmitting = false }
                         do {

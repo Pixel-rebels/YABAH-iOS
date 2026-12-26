@@ -13,6 +13,7 @@ public actor AuthInterceptor {
     private var cachedSession: UserSession?
     private var hasLoadedInitialSession = false
     private var activeRefreshTask: Task<UserSession?, Never>?
+    private var sessionGeneration: UInt64 = 0
 
     private static let installIdKey = "yaba_trusted_installation_id"
     private static let deviceIdKey = "yaba_trusted_device_id"
@@ -47,12 +48,16 @@ public actor AuthInterceptor {
     }
 
     public func saveSession(_ session: UserSession) throws {
+        sessionGeneration &+= 1
         try keychain.saveSession(session)
         cachedSession = session
         hasLoadedInitialSession = true
     }
 
     public func clearSession() throws {
+        sessionGeneration &+= 1
+        activeRefreshTask?.cancel()
+        activeRefreshTask = nil
         try keychain.clearSession()
         cachedSession = nil
         hasLoadedInitialSession = true
@@ -79,9 +84,12 @@ public actor AuthInterceptor {
             return await existingTask.value
         }
 
+        let generation = sessionGeneration
         let task = Task<UserSession?, Never> {
             defer { activeRefreshTask = nil }
-            guard let session = currentSession(),
+            guard !Task.isCancelled,
+                  generation == sessionGeneration,
+                  let session = currentSession(),
                   let refreshToken = session.refreshToken,
                   !refreshToken.isEmpty else {
                 return nil
@@ -152,6 +160,9 @@ public actor AuthInterceptor {
                         accountStatus: session.accountStatus,
                         expiresAtEpochSeconds: payload.resolvedExpiresAtEpochSeconds
                     )
+                    guard !Task.isCancelled, generation == sessionGeneration else {
+                        return nil
+                    }
                     try? saveSession(updated)
                     return updated
                 } catch {

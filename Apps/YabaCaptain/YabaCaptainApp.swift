@@ -157,9 +157,11 @@ struct YabaCaptainApp: App {
                 }
                 .onChange(of: scenePhase) { phase in
                     store.handleScenePhaseChange(phase)
-                    if phase == .active, case .authenticated = store.rootGate {
+                    if phase == .active {
                         Task {
-                            await store.refreshCaptainStatusIfStale()
+                            if case .authenticated = store.rootGate {
+                                await store.refreshCaptainStatusIfStale()
+                            }
                             await store.refreshMaintenanceOnForeground()
                         }
                     }

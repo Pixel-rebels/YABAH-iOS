@@ -647,59 +647,61 @@ private struct DeleteAccountSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(
-                    language.tr(
-                        "عند تأكيد الحذف، سيتوقف حسابك فوراً وتدخل في فترة سماح لمدة 30 يوماً يمكنك خلالها استرجاع الحساب عند إعادة الدخول.",
-                        "Once confirmed, your account will pause immediately with a 30-day grace period to restore it on sign-in."
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(
+                        language.tr(
+                            "عند تأكيد الحذف، سيتوقف حسابك فوراً وتدخل في فترة سماح لمدة 30 يوماً يمكنك خلالها استرجاع الحساب عند إعادة الدخول.",
+                            "Once confirmed, your account will pause immediately with a 30-day grace period to restore it on sign-in."
+                        )
                     )
-                )
-                    .font(YabaTypography.bodyMedium)
-                    .foregroundColor(palette.onSurfaceVariant)
+                        .font(YabaTypography.bodyMedium)
+                        .foregroundColor(palette.onSurfaceVariant)
 
-                YabaTextField(
-                    title: language.tr("اكتب «حذف» للتأكيد", "Type DELETE to confirm"),
-                    placeholder: language.tr("حذف", "DELETE"),
-                    text: $confirmWord
-                )
-                YabaTextField(
-                    title: language.tr("سبب الحذف (اختياري)", "Reason (optional)"),
-                    placeholder: language.tr("اكتب السبب...", "Write reason..."),
-                    text: $reason
-                )
+                    YabaTextField(
+                        title: language.tr("اكتب «حذف» للتأكيد", "Type DELETE to confirm"),
+                        placeholder: language.tr("حذف", "DELETE"),
+                        text: $confirmWord
+                    )
+                    YabaTextField(
+                        title: language.tr("سبب الحذف (اختياري)", "Reason (optional)"),
+                        placeholder: language.tr("اكتب السبب...", "Write reason..."),
+                        text: $reason
+                    )
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(YabaTypography.bodySmallBold)
-                        .foregroundColor(YabaColors.dangerRed)
-                }
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(YabaTypography.bodySmallBold)
+                            .foregroundColor(YabaColors.dangerRed)
+                    }
 
-                YabaPrimaryButton(
-                    language.tr("تأكيد الحذف", "Confirm deletion"),
-                    isLoading: isDeleting,
-                    isEnabled: canConfirm,
-                    backgroundColor: YabaColors.dangerRed
-                ) {
-                    Task {
-                        isDeleting = true
-                        defer { isDeleting = false }
-                        do {
-                            try await sessionStore.apiClient.requestAccountDeletion(
-                                reason: reason.trimmingCharacters(in: .whitespacesAndNewlines)
-                            )
-                            await sessionStore.signOut()
-                            onDeleted()
-                            dismiss()
-                        } catch let apiError as ApiError {
-                            errorMessage = apiError.localizedMessage(for: language)
-                        } catch {
-                            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+                    YabaPrimaryButton(
+                        language.tr("تأكيد الحذف", "Confirm deletion"),
+                        isLoading: isDeleting,
+                        isEnabled: canConfirm,
+                        backgroundColor: YabaColors.dangerRed
+                    ) {
+                        Task {
+                            guard !isDeleting else { return }
+                            isDeleting = true
+                            defer { isDeleting = false }
+                            do {
+                                try await sessionStore.apiClient.requestAccountDeletion(
+                                    reason: reason.trimmingCharacters(in: .whitespacesAndNewlines)
+                                )
+                                await sessionStore.signOut()
+                                onDeleted()
+                                dismiss()
+                            } catch let apiError as ApiError {
+                                errorMessage = apiError.localizedMessage(for: language)
+                            } catch {
+                                errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+                            }
                         }
                     }
                 }
-                Spacer()
+                .padding(YabaMetrics.Spacing.lg)
             }
-            .padding(YabaMetrics.Spacing.lg)
             .background(palette.background.ignoresSafeArea())
             .navigationTitle(language.tr("حذف الحساب (فترة سماح 30 يوماً)", "Delete Account (30-day grace)"))
             .navigationBarTitleDisplayMode(.inline)

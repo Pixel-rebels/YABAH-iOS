@@ -81,6 +81,7 @@ struct PassengerHomeView: View {
     @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var sessionStore: PassengerSessionStore
 
     // Location & Map Camera
@@ -524,6 +525,12 @@ struct PassengerHomeView: View {
         }
         .onChange(of: sessionStore.pendingDeepLink) { link in
             consumePendingDeepLinkIfNeeded(link)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                syncRealtimeSubscription()
+                Task { await periodicRefreshTick() }
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -3512,8 +3519,6 @@ struct PassengerHomeView: View {
                 }
             )
             .environmentObject(sessionStore)
-            .environment(\.yabaPalette, YabaSemanticPalette.light)
-            .preferredColorScheme(.light)
 
         case .wallet:
             WalletAndPaymentsSheetView(
@@ -3545,8 +3550,6 @@ struct PassengerHomeView: View {
         case .support:
             ZeroAiSupportChatView()
                 .environmentObject(sessionStore)
-                .environment(\.yabaPalette, YabaSemanticPalette.light)
-                .preferredColorScheme(.light)
 
         case .profile:
             ProfileSettingsAndLegalView(

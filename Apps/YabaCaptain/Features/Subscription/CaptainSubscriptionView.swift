@@ -15,7 +15,7 @@ struct CaptainSubscriptionView: View {
         let transferNumber = store.extractTransferNumber()
         let selectedPlan = store.subscriptionPlans.first(where: { $0.id == store.selectedPlanId })
             ?? store.subscriptionPlans.first
-        let fallbackPrice = selectedPlan?.priceIqd ?? 25_000
+        let fallbackPrice = selectedPlan?.priceIqd ?? 0
 
         VStack(spacing: 0) {
             CaptainTopSubBar(
@@ -60,7 +60,7 @@ struct CaptainSubscriptionView: View {
                                         .foregroundColor(CaptainColors.textPrimary)
                                 }
                                 Spacer()
-                                if effectiveDiscountPct > 0 {
+                                if effectiveDiscountPct > 0 && baseSubPrice > 0 {
                                     Text("-\(effectiveDiscountPct)%")
                                         .font(YabaTypography.labelMediumExtraBold)
                                         .foregroundColor(CaptainColors.greenBright)
@@ -79,7 +79,7 @@ struct CaptainSubscriptionView: View {
                             Text(language.tr(vip.perksAr.isEmpty ? "استمر بجمع نقاط الخبرة لفتح خصومات الباقة الشهرية." : vip.perksAr, vip.perksEn))
                                 .font(YabaTypography.bodySmall)
                                 .foregroundColor(CaptainColors.textMuted)
-                            if effectiveDiscountPct > 0 {
+                            if effectiveDiscountPct > 0 && baseSubPrice > 0 {
                                 HStack(spacing: 8) {
                                     Text(language.tr("المبلغ بعد الخصم الدائم:", "After VIP discount:"))
                                         .font(YabaTypography.labelMediumBold)
@@ -177,42 +177,52 @@ struct CaptainSubscriptionView: View {
                         }
 
                         HStack {
-                            Text(transferNumber)
-                                .font(YabaTypography.font(size: 22, weight: .bold))
-                                .foregroundColor(CaptainColors.cream)
+                            Text(transferNumber ?? language.tr("جاري التحميل من السيرفر...", "Loading from server..."))
+                                .font(YabaTypography.font(size: transferNumber == nil ? 14 : 22, weight: .bold))
+                                .foregroundColor(transferNumber == nil ? CaptainColors.textMuted : CaptainColors.cream)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .yabaTabularNumerals()
 
                             Spacer()
 
-                            Button {
-                                UIPasteboard.general.string = transferNumber
-                                CaptainSoundManager.shared.playInteractiveTap()
-                                store.showToast(language.tr("تم نسخ رقم الحوالة ✓", "Transfer number copied ✓"))
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "doc.on.doc")
-                                    Text(language.tr("نسخ", "Copy"))
+                            if let transferNumber {
+                                Button {
+                                    UIPasteboard.general.string = transferNumber
+                                    CaptainSoundManager.shared.playInteractiveTap()
+                                    store.showToast(language.tr("تم نسخ رقم الحوالة ✓", "Transfer number copied ✓"))
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "doc.on.doc")
+                                        Text(language.tr("نسخ", "Copy"))
+                                    }
+                                    .font(YabaTypography.titleSmallExtraBold)
+                                    .foregroundColor(CaptainColors.creamDarkInk)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 40)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
                                 }
-                                .font(YabaTypography.titleSmallExtraBold)
-                                .foregroundColor(CaptainColors.creamDarkInk)
-                                .padding(.horizontal, 16)
-                                .frame(height: 40)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
+                            } else {
+                                Button(language.tr("تحديث", "Retry")) {
+                                    Task { await store.refreshSubscriptionPlans() }
+                                }
+                                .font(YabaTypography.labelLargeBold)
+                                .foregroundColor(CaptainColors.cream)
                             }
                         }
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.bgDeep))
 
-                        Text(
-                            language.tr(
-                                "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
-                                "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
+                        if fallbackPrice > 0 {
+                            Text(
+                                language.tr(
+                                    "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
+                                    "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
+                                )
                             )
-                        )
-                        .font(YabaTypography.titleSmallExtraBold)
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .yabaTabularNumerals()
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                            .yabaTabularNumerals()
+                        }
                     }
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CaptainColors.surface))

@@ -39,7 +39,7 @@ enum TripHistorySubFilter: String, CaseIterable {
 
 /// 1:1 SwiftUI parity with `TripsAndPlacesScreen.kt`.
 struct TripsAndPlacesView: View {
-    private let palette = YabaSemanticPalette.light
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -66,7 +66,6 @@ struct TripsAndPlacesView: View {
     @State private var isLoading = true
 
     var body: some View {
-        let lightPalette = YabaSemanticPalette.light
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -74,7 +73,7 @@ struct TripsAndPlacesView: View {
                     HStack {
                         Text(language.tr("سجل رحلاتك والأماكن المفضلة", "Your ride history and saved places"))
                             .font(YabaTypography.bodySmall)
-                            .foregroundColor(lightPalette.onSurfaceVariant)
+                            .foregroundColor(palette.onSurfaceVariant)
                         Spacer()
                         Button(language.tr("تحديث السجل", "Refresh")) {
                             Task { await loadAll() }
@@ -141,7 +140,7 @@ struct TripsAndPlacesView: View {
             .safeAreaInset(edge: .bottom) {
                 Color.clear.frame(height: 16)
             }
-            .background(YabaColors.warmIvoryBg.ignoresSafeArea())
+            .background(palette.background.ignoresSafeArea())
             .navigationTitle(language.tr("مشاويري والأماكن المحفوظة", "Trips & Saved Places"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -738,7 +737,7 @@ struct TripsAndPlacesView: View {
 // MARK: - Save / Edit Saved Place Dialog (`SaveOrEditPlaceDialog`)
 
 private struct SaveOrEditPlaceSheet: View {
-    private let palette = YabaSemanticPalette.light
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -763,6 +762,7 @@ private struct SaveOrEditPlaceSheet: View {
     @State private var isSearching = false
     @State private var searchTask: Task<Void, Never>?
     @State private var isSaving = false
+    @State private var saveErrorMessage: String?
 
     init(
         existingPlace: SavedPlaceItem?,
@@ -962,48 +962,73 @@ private struct SaveOrEditPlaceSheet: View {
                         text: $landmarkNote
                     )
 
+                    if let saveErrorMessage {
+                        Text(saveErrorMessage)
+                            .font(YabaTypography.bodySmallBold)
+                            .foregroundColor(palette.error)
+                    }
+
                     YabaPrimaryButton(
                         language.tr("حفظ", "Save"),
                         isLoading: isSaving,
-                        isEnabled: !label.trimmingCharacters(in: .whitespaces).isEmpty
+                        isEnabled: !label.trimmingCharacters(in: .whitespaces).isEmpty && !isSaving
                     ) {
                         Task {
+                            guard !isSaving else { return }
+                            saveErrorMessage = nil
                             isSaving = true
                             defer { isSaving = false }
-                            _ = try? await sessionStore.apiClient.upsertSavedPlace(
-                                id: existingPlace?.id,
-                                label: label.trimmingCharacters(in: .whitespacesAndNewlines),
-                                kind: kind,
-                                address: address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : address,
-                                latitude: selectedCoordinate.latitude,
-                                longitude: selectedCoordinate.longitude,
-                                gateLabel: gateLabel.isEmpty ? nil : gateLabel,
-                                landmarkNote: landmarkNote.isEmpty ? nil : landmarkNote
-                            )
-                            onSaved()
-                            dismiss()
+                            do {
+                                _ = try await sessionStore.apiClient.upsertSavedPlace(
+                                    id: existingPlace?.id,
+                                    label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    kind: kind,
+                                    address: address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? label : address,
+                                    latitude: selectedCoordinate.latitude,
+                                    longitude: selectedCoordinate.longitude,
+                                    gateLabel: gateLabel.isEmpty ? nil : gateLabel,
+                                    landmarkNote: landmarkNote.isEmpty ? nil : landmarkNote
+                                )
+                                onSaved()
+                                dismiss()
+                            } catch let apiError as ApiError {
+                                saveErrorMessage = apiError.localizedMessage(for: language)
+                            } catch {
+                                saveErrorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+                            }
                         }
                     }
 
                     if let existingPlace {
                         Button(language.tr("حذف هذا المكان", "Delete this place")) {
                             Task {
-                                try? await sessionStore.apiClient.deleteSavedPlace(id: existingPlace.id)
-                                onSaved()
-                                dismiss()
+                                guard !isSaving else { return }
+                                saveErrorMessage = nil
+                                isSaving = true
+                                defer { isSaving = false }
+                                do {
+                                    try await sessionStore.apiClient.deleteSavedPlace(id: existingPlace.id)
+                                    onSaved()
+                                    dismiss()
+                                } catch let apiError as ApiError {
+                                    saveErrorMessage = apiError.localizedMessage(for: language)
+                                } catch {
+                                    saveErrorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+                                }
                             }
                         }
                         .font(YabaTypography.titleSmallBold)
-                        .foregroundColor(YabaColors.dangerRed)
+                        .foregroundColor(palette.error)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 6)
+                        .disabled(isSaving)
                     }
                 }
                 .padding(YabaMetrics.Spacing.lg)
                 .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
-            .background(YabaColors.warmIvoryBg.ignoresSafeArea())
+            .background(palette.background.ignoresSafeArea())
             .navigationTitle(
                 existingPlace == nil
                     ? language.tr("حفظ نقطة الالتقاط", "Save pickup spot")

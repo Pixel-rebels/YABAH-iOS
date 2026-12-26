@@ -194,11 +194,13 @@ struct YabaPassengerApp: App {
                     sessionStore.handleDeepLink(url: url)
                 }
                 .onChange(of: scenePhase) { phase in
-                    guard sessionStore.currentSession != nil else { return }
                     if phase == .active {
-                        sessionStore.startPresenceHeartbeat()
                         Task { await sessionStore.refreshMaintenanceStatus() }
+                        guard sessionStore.currentSession != nil else { return }
+                        sessionStore.startPresenceHeartbeat()
+                        Task { await sessionStore.refreshWebsiteParityConfigs() }
                     } else if phase == .background {
+                        guard sessionStore.currentSession != nil else { return }
                         Task {
                             await sessionStore.stopPresenceHeartbeat(reason: "backgrounded", loggedOut: false)
                         }
@@ -386,6 +388,7 @@ final class PassengerSessionStore: ObservableObject {
     }
 
     func bootstrap() async {
+        YabaBundleResources.preloadCommonAssetsAsync()
         Task { await placesSearchService.preload() }
         Task { await refreshRemoteMapTokenIfMissing() }
         Task { await refreshWebsiteParityConfigs() }
@@ -569,12 +572,14 @@ final class PassengerSessionStore: ObservableObject {
 
     private func startMaintenanceMonitor() {
         maintenanceWatchTask?.cancel()
-        maintenanceWatchTask = Task {
-            await refreshMaintenanceStatus()
-            let stream = await maintenanceRealtimeClient.watchMaintenance()
+        maintenanceWatchTask = Task { [weak self] in
+            guard let self else { return }
+            await self.refreshMaintenanceStatus()
+            let stream = await self.maintenanceRealtimeClient.watchMaintenance()
             for await event in stream {
+                if Task.isCancelled { break }
                 if case .maintenanceChanged = event {
-                    await refreshMaintenanceStatus()
+                    await self.refreshMaintenanceStatus()
                 }
             }
         }
@@ -687,7 +692,14 @@ final class PassengerSessionStore: ObservableObject {
                 let outcome = await self.apiClient.sendPresenceHeartbeatWithOutcome()
                 if outcome.revoked {
                     self.presenceHeartbeatTask = nil
+                    let bannedPhone = self.currentSession?.phoneE164 ?? ""
                     await self.signOut()
+                    if outcome.banned {
+                        self.gateState = .accountBanned(
+                            phone: bannedPhone,
+                            reasonAr: outcome.banReason ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة."
+                        )
+                    }
                     break
                 }
                 intervalSeconds = outcome.nextIntervalSeconds
@@ -705,6 +717,9 @@ final class PassengerSessionStore: ObservableObject {
     }
 
     func signOut() async {
+        maintenanceWatchTask?.cancel()
+        maintenanceWatchTask = nil
+        await maintenanceRealtimeClient.stop()
         await stopPresenceHeartbeat(reason: "logout", loggedOut: true)
         if let savedDeviceId = UserDefaults.standard.string(forKey: pushDeviceIdKey), !savedDeviceId.isEmpty {
             try? await apiClient.deactivatePushDevice(deviceId: savedDeviceId)

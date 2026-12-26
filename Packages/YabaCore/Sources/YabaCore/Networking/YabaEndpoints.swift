@@ -324,7 +324,7 @@ public enum YabaEndpoints {
         public static let appUpdateCheck = "api/v1/app/update-check"
 
         public static func appUpdatePolicies(appType: String) -> String {
-            "rest/v1/app_update_policies?app_type=eq.\(YabaEndpoints.sanitizedQueryValue(appType))&is_active=eq.true&order=updated_at.desc&limit=1"
+            "rest/v1/app_update_policies?app_type=eq.\(YabaEndpoints.sanitizedQueryValue(appType))&order=updated_at.desc&limit=1"
         }
 
         public static let campaignTime = "campaign/time"

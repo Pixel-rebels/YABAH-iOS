@@ -103,6 +103,7 @@ public struct YabaBroadcastBannerView: View {
 /// Shared Smart App Update Overlay wired to `POST /api/v1/app/update-check` & `app_update_policies`.
 public struct YabaSmartUpdateOverlayView: View {
     @Environment(\.yabaLanguage) private var language
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.openURL) private var openURL
 
     public let policy: SmartUpdatePolicyState?
@@ -125,15 +126,15 @@ public struct YabaSmartUpdateOverlayView: View {
                     VStack(spacing: 14) {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 44, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                         Text(language.tr("تحديث إلزامي للتطبيق", "Required App Update"))
                             .font(YabaTypography.titleLargeExtraBold)
-                            .foregroundColor(YabaColors.iraqiCharcoal)
+                            .foregroundColor(palette.onSurface)
                         let notes = (language == .english && !policy.releaseNotesEn.isEmpty) ? policy.releaseNotesEn : policy.releaseNotesAr
                         if !notes.isEmpty {
                             Text(notes)
                                 .font(YabaTypography.bodySmall)
-                                .foregroundColor(YabaColors.mutedSlate)
+                                .foregroundColor(palette.onSurfaceVariant)
                                 .multilineTextAlignment(.center)
                         }
                         if let raw = policy.storeUrl, let url = URL(string: raw) {
@@ -151,7 +152,8 @@ public struct YabaSmartUpdateOverlayView: View {
                         }
                     }
                     .padding(22)
-                    .background(RoundedRectangle(cornerRadius: 22).fill(YabaColors.warmIvoryBg))
+                    .background(RoundedRectangle(cornerRadius: 22).fill(palette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(palette.outline, lineWidth: 1))
                     .padding(24)
                 }
 

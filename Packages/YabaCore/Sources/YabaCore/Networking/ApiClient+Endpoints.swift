@@ -1866,8 +1866,13 @@ public extension ApiClient {
             switch apiError {
             case .unauthorized:
                 return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30)
-            case .backendCode(let statusCode, let code, _, _):
+            case .phoneBanned(let reasonAr):
+                return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30, banned: true, banReason: reasonAr)
+            case .backendCode(let statusCode, let code, let messageAr, _):
                 let upper = code.uppercased()
+                if upper.contains("BANNED") || upper.contains("SUSPENDED") || statusCode == 403 {
+                    return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30, banned: true, banReason: messageAr)
+                }
                 if statusCode == 401 || upper.contains("SESSION_REVOKED") || upper.contains("REVERIFICATION_REQUIRED") {
                     return PresenceHeartbeatOutcome(revoked: true, nextIntervalSeconds: 30)
                 }
@@ -2009,10 +2014,14 @@ public extension ApiClient {
 public struct PresenceHeartbeatOutcome: Sendable, Equatable {
     public let revoked: Bool
     public let nextIntervalSeconds: TimeInterval
+    public let banned: Bool
+    public let banReason: String?
 
-    public init(revoked: Bool, nextIntervalSeconds: TimeInterval = 30) {
+    public init(revoked: Bool, nextIntervalSeconds: TimeInterval = 30, banned: Bool = false, banReason: String? = nil) {
         self.revoked = revoked
         self.nextIntervalSeconds = nextIntervalSeconds
+        self.banned = banned
+        self.banReason = banReason
     }
 }
 

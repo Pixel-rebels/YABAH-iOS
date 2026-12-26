@@ -172,7 +172,7 @@ final class CaptainNavigationManager: ObservableObject {
             }
 
         case .appleMaps:
-            if let url = URL(string: "http://maps.apple.com/?daddr=\(latStr),\(lngStr)&dirflg=d") {
+            if let url = URL(string: "https://maps.apple.com/?daddr=\(latStr),\(lngStr)&dirflg=d") {
                 UIApplication.shared.open(url)
             }
         }
