@@ -8,6 +8,7 @@ struct CaptainHomeView: View {
     @Environment(\.yabaLanguage) private var language
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: CaptainStore
+    @ObservedObject private var navManager = CaptainNavigationManager.shared
 
     @State private var draftSelectedClasses: Set<String> = []
     @State private var draftSelectAllClasses: Bool = true
@@ -146,6 +147,44 @@ struct CaptainHomeView: View {
         .sheet(isPresented: $showHomeAreaPicker) {
             CaptainDestinationModeSheet()
                 .environmentObject(store)
+        }
+        .sheet(item: $navManager.pendingTarget) { navTarget in
+            CaptainNavigationChooserSheet(target: navTarget)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .alert(
+            language.tr("تطبيق دربونة غير مثبت", "Darbuna app not installed", "ئەپی دەربوونە دانەمەزراوە"),
+            isPresented: Binding(
+                get: { navManager.darbunaUnavailableTarget != nil },
+                set: { if !$0 { navManager.darbunaUnavailableTarget = nil } }
+            )
+        ) {
+            if let fallbackTarget = navManager.darbunaUnavailableTarget {
+                Button(language.tr("فتح في خرائط أبل", "Open in Apple Maps", "کردنەوە لە Apple Maps")) {
+                    navManager.darbunaUnavailableTarget = nil
+                    navManager.launch(app: .appleMaps, target: fallbackTarget)
+                }
+                Button(language.tr("اختيار تطبيق آخر", "Choose Another App", "ئەپێکی تر هەڵبژێرە")) {
+                    navManager.darbunaUnavailableTarget = nil
+                    navManager.pendingTarget = fallbackTarget
+                }
+                Button(language.tr("عرض في App Store", "View on App Store", "بینین لە App Store")) {
+                    navManager.darbunaUnavailableTarget = nil
+                    navManager.openDarbunaStorePage()
+                }
+            }
+            Button(language.tr("إغلاق", "Close", "داخستن"), role: .cancel) {
+                navManager.darbunaUnavailableTarget = nil
+            }
+        } message: {
+            Text(
+                language.tr(
+                    "يبدو أن تطبيق دربونة غير مثبت على جهازك حالياً. يمكنك اختيار تطبيق ملاحة آخر أو التوجيه عبر خرائط أبل.",
+                    "Darbuna doesn't appear to be installed on this device. You can pick another navigation app or open Apple Maps.",
+                    "وا دیارە ئەپی دەربوونە لەسەر ئامێرەکەت دانەمەزراوە. دەتوانیت ئەپێکی تر هەڵبژێریت یان بە Apple Maps بڕۆیت."
+                )
+            )
         }
     }
 
@@ -905,7 +944,7 @@ struct CaptainHomeView: View {
                         }
                         Spacer()
                         Button {
-                            openExternalNavigation(lat: zone.lat, lng: zone.lng)
+                            openExternalNavigation(lat: zone.lat, lng: zone.lng, label: zone.zoneNameAr)
                         } label: {
                             Text(language.tr("افتح الطريق", "Navigate"))
                                 .font(YabaTypography.labelMediumBold)
@@ -1198,7 +1237,8 @@ struct CaptainHomeView: View {
                 Button {
                     let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
                     if target.lat != 0 || target.lng != 0 {
-                        openExternalNavigation(lat: target.lat, lng: target.lng)
+                        let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
+                        openExternalNavigation(lat: target.lat, lng: target.lng, label: label)
                     }
                 } label: {
                     Label(language.tr("الملاحة", "Navigate"), systemImage: "location.fill")
@@ -1208,6 +1248,22 @@ struct CaptainHomeView: View {
                         .frame(height: 40)
                         .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
                 }
+
+                Button {
+                    let target = trip.stage == .inProgress ? trip.dropoff : trip.pickup
+                    if target.lat != 0 || target.lng != 0 {
+                        let label = target.addressAr.isEmpty ? target.addressEn : target.addressAr
+                        navManager.openChooser(lat: target.lat, lng: target.lng, label: label)
+                    }
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(CaptainColors.cream)
+                        .frame(width: 40, height: 40)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(CaptainColors.cardBorder, lineWidth: 1))
+                }
+                .accessibilityLabel(language.tr("تغيير تطبيق الملاحة", "Change navigation app"))
 
                 if let rawPhone = trip.captain?.phoneMasked ?? store.currentSession?.phoneE164,
                    !rawPhone.isEmpty,
@@ -1481,10 +1537,8 @@ struct CaptainHomeView: View {
         draftSelectedClasses = Set(store.radarClasses.selectedCodes)
     }
 
-    private func openExternalNavigation(lat: Double, lng: Double) {
-        if let url = URL(string: "https://maps.apple.com/?daddr=\(lat),\(lng)&dirflg=d") {
-            UIApplication.shared.open(url)
-        }
+    private func openExternalNavigation(lat: Double, lng: Double, label: String? = nil) {
+        navManager.requestNavigation(lat: lat, lng: lng, label: label)
     }
 
     @ViewBuilder

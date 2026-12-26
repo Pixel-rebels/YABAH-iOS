@@ -6,6 +6,8 @@ struct CaptainProfileSettingsView: View {
     @Environment(\.yabaLanguage) private var language
     @EnvironmentObject private var store: CaptainStore
     @ObservedObject private var soundManager = CaptainSoundManager.shared
+    @ObservedObject private var navManager = CaptainNavigationManager.shared
+    @State private var showNavAppSheet = false
 
     @State private var showTierDetails = false
     @State private var showPrivacySheet = false
@@ -284,6 +286,43 @@ struct CaptainProfileSettingsView: View {
                         )
                         .font(YabaTypography.bodySmall)
                         .foregroundColor(CaptainColors.textMuted)
+                    }
+
+                    // External Navigation App Preference Card
+                    CaptainDarkCard {
+                        Button {
+                            CaptainSoundManager.shared.playInteractiveTap()
+                            showNavAppSheet = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: navManager.preferredApp?.systemImage ?? "location.north.circle.fill")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundColor(CaptainColors.cream)
+                                    .frame(width: 36, height: 36)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(CaptainColors.card))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(language.tr("تطبيق الملاحة المفضل", "Preferred Navigation App", "ئەپی نەخشەی دڵخواز"))
+                                        .font(YabaTypography.titleSmallExtraBold)
+                                        .foregroundColor(CaptainColors.textPrimary)
+                                    Text(
+                                        navManager.preferredApp?.localizedName(language)
+                                            ?? language.tr("السؤال عند كل رحلة", "Ask on every trip", "پرسیار لە هەموو گەشتێک")
+                                    )
+                                    .font(YabaTypography.bodySmall)
+                                    .foregroundColor(CaptainColors.greenBright)
+                                }
+                                Spacer()
+                                Image(systemName: language.isRTL ? "chevron.left" : "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(CaptainColors.textMuted)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .sheet(isPresented: $showNavAppSheet) {
+                        CaptainNavigationChooserSheet(target: nil)
+                            .presentationDetents([.medium, .large])
+                            .presentationDragIndicator(.visible)
                     }
 
                     // Sounds & Vibration Settings (Screens 24 & 25)
