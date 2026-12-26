@@ -93,11 +93,11 @@ struct TripsAndPlacesView: View {
                                 } label: {
                                     Text(f.title(for: language))
                                         .font(YabaTypography.labelLargeBold)
-                                        .foregroundColor(active ? YabaColors.pureWhite : lightPalette.onSurface)
+                                        .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(Capsule().fill(active ? YabaColors.baghdadGreen : lightPalette.surface))
-                                        .overlay(Capsule().stroke(active ? YabaColors.baghdadGreen : lightPalette.outline, lineWidth: 1))
+                                        .background(Capsule().fill(active ? YabaColors.baghdadGreen : palette.surface))
+                                        .overlay(Capsule().stroke(active ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             }

@@ -167,6 +167,14 @@ struct CaptainSubscriptionView: View {
                     // Step 2: Transfer to Number (Screens 20, 21, 22)
                     stepHeader(number: "2", title: language.tr("حوّل إلى رقم الحوالة", "Transfer to Account Number"))
 
+                    let transferNumberText = transferNumber ?? language.tr("جاري التحميل من السيرفر...", "Loading from server...")
+                    let amountDueText: String? = fallbackPrice > 0
+                        ? language.tr(
+                            "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
+                            "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
+                        )
+                        : nil
+
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 8) {
                             Image(systemName: "wallet.bifold.fill")
@@ -177,7 +185,7 @@ struct CaptainSubscriptionView: View {
                         }
 
                         HStack {
-                            Text(transferNumber ?? language.tr("جاري التحميل من السيرفر...", "Loading from server..."))
+                            Text(transferNumberText)
                                 .font(YabaTypography.font(size: transferNumber == nil ? 14 : 22, weight: .bold))
                                 .foregroundColor(transferNumber == nil ? CaptainColors.textMuted : CaptainColors.cream)
                                 .environment(\.layoutDirection, .leftToRight)
@@ -212,16 +220,11 @@ struct CaptainSubscriptionView: View {
                         .padding(12)
                         .background(RoundedRectangle(cornerRadius: 14).fill(CaptainColors.bgDeep))
 
-                        if fallbackPrice > 0 {
-                            Text(
-                                language.tr(
-                                    "المبلغ المستحق: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))",
-                                    "Amount due: \(BaghdadPeriodClock.formatIqd(effectiveSubPrice(base: fallbackPrice), language: language))"
-                                )
-                            )
-                            .font(YabaTypography.titleSmallExtraBold)
-                            .foregroundColor(CaptainColors.textPrimary)
-                            .yabaTabularNumerals()
+                        if let amountDueText {
+                            Text(amountDueText)
+                                .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                                .yabaTabularNumerals()
                         }
                     }
                     .padding(16)

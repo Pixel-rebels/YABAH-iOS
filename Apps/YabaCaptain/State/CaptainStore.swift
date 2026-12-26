@@ -1980,8 +1980,8 @@ final class CaptainStore: NSObject, ObservableObject {
                 await bootstrap()
             }
         }
-        if case .authenticated = rootGate {
-            Task { await loadWebsiteParityConfigs() }
+        if case .authenticated = rootGate, let capId = currentSession?.userId {
+            Task { await refreshWebsiteParityConfigs(captainId: capId) }
         }
         if let update = await apiClient.checkSmartAppUpdate(
             installedVersionCode: config.versionCode,
