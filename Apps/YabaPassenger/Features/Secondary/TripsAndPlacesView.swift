@@ -38,7 +38,7 @@ enum TripHistorySubFilter: String, CaseIterable {
 
 /// 1:1 SwiftUI parity with `TripsAndPlacesScreen.kt`.
 struct TripsAndPlacesView: View {
-    @Environment(\.yabaPalette) private var palette
+    private let palette = YabaSemanticPalette.light
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -65,23 +65,25 @@ struct TripsAndPlacesView: View {
     @State private var isLoading = true
 
     var body: some View {
+        let lightPalette = YabaSemanticPalette.light
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
                     // Header Subtitle + Refresh
                     HStack {
-                        Text(language.tr("سجل رحلاتك والأماكن المفضلة والإشعارات", "Your ride history, saved places, and notifications"))
+                        Text(language.tr("سجل رحلاتك والأماكن المفضلة", "Your ride history and saved places"))
                             .font(YabaTypography.bodySmall)
-                            .foregroundColor(palette.onSurfaceVariant)
+                            .foregroundColor(lightPalette.onSurfaceVariant)
                         Spacer()
                         Button(language.tr("تحديث السجل", "Refresh")) {
                             Task { await loadAll() }
                         }
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(palette.accentText)
+                        .foregroundColor(YabaColors.baghdadGreen)
                     }
+                    .padding(.horizontal, YabaMetrics.Spacing.lg)
 
-                    // Top Filter Chips
+                    // Edge-to-edge horizontal tabs so first RTL chip on the right is never clipped
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(TripsAndPlacesSectionFilter.allCases, id: \.self) { f in
@@ -91,45 +93,54 @@ struct TripsAndPlacesView: View {
                                 } label: {
                                     Text(f.title(for: language))
                                         .font(YabaTypography.labelLargeBold)
-                                        .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
+                                        .foregroundColor(active ? YabaColors.pureWhite : lightPalette.onSurface)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(Capsule().fill(active ? YabaColors.turquoise : palette.surface))
-                                        .overlay(Capsule().stroke(active ? YabaColors.turquoise : palette.outline, lineWidth: 1))
+                                        .background(Capsule().fill(active ? YabaColors.baghdadGreen : lightPalette.surface))
+                                        .overlay(Capsule().stroke(active ? YabaColors.baghdadGreen : lightPalette.outline, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
+                        .padding(.horizontal, YabaMetrics.Spacing.lg)
                     }
+                    .scrollIndicators(.hidden)
 
-                    if isLoading {
-                        YabaSkeletonListView(count: 4)
-                            .padding(.vertical, 8)
-                    } else {
-                        if !savedCommutes.isEmpty && (sectionFilter == .all || sectionFilter == .places) {
-                            savedCommutesSection
-                        }
+                    VStack(alignment: .leading, spacing: 16) {
+                        if isLoading {
+                            YabaSkeletonListView(count: 4)
+                                .padding(.vertical, 8)
+                        } else {
+                            if sectionFilter == .all || sectionFilter == .trips {
+                                tripHistorySection()
+                            }
 
-                        if sectionFilter == .all || sectionFilter == .places {
-                            savedPlacesSection()
-                        }
+                            if sectionFilter == .all || sectionFilter == .places {
+                                if !savedCommutes.isEmpty {
+                                    savedCommutesSection
+                                }
+                                savedPlacesSection()
+                            }
 
-                        if sectionFilter == .all || sectionFilter == .scheduled {
-                            scheduledRidesSection()
-                        }
+                            if sectionFilter == .scheduled || (sectionFilter == .all && !scheduledRides.isEmpty) {
+                                scheduledRidesSection()
+                            }
 
-                        if sectionFilter == .all || sectionFilter == .trips {
-                            tripHistorySection()
-                        }
-
-                        if sectionFilter == .all || sectionFilter == .supportAndNotifications {
-                            notificationsAndTicketsSection()
+                            if sectionFilter == .supportAndNotifications {
+                                notificationsAndTicketsSection()
+                            }
                         }
                     }
+                    .padding(.horizontal, YabaMetrics.Spacing.lg)
+                    .padding(.bottom, 24)
                 }
-                .padding(YabaMetrics.Spacing.lg)
+                .padding(.top, YabaMetrics.Spacing.md)
             }
-            .background(palette.background.ignoresSafeArea())
+            .scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: 16)
+            }
+            .background(YabaColors.warmIvoryBg.ignoresSafeArea())
             .navigationTitle(language.tr("مشاويري والأماكن المحفوظة", "Trips & Saved Places"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -201,6 +212,8 @@ struct TripsAndPlacesView: View {
                 .environmentObject(sessionStore)
             }
         }
+        .environment(\.yabaPalette, YabaSemanticPalette.light)
+        .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
     }
 
@@ -363,11 +376,11 @@ struct TripsAndPlacesView: View {
                     } label: {
                         Text(sub.title(for: language))
                             .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(active ? YabaColors.pureWhite : palette.onSurface)
+                            .foregroundColor(active ? YabaColors.pureWhite : YabaSemanticPalette.light.onSurface)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(active ? YabaColors.darkCharcoal : palette.surface))
-                            .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+                            .background(Capsule().fill(active ? YabaColors.baghdadGreen : YabaSemanticPalette.light.surface))
+                            .overlay(Capsule().stroke(active ? YabaColors.baghdadGreen : YabaSemanticPalette.light.outline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -376,44 +389,70 @@ struct TripsAndPlacesView: View {
             if filteredTrips.isEmpty {
                 Text(language.tr("لا توجد رحلات في هذا التصنيف حالياً.", "No trips in this category."))
                     .font(YabaTypography.bodyMedium)
-                    .foregroundColor(palette.onSurfaceVariant)
+                    .foregroundColor(YabaSemanticPalette.light.onSurfaceVariant)
                     .padding(14)
             } else {
                 ForEach(filteredTrips) { trip in
                     let isExpanded = expandedTripIds.contains(trip.tripId)
+                    let isCancelledStage = trip.stage == .cancelled || trip.stage == .noDriver
+                    let badgeTextColor: Color = trip.stage == .completed
+                        ? YabaColors.successGreen
+                        : (isCancelledStage ? YabaColors.dangerRed : YabaColors.baghdadGreen)
+                    let badgeFillColor: Color = trip.stage == .completed
+                        ? Color(hex: 0xE6F4ED)
+                        : (isCancelledStage ? Color(hex: 0xFDECEC) : YabaColors.mintSoft)
+                    let badgeBorderColor: Color = trip.stage == .completed
+                        ? YabaColors.successGreen.opacity(0.28)
+                        : (isCancelledStage ? YabaColors.dangerRed.opacity(0.32) : YabaColors.baghdadGreen.opacity(0.22))
+
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(trip.stage.localizedTitle(for: language))
                                 .font(YabaTypography.labelSmallExtraBold)
-                                .foregroundColor(trip.stage == .completed ? YabaColors.successGreen : (trip.stage == .cancelled || trip.stage == .noDriver ? YabaColors.dangerRed : palette.accentText))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(palette.surfaceVariant))
+                                .foregroundColor(badgeTextColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(badgeFillColor))
+                                .overlay(Capsule().stroke(badgeBorderColor, lineWidth: 1))
 
                             Spacer()
 
                             Text(language.currency(trip.fareIqd))
                                 .font(YabaTypography.titleSmallExtraBold)
+                                .foregroundColor(YabaSemanticPalette.light.onSurface)
                                 .yabaTabularNumerals()
                         }
 
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             YabaPlaceDot(isPickup: true)
-                            Text("\(language.tr("من:", "From:", "لە:")) \(trip.pickup.addressAr)")
+                            Text(language.tr("من:", "From:", "لە:"))
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(YabaColors.baghdadGreen)
+                            Text(trip.pickup.addressAr)
                                 .font(YabaTypography.bodySmall)
+                                .foregroundColor(YabaSemanticPalette.light.onSurface)
+                                .multilineTextAlignment(.leading)
                                 .lineLimit(1)
+                            Spacer(minLength: 0)
                         }
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             YabaPlaceDot(isPickup: false)
-                            Text("\(language.tr("إلى:", "To:", "بۆ:")) \(trip.dropoff.addressAr)")
+                            Text(language.tr("إلى:", "To:", "بۆ:"))
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(YabaColors.historicGold)
+                            Text(trip.dropoff.addressAr)
                                 .font(YabaTypography.bodySmall)
+                                .foregroundColor(YabaSemanticPalette.light.onSurface)
+                                .multilineTextAlignment(.leading)
                                 .lineLimit(1)
+                            Spacer(minLength: 0)
                         }
 
                         HStack {
                             Text(trip.createdAtFormatted)
                                 .font(YabaTypography.labelSmall)
-                                .foregroundColor(palette.onSurfaceVariant)
+                                .foregroundColor(YabaSemanticPalette.light.onSurfaceVariant)
+                                .yabaTabularNumerals()
                             Spacer()
                             Button(
                                 isExpanded
@@ -427,21 +466,34 @@ struct TripsAndPlacesView: View {
                                 }
                             }
                             .font(YabaTypography.labelMediumBold)
-                            .foregroundColor(palette.accentText)
+                            .foregroundColor(YabaColors.baghdadGreen)
                         }
 
                         if isExpanded {
                             Divider()
                             if let cap = trip.captain {
-                                Text("\(language.tr("الكابتن:", "Captain:", "کاپتن:")) \(cap.fullName) · \(cap.vehicleMakeModel)")
-                                    .font(YabaTypography.bodySmall)
+                                HStack(spacing: 6) {
+                                    Text(language.tr("الكابتن:", "Captain:", "کاپتن:"))
+                                        .font(YabaTypography.labelSmallBold)
+                                        .foregroundColor(YabaSemanticPalette.light.onSurfaceVariant)
+                                    Text("\(cap.fullName) · \(cap.vehicleMakeModel)")
+                                        .font(YabaTypography.bodySmall)
+                                        .foregroundColor(YabaSemanticPalette.light.onSurface)
+                                    Spacer(minLength: 0)
+                                }
                             }
                             let pmTitle = trip.paymentMethod == "wallet"
                                 ? language.tr("محفظة يابا", "Yaba Wallet")
                                 : language.tr("نقداً", "Cash")
-                            Text("\(language.tr("طريقة الدفع:", "Payment method:", "شێوازی پارەدان:")) \(pmTitle)")
-                                .font(YabaTypography.bodySmall)
-                                .foregroundColor(palette.onSurfaceVariant)
+                            HStack(spacing: 6) {
+                                Text(language.tr("طريقة الدفع:", "Payment method:", "شێوازی پارەدان:"))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(YabaSemanticPalette.light.onSurfaceVariant)
+                                Text(pmTitle)
+                                    .font(YabaTypography.bodySmallBold)
+                                    .foregroundColor(YabaSemanticPalette.light.onSurface)
+                                Spacer(minLength: 0)
+                            }
 
                             if let breakdown = trip.fareBreakdown, breakdown.hasDestinationChanges {
                                 TripFareBreakdownCard(breakdown: breakdown)
@@ -547,7 +599,7 @@ struct TripsAndPlacesView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ticket.subject)
                                 .font(YabaTypography.titleSmallBold)
-                            Text("\(ticket.status) · \(String(ticket.createdAt.prefix(10)))")
+                            Text("\(ticket.status) · \(YabaDateParser.formatLocalDateTime(ticket.createdAt))")
                                 .font(YabaTypography.labelSmall)
                                 .foregroundColor(palette.onSurfaceVariant)
                         }
@@ -590,7 +642,7 @@ struct TripsAndPlacesView: View {
                 ForEach(scheduledRides) { ride in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text(ride.targetTimeAt.prefix(16).replacingOccurrences(of: "T", with: " "))
+                            Text(YabaDateParser.formatLocalDateTime(ride.targetTimeAt))
                                 .font(YabaTypography.titleSmallExtraBold)
                                 .yabaTabularNumerals()
                             Spacer()
@@ -677,7 +729,7 @@ struct TripsAndPlacesView: View {
 // MARK: - Save / Edit Saved Place Dialog (`SaveOrEditPlaceDialog`)
 
 private struct SaveOrEditPlaceSheet: View {
-    @Environment(\.yabaPalette) private var palette
+    private let palette = YabaSemanticPalette.light
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -786,6 +838,8 @@ private struct SaveOrEditPlaceSheet: View {
                 }
             }
         }
+        .environment(\.yabaPalette, YabaSemanticPalette.light)
+        .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
     }
 
@@ -809,7 +863,7 @@ private struct SaveOrEditPlaceSheet: View {
 // MARK: - Ticket Thread Sheet
 
 private struct SupportTicketThreadSheet: View {
-    @Environment(\.yabaPalette) private var palette
+    private let palette = YabaSemanticPalette.light
     @Environment(\.yabaLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionStore: PassengerSessionStore
@@ -887,6 +941,8 @@ private struct SupportTicketThreadSheet: View {
                 messages = (try? await sessionStore.apiClient.fetchSupportMessages(ticketId: ticket.id)) ?? []
             }
         }
+        .environment(\.yabaPalette, YabaSemanticPalette.light)
+        .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
     }
 }

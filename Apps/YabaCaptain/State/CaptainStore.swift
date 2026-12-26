@@ -114,6 +114,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var isSavingRadarClasses: Bool = false
     @Published var isAcceptingTripId: String?
     @Published var activeTrip: ActiveTripSummary?
+    private var lastFastAcceptAt: Date?
     @Published var pendingSettlementTrip: ActiveTripSummary?
     @Published var isSubmittingSettlement: Bool = false
     @Published var isRespondingDestChange: Bool = false
@@ -674,8 +675,11 @@ final class CaptainStore: NSObject, ObservableObject {
     func acceptRadarTrip(_ tripId: String) async {
         guard isAcceptingTripId == nil else { return }
         isAcceptingTripId = tripId
-        defer { isAcceptingTripId = nil }
+        YabaHaptics.impact(.medium)
         CaptainSoundManager.shared.playInteractiveTap()
+        let offerSnapshot = radarSnapshot.requests.first { $0.tripId == tripId }
+
+        defer { isAcceptingTripId = nil }
         do {
             let trip = try await apiClient.transitionCaptainTrip(
                 tripId: tripId,
@@ -683,26 +687,64 @@ final class CaptainStore: NSObject, ObservableObject {
                 latitude: hasGpsFix ? captainCoordinate.latitude : nil,
                 longitude: hasGpsFix ? captainCoordinate.longitude : nil
             )
-            if let trip {
-                activeTrip = trip
-                observeTripRealtime(tripId: trip.tripId)
+            lastFastAcceptAt = Date()
+            let immediateTrip = trip ?? offerSnapshot.map { offer in
+                ActiveTripSummary(
+                    tripId: offer.tripId,
+                    stage: .accepted,
+                    pickup: LatLngPoint(
+                        lat: offer.approxLat,
+                        lng: offer.approxLng,
+                        addressAr: offer.pickupArea ?? "نقطة الانطلاق",
+                        addressEn: offer.pickupArea ?? "Pickup"
+                    ),
+                    dropoff: LatLngPoint(
+                        lat: offer.approxLat,
+                        lng: offer.approxLng,
+                        addressAr: offer.dropoffArea ?? "الوجهة",
+                        addressEn: offer.dropoffArea ?? "Destination"
+                    ),
+                    fareIqd: offer.fareIqd ?? 0,
+                    vehicleClass: offer.classCode,
+                    paymentMethod: offer.paymentMethod,
+                    tripMode: offer.tripMode.rawValue
+                )
+            }
+            if let immediateTrip {
+                activeTrip = immediateTrip
+                radarSnapshot = RadarSnapshot(
+                    requests: radarSnapshot.requests.filter { $0.tripId != tripId },
+                    radiusM: radarSnapshot.radiusM,
+                    restricted: radarSnapshot.restricted,
+                    restriction: radarSnapshot.restriction
+                )
+                CaptainSoundManager.shared.playOnlineReady()
+                observeTripRealtime(tripId: immediateTrip.tripId)
+                if trip == nil {
+                    Task { [weak self] in
+                        await self?.refreshActiveTrip()
+                    }
+                }
             } else {
                 await refreshActiveTrip()
+                radarSnapshot = RadarSnapshot(
+                    requests: radarSnapshot.requests.filter { $0.tripId != tripId },
+                    radiusM: radarSnapshot.radiusM,
+                    restricted: radarSnapshot.restricted,
+                    restriction: radarSnapshot.restriction
+                )
             }
-            radarSnapshot = RadarSnapshot(
-                requests: radarSnapshot.requests.filter { $0.tripId != tripId },
-                radiusM: radarSnapshot.radiusM,
-                restricted: radarSnapshot.restricted,
-                restriction: radarSnapshot.restriction
-            )
-            CaptainSoundManager.shared.playOnlineReady()
         } catch let apiError as ApiError {
-            await refreshActiveTrip()
+            Task { [weak self] in
+                await self?.refreshActiveTrip()
+            }
             if activeTrip == nil {
                 showToast(apiError.localizedMessage(isArabic: language.isRTL), isError: true)
             }
         } catch {
-            await refreshActiveTrip()
+            Task { [weak self] in
+                await self?.refreshActiveTrip()
+            }
             if activeTrip == nil {
                 showToast(language.tr("تعذر قبول الطلب.", "Could not accept request."), isError: true)
             }
@@ -1739,7 +1781,12 @@ final class CaptainStore: NSObject, ObservableObject {
             for await event in stream {
                 if Task.isCancelled { break }
                 switch event {
-                case .postgresChange, .subscribed:
+                case .subscribed:
+                    if let fastAt = self.lastFastAcceptAt, Date().timeIntervalSince(fastAt) < 3.0 {
+                        break
+                    }
+                    await self.refreshActiveTrip()
+                case .postgresChange:
                     await self.refreshActiveTrip()
                 case .captainMoved, .disconnected:
                     break

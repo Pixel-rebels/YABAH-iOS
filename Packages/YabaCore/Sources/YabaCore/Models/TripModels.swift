@@ -804,6 +804,7 @@ public struct ActiveTripSummary: Codable, Sendable, Equatable, Identifiable {
     public let paymentMethod: String
     public let captain: AssignedCaptainSummary?
     public let createdAtFormatted: String
+    public let createdAtIso: String
     public let acceptedAtIso: String?
     public let arrivedAtIso: String?
     public let startedAtIso: String?
@@ -848,6 +849,7 @@ public struct ActiveTripSummary: Codable, Sendable, Equatable, Identifiable {
         paymentMethod: String = "cash",
         captain: AssignedCaptainSummary? = nil,
         createdAtFormatted: String = "",
+        createdAtIso: String = "",
         acceptedAtIso: String? = nil,
         arrivedAtIso: String? = nil,
         startedAtIso: String? = nil,
@@ -891,6 +893,7 @@ public struct ActiveTripSummary: Codable, Sendable, Equatable, Identifiable {
         self.paymentMethod = paymentMethod
         self.captain = captain
         self.createdAtFormatted = createdAtFormatted
+        self.createdAtIso = createdAtIso
         self.acceptedAtIso = acceptedAtIso
         self.arrivedAtIso = arrivedAtIso
         self.startedAtIso = startedAtIso
@@ -1138,7 +1141,8 @@ public struct ActiveTripSummary: Codable, Sendable, Equatable, Identifiable {
         self.vehicleClass = rawVehicleClass
         self.paymentMethod = tripContainer.decodeNonBlankStringIfPresent(forKey: .paymentMethod) ?? "cash"
         self.captain = resolvedCaptain
-        self.createdAtFormatted = String(rawCreated.prefix(16)).replacingOccurrences(of: "T", with: " ")
+        self.createdAtIso = rawCreated
+        self.createdAtFormatted = YabaDateParser.formatLocalDateTime(rawCreated)
         self.acceptedAtIso = tripContainer.decodeNonBlankStringIfPresent(forKey: .acceptedAt)
         self.arrivedAtIso = tripContainer.decodeNonBlankStringIfPresent(forKey: .arrivedAt)
         self.startedAtIso = tripContainer.decodeNonBlankStringIfPresent(forKey: .startedAt)
@@ -1261,6 +1265,20 @@ public enum YabaDateParser {
         df.locale = Locale(identifier: "en_US_POSIX")
         df.timeZone = .current
         df.dateFormat = "HH:mm"
+        return df.string(from: date)
+    }
+
+    /// Formats a server UTC ISO-8601 timestamp into local device `yyyy-MM-dd · HH:mm`.
+    public static func formatLocalDateTime(_ raw: String?) -> String {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return "" }
+        guard let date = parseISO8601(trimmed) else {
+            return String(trimmed.prefix(16)).replacingOccurrences(of: "T", with: " · ")
+        }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .current
+        df.dateFormat = "yyyy-MM-dd · HH:mm"
         return df.string(from: date)
     }
 }

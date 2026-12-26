@@ -302,6 +302,7 @@ public extension ApiClient {
                 latitude: latitude,
                 longitude: longitude
             ),
+            timeoutInterval: tripAction == "accept" ? 12 : nil,
             requireUserToken: true
         )
         return env.details ?? env.trip

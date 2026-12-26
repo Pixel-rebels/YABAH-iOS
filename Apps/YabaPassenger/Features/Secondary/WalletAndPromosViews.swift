@@ -147,7 +147,7 @@ struct WalletAndPaymentsSheetView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(tx.note ?? tx.kind)
                                         .font(YabaTypography.bodyMediumBold)
-                                    Text(String(tx.createdAt.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                                    Text(YabaDateParser.formatLocalDateTime(tx.createdAt))
                                         .font(YabaTypography.labelSmall)
                                         .foregroundColor(palette.onSurfaceVariant)
                                 }

@@ -19,7 +19,6 @@ struct CaptainHomeView: View {
     @State private var emergencyNotes: String = ""
     @State private var cancelReasonCode: String = "emergency_vehicle"
     @State private var cancelNote: String = ""
-    @State private var pendingAcceptRequest: RadarRequestItem?
     @State private var focusedRadarIndex: Int = 0
     @State private var settlementStars: Int = 5
     @State private var settlementDisputeReason: String = ""
@@ -96,22 +95,6 @@ struct CaptainHomeView: View {
 
                 bottomCockpitSheet
             }
-        }
-        .alert(
-            language.tr("تأكيد قبول الطلب", "Confirm Accept Request"),
-            isPresented: Binding(
-                get: { pendingAcceptRequest != nil },
-                set: { if !$0 { pendingAcceptRequest = nil } }
-            ),
-            presenting: pendingAcceptRequest
-        ) { req in
-            Button(language.tr("قبول الآن", "Accept Now")) {
-                Task { await store.acceptRadarTrip(req.tripId) }
-            }
-            Button(language.tr("تراجع", "Cancel"), role: .cancel) {}
-        } message: { req in
-            let fareText = req.fareIqd.map { BaghdadPeriodClock.formatIqd($0, language: language) } ?? ""
-            Text("\(req.classNameAr) • \(req.pickupArea ?? "") ← \(req.dropoffArea ?? "")\n\(fareText)")
         }
         .sheet(isPresented: $store.showRadarClassesSheet, onDismiss: {
             store.showMapAppearanceCard = false
@@ -1036,20 +1019,40 @@ struct CaptainHomeView: View {
 
             if !requests.isEmpty {
                 let req = requests[safeIndex]
+                let tripModeLabel: String = {
+                    switch req.tripMode {
+                    case .roundTrip: return language.tr("ذهاب وإياب", "Round trip", "چوون و گەڕانەوە")
+                    case .twoStops: return language.tr("وجهتين", "Two stops", "دوو وێستگە")
+                    case .oneWay: return language.tr("ذهاب فقط", "One way", "تەنها چوون")
+                    }
+                }()
+                let paymentLabel = req.paymentMethod == "wallet"
+                    ? language.tr("محفظة يابا", "Wallet", "جزدان")
+                    : language.tr("نقداً", "Cash", "کاش")
+
                 CaptainDarkCard(background: CaptainColors.surfaceElevated, cornerRadius: 16, padding: 14) {
-                    HStack(spacing: 8) {
+                    // Header row: Vehicle Class + Trip Mode + Rating/Badges + Multi-offer pager
+                    HStack(spacing: 6) {
                         Text(req.classNameAr)
-                            .font(YabaTypography.labelMediumBold)
+                            .font(YabaTypography.labelMediumExtraBold)
                             .foregroundColor(CaptainColors.creamDarkInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Capsule().fill(CaptainColors.cream))
 
+                        Text(tripModeLabel)
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(CaptainColors.greenBright)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(CaptainColors.greenTintBg))
+                            .overlay(Capsule().stroke(CaptainColors.greenBorder, lineWidth: 1))
+
                         if req.familyRide {
-                            Text(language.tr("عائلة · \(req.passengerCount) ركاب", "Family · \(req.passengerCount)"))
+                            Text(language.tr("عائلة · \(req.passengerCount)", "Family · \(req.passengerCount)"))
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(CaptainColors.amberGold)
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(CaptainColors.amberBg))
                         }
@@ -1059,13 +1062,6 @@ struct CaptainHomeView: View {
                                 .font(YabaTypography.labelSmallBold)
                                 .foregroundColor(CaptainColors.amberGold)
                                 .yabaTabularNumerals()
-                        }
-
-                        if let rawBadges = req.passengerBadges, !rawBadges.isEmpty {
-                            let resolved = rawBadges.prefix(2).compactMap { YabaBadgeDefinition.definition(idOrTitle: $0, role: .passenger) }
-                            ForEach(resolved) { badge in
-                                YabaBadgePillView(badge: badge, compact: true, shimmer: false)
-                            }
                         }
 
                         Spacer()
@@ -1092,14 +1088,34 @@ struct CaptainHomeView: View {
                                 }
                             }
                         }
+                    }
 
-                        if let fare = req.fareIqd {
-                            Text(BaghdadPeriodClock.formatIqd(fare, language: language))
-                                .font(YabaTypography.titleMediumExtraBold)
+                    // Prominent Expected Fare + Payment Method Bar
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(language.tr("الأجرة المتوقعة", "Estimated Fare", "کرێی چاوەڕوانکراو"))
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(CaptainColors.textMuted)
+                            Text(req.fareIqd.map { BaghdadPeriodClock.formatIqd($0, language: language) } ?? language.tr("حسب التسعيرة", "Metered fare"))
+                                .font(YabaTypography.titleLargeExtraBold)
                                 .foregroundColor(CaptainColors.greenBright)
                                 .yabaTabularNumerals()
                         }
+                        Spacer()
+                        Label(
+                            paymentLabel,
+                            systemImage: req.paymentMethod == "wallet" ? "wallet.pass.fill" : "banknote.fill"
+                        )
+                        .font(YabaTypography.labelMediumBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(CaptainColors.card))
+                        .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1))
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.bgDeep))
 
                     CaptainRadarOfferCountdownView(
                         tripId: req.tripId,
@@ -1107,17 +1123,19 @@ struct CaptainHomeView: View {
                         paymentMethod: req.paymentMethod
                     )
 
+                    // Pickup & Trip Distance / Time Pills
+                    let pickupEtaMins = max(1, Int((Double(req.distanceToPickupM) / 450.0).rounded()))
+                    let toPickupText = req.distanceToPickupM > 0
+                        ? (req.distanceToPickupM >= 1000
+                            ? language.tr(String(format: "يبعد %.1f كم (%d د)", Double(req.distanceToPickupM) / 1000.0, pickupEtaMins), String(format: "%.1f km (%dm) away", Double(req.distanceToPickupM) / 1000.0, pickupEtaMins))
+                            : language.tr("يبعد \(req.distanceToPickupM) م (\(pickupEtaMins) د)", "\(req.distanceToPickupM)m (\(pickupEtaMins)m) away"))
+                        : nil
                     let distanceKmText = req.routeDistanceM.map { m -> String in
-                        m >= 1000 ? String(format: "%.1f كم", Double(m) / 1000.0) : "\(m) م"
+                        m >= 1000 ? language.tr(String(format: "%.1f كم", Double(m) / 1000.0), String(format: "%.1f km", Double(m) / 1000.0)) : language.tr("\(m) م", "\(m) m")
                     }
                     let etaText = req.estimatedDurationS.map { s in
                         language.tr("\(max(1, Int((Double(s) / 60.0).rounded()))) د", "\(max(1, Int((Double(s) / 60.0).rounded())))m")
                     }
-                    let toPickupText = req.distanceToPickupM > 0
-                        ? (req.distanceToPickupM >= 1000
-                            ? String(format: "%.1f كم عنك", Double(req.distanceToPickupM) / 1000.0)
-                            : "\(req.distanceToPickupM) م عنك")
-                        : nil
 
                     HStack(spacing: 10) {
                         if let toPickupText {
@@ -1138,30 +1156,61 @@ struct CaptainHomeView: View {
                     }
                     .yabaTabularNumerals()
 
+                    // Precise Pickup, Optional Stop, and Precise Dropoff
                     let pickupText: String = {
-                        let base = (req.pickupArea ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        let gate = [req.pickupGateLabel, req.pickupLandmarkNote]
+                        let cleanedArea = (req.pickupArea ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let specificArea = (cleanedArea == "بغداد" || cleanedArea.lowercased() == "baghdad") ? "" : cleanedArea
+                        let gateParts = [req.pickupGateLabel, req.pickupLandmarkNote]
                             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                             .filter { !$0.isEmpty }
-                            .joined(separator: " · ")
-                        if !base.isEmpty && !gate.isEmpty && !base.contains(gate) {
-                            return "\(base) — \(gate)"
+                        let gate = gateParts.joined(separator: " · ")
+                        if !specificArea.isEmpty && !gate.isEmpty && !specificArea.contains(gate) {
+                            return "\(specificArea) — \(gate)"
                         }
-                        if !base.isEmpty { return base }
+                        if !specificArea.isEmpty { return specificArea }
                         if !gate.isEmpty { return gate }
-                        return language.tr("نقطة انطلاق على الخريطة", "Pickup point on map")
+                        if !cleanedArea.isEmpty { return cleanedArea }
+                        return language.tr("نقطة الانطلاق المحددة", "Pinned pickup spot")
                     }()
 
-                    Text(language.tr("من: \(pickupText)", "From: \(pickupText)"))
-                        .font(YabaTypography.titleSmallBold)
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .lineLimit(2)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Circle().fill(CaptainColors.greenBright).frame(width: 8, height: 8)
+                            Text(language.tr("الانطلاق:", "Pickup:"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(CaptainColors.textMuted)
+                            Text(pickupText)
+                                .font(YabaTypography.titleSmallBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                                .lineLimit(2)
+                        }
 
-                    if let drop = req.dropoffArea, !drop.isEmpty {
-                        Text(language.tr("إلى: \(drop)", "To: \(drop)"))
-                            .font(YabaTypography.bodySmall)
-                            .foregroundColor(CaptainColors.textMuted)
-                            .lineLimit(1)
+                        let cleanStops = req.stopAreas.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        if !cleanStops.isEmpty {
+                            HStack(spacing: 6) {
+                                Circle().fill(CaptainColors.amberGold).frame(width: 8, height: 8)
+                                Text(language.tr("توقف:", "Stop:"))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.amberGold)
+                                Text(cleanStops.joined(separator: " ← "))
+                                    .font(YabaTypography.bodySmallBold)
+                                    .foregroundColor(CaptainColors.textPrimary)
+                                    .lineLimit(1)
+                            }
+                        }
+
+                        if let drop = req.dropoffArea?.trimmingCharacters(in: .whitespacesAndNewlines), !drop.isEmpty {
+                            HStack(spacing: 6) {
+                                Circle().fill(CaptainColors.cream).frame(width: 8, height: 8)
+                                Text(language.tr("الوجهة:", "Dropoff:"))
+                                    .font(YabaTypography.labelSmallBold)
+                                    .foregroundColor(CaptainColors.textMuted)
+                                Text(drop)
+                                    .font(YabaTypography.bodySmallBold)
+                                    .foregroundColor(CaptainColors.textSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
                     }
 
                     HStack(spacing: 8) {
@@ -1171,24 +1220,28 @@ struct CaptainHomeView: View {
                             Text(language.tr("تجاهل", "Ignore"))
                                 .font(YabaTypography.titleSmallBold)
                                 .foregroundColor(CaptainColors.redSoftInk)
-                                .frame(width: 84, height: 44)
+                                .frame(width: 84, height: 46)
                                 .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.redBg))
                         }
 
                         Button {
-                            pendingAcceptRequest = req
+                            Task { await store.acceptRadarTrip(req.tripId) }
                         } label: {
-                            HStack {
+                            HStack(spacing: 8) {
                                 if store.isAcceptingTripId == req.tripId {
                                     ProgressView().tint(CaptainColors.creamDarkInk)
+                                    Text(language.tr("جارٍ القبول...", "Accepting..."))
+                                        .font(YabaTypography.titleSmallExtraBold)
                                 } else {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 16, weight: .bold))
                                     Text(language.tr("قبول الطلب", "Accept Request"))
                                         .font(YabaTypography.titleSmallExtraBold)
                                 }
                             }
                             .foregroundColor(CaptainColors.creamDarkInk)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .frame(height: 46)
                             .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.cream))
                         }
                         .disabled(store.isAcceptingTripId != nil)

@@ -3512,6 +3512,8 @@ struct PassengerHomeView: View {
                 }
             )
             .environmentObject(sessionStore)
+            .environment(\.yabaPalette, YabaSemanticPalette.light)
+            .preferredColorScheme(.light)
 
         case .wallet:
             WalletAndPaymentsSheetView(

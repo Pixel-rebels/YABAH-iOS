@@ -248,7 +248,8 @@ struct ActiveTripPanelView: View {
             guard trip.stage == .requested, !isSearchTimedOut else { return }
             if searchStartedTripId != trip.tripId {
                 searchStartedTripId = trip.tripId
-                if let parsedCreated = YabaDateParser.parseISO8601(trip.createdAtFormatted),
+                let createdRaw = trip.createdAtIso.isEmpty ? trip.createdAtFormatted : trip.createdAtIso
+                if let parsedCreated = YabaDateParser.parseISO8601(createdRaw),
                    abs(Date().timeIntervalSince(parsedCreated)) < 120 {
                     searchStartedAt = parsedCreated
                 } else {

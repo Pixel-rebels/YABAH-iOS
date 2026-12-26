@@ -396,6 +396,7 @@ public final class ApiClient: Sendable {
         method: String = "GET",
         body: RequestBody? = nil,
         extraHeaders: [String: String] = [:],
+        let timeoutInterval: TimeInterval? = nil,
         requireUserToken: Bool = true,
         includeTrustedDeviceHeaders: Bool = true
     ) async throws -> ResponseBody {
@@ -409,6 +410,9 @@ public final class ApiClient: Sendable {
         }
 
         var request = URLRequest(url: url)
+        if let timeoutInterval {
+            request.timeoutInterval = timeoutInterval
+        }
         request.httpMethod = method
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
