@@ -1456,6 +1456,7 @@ public extension ApiClient {
         path: String,
         method: String = "POST",
         body: RequestBody? = nil,
+        timeoutInterval: TimeInterval? = nil,
         requireUserToken: Bool = true
     ) async throws -> Data {
         // Perform authenticated HTTP request using sendRawJSON helper on ApiClient
@@ -1463,6 +1464,7 @@ public extension ApiClient {
             path: path,
             method: method,
             body: body,
+            timeoutInterval: timeoutInterval,
             requireUserToken: requireUserToken
         )
         return box.rawData
