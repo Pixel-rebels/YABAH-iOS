@@ -14,6 +14,15 @@ on:
       - 'project.yml'
       - '.github/workflows/build-captain.yml'
   workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Temporary TestFlight backend target (dev until api.yaba.taxi DNS is live)"
+        required: false
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - prod
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -277,10 +286,20 @@ jobs:
       - name: Archive YabaCaptain (Release - Captain.Yaba.Taxi)
         env:
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
-          YABA_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
+          PROD_PUBLISHABLE_KEY: ${{ secrets.YABA_PUBLISHABLE_KEY }}
+          TARGET_ENVIRONMENT: ${{ github.event_name == 'workflow_dispatch' && (inputs.target_environment || 'dev') || 'prod' }}
         run: |
+          if [ "$TARGET_ENVIRONMENT" != "prod" ] && [ "$TARGET_ENVIRONMENT" != "dev" ]; then
+            echo "::error::Invalid TARGET_ENVIRONMENT='$TARGET_ENVIRONMENT'"
+            exit 1
+          fi
+          ACTIVE_PUBKEY="$PROD_PUBLISHABLE_KEY"
+          if [ "$TARGET_ENVIRONMENT" = "dev" ]; then
+            ACTIVE_PUBKEY="yaba-aws-dev-public-client-token"
+          fi
+          echo "TARGET_ENVIRONMENT=$TARGET_ENVIRONMENT" >> "$GITHUB_ENV"
           AUTO_BUILD_NUMBER=$((20 + ${GITHUB_RUN_NUMBER:-1}))
-          echo "Using monotonically increasing CFBundleVersion=$AUTO_BUILD_NUMBER"
+          echo "Using monotonically increasing CFBundleVersion=$AUTO_BUILD_NUMBER (env=$TARGET_ENVIRONMENT)"
           xcodebuild archive \
             -project YABAH.xcodeproj \
             -scheme YabaCaptain \
@@ -293,8 +312,8 @@ jobs:
             CURRENT_PROJECT_VERSION="$AUTO_BUILD_NUMBER" \
             YABA_CAPTAIN_PROVISIONING_PROFILE_NAME="$PROFILE_NAME" \
             MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN" \
-            YABA_ENVIRONMENT=prod \
-            YABA_PUBLISHABLE_KEY="$YABA_PUBLISHABLE_KEY"
+            YABA_ENVIRONMENT="$TARGET_ENVIRONMENT" \
+            YABA_PUBLISHABLE_KEY="$ACTIVE_PUBKEY"
 
       - name: Export IPA
         run: |
@@ -358,12 +377,21 @@ jobs:
           unset APP_MBX
           APP_ENV=$(/usr/libexec/PlistBuddy -c "Print :YABA_ENVIRONMENT" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
           APP_PUBKEY=$(/usr/libexec/PlistBuddy -c "Print :YABA_PUBLISHABLE_KEY" "$TMP_CHECK_DIR/Info.plist" 2>/dev/null || true)
-          if [ "$APP_ENV" != "prod" ]; then
-            echo "::error::YABA_ENVIRONMENT in YabaCaptain.app/Info.plist must be 'prod' (got '$APP_ENV')"
+          EXPECTED_ENV="${TARGET_ENVIRONMENT:-prod}"
+          if [ "$APP_ENV" != "$EXPECTED_ENV" ]; then
+            echo "::error::YABA_ENVIRONMENT in YabaCaptain.app/Info.plist must be '$EXPECTED_ENV' (got '$APP_ENV')"
             exit 1
           fi
-          if [ -z "$APP_PUBKEY" ] || [[ "$APP_PUBKEY" == *'$('* ]] || [ "$APP_PUBKEY" = "yaba-aws-dev-public-client-token" ]; then
+          if [ -z "$APP_PUBKEY" ] || [[ "$APP_PUBKEY" == *'$('* ]]; then
             echo "::error::YABA_PUBLISHABLE_KEY was not injected properly into YabaCaptain.app/Info.plist"
+            exit 1
+          fi
+          if [ "$EXPECTED_ENV" = "prod" ] && [ "$APP_PUBKEY" = "yaba-aws-dev-public-client-token" ]; then
+            echo "::error::Production IPA must not use the DEV publishable key"
+            exit 1
+          fi
+          if [ "$EXPECTED_ENV" = "dev" ] && [ "$APP_PUBKEY" != "yaba-aws-dev-public-client-token" ]; then
+            echo "::error::DEV TestFlight IPA must use the DEV publishable key"
             exit 1
           fi
           unset APP_PUBKEY
