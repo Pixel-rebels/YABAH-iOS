@@ -444,11 +444,4 @@ public struct YabaPromoCoupon: Identifiable, Sendable, Equatable {
     public func localizedSubtitle(for language: YabaAppLanguage) -> String {
         language.tr(subtitleAr, subtitleEn)
     }
-
-    public static let baghdadDefaults: [YabaPromoCoupon] = [
-        YabaPromoCoupon(code: "YABA20", discountIqd: 1000, titleAr: "خصم 1,000 د.ع", titleEn: "1,000 IQD off", subtitleAr: "على مشاوير داخل بغداد", subtitleEn: "Valid on Baghdad rides"),
-        YabaPromoCoupon(code: "YABA15", discountIqd: 750, titleAr: "خصم 750 د.ع", titleEn: "750 IQD off", subtitleAr: "للمشاوير الصباحية والمسائية", subtitleEn: "Morning & evening rides"),
-        YabaPromoCoupon(code: "BAGHDAD30", discountIqd: 1500, titleAr: "خصم 1,500 د.ع", titleEn: "1,500 IQD off", subtitleAr: "خصم خاص للرحلات الطويلة", subtitleEn: "Special long-distance offer"),
-        YabaPromoCoupon(code: "VIP2000", discountIqd: 2000, titleAr: "خصم 2,000 د.ع", titleEn: "2,000 IQD off", subtitleAr: "خاص بفئة يابا سوبر VIP", subtitleEn: "For Yaba Super VIP rides")
-    ]
 }

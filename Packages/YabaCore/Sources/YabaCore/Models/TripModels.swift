@@ -83,6 +83,9 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
     public let fareIqd: Int
     public let originalFareIqd: Int?
     public let vipDiscountIqd: Int?
+    public let outboundFareIqd: Int?
+    public let returnFareIqd: Int?
+    public let freeWaitingMinutes: Int?
 
     public init(
         vehicleClass: String,
@@ -91,7 +94,10 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         maxPassengers: Int,
         fareIqd: Int,
         originalFareIqd: Int? = nil,
-        vipDiscountIqd: Int? = nil
+        vipDiscountIqd: Int? = nil,
+        outboundFareIqd: Int? = nil,
+        returnFareIqd: Int? = nil,
+        freeWaitingMinutes: Int? = nil
     ) {
         self.vehicleClass = vehicleClass
         self.nameAr = nameAr
@@ -100,6 +106,9 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         self.fareIqd = fareIqd
         self.originalFareIqd = originalFareIqd
         self.vipDiscountIqd = vipDiscountIqd
+        self.outboundFareIqd = outboundFareIqd
+        self.returnFareIqd = returnFareIqd
+        self.freeWaitingMinutes = freeWaitingMinutes
     }
 
     public func localizedName(for language: YabaAppLanguage) -> String {
@@ -115,6 +124,9 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         case finalFareIqd = "final_fare_iqd"
         case originalFareIqd = "original_fare_iqd"
         case vipDiscountIqd = "vip_discount_iqd"
+        case outboundFareIqd = "outbound_fare_iqd"
+        case returnFareIqd = "return_fare_iqd"
+        case freeWaitingMinutes = "free_waiting_minutes"
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,6 +141,9 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
             ?? 0
         self.originalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd)
         self.vipDiscountIqd = c.decodeFlexibleIntIfPresent(forKey: .vipDiscountIqd)
+        self.outboundFareIqd = c.decodeFlexibleIntIfPresent(forKey: .outboundFareIqd)
+        self.returnFareIqd = c.decodeFlexibleIntIfPresent(forKey: .returnFareIqd)
+        self.freeWaitingMinutes = c.decodeFlexibleIntIfPresent(forKey: .freeWaitingMinutes)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -140,6 +155,9 @@ public struct ClassFareOption: Codable, Sendable, Equatable, Identifiable {
         try c.encode(fareIqd, forKey: .fareIqd)
         try c.encodeIfPresent(originalFareIqd, forKey: .originalFareIqd)
         try c.encodeIfPresent(vipDiscountIqd, forKey: .vipDiscountIqd)
+        try c.encodeIfPresent(outboundFareIqd, forKey: .outboundFareIqd)
+        try c.encodeIfPresent(returnFareIqd, forKey: .returnFareIqd)
+        try c.encodeIfPresent(freeWaitingMinutes, forKey: .freeWaitingMinutes)
     }
 }
 
@@ -1227,9 +1245,22 @@ public enum YabaDateParser {
         for pattern in fallbackFormats {
             let df = DateFormatter()
             df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = TimeZone(secondsFromGMT: 0)
             df.dateFormat = pattern
             if let d = df.date(from: raw) { return d }
         }
         return nil
+    }
+
+    /// Formats a server UTC ISO-8601 timestamp into local device `HH:mm`.
+    public static func formatLocalTimeHHMM(_ raw: String?) -> String {
+        guard let date = parseISO8601(raw) else {
+            return String((raw ?? "").dropFirst(11).prefix(5))
+        }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .current
+        df.dateFormat = "HH:mm"
+        return df.string(from: date)
     }
 }

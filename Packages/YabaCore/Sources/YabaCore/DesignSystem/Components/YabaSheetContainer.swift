@@ -52,19 +52,19 @@ public struct YabaSheetContainer<Content: View>: View {
                 .padding(.bottom, YabaMetrics.Spacing.xl)
         }
         .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            Color.clear.frame(height: 2)
+        }
         .background(
-            ZStack {
-                shape.fill(.regularMaterial)
-                shape.fill(
-                    LinearGradient(
-                        colors: palette.isDark
-                            ? [palette.surfaceElevated.opacity(0.90), palette.surface.opacity(0.94)]
-                            : [palette.surface.opacity(0.93), palette.surface.opacity(0.97)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+            shape.fill(
+                LinearGradient(
+                    colors: palette.isDark
+                        ? [palette.surfaceElevated, palette.surface]
+                        : [palette.surface, palette.background],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-            }
+            )
             .ignoresSafeArea(edges: .bottom)
         )
         .overlay(
@@ -79,8 +79,7 @@ public struct YabaSheetContainer<Content: View>: View {
                 )
                 .ignoresSafeArea(edges: .bottom)
         )
-        .shadow(color: Color.black.opacity(palette.isDark ? 0.25 : 0.05), radius: 6, y: -2)
-        .shadow(color: Color.black.opacity(palette.isDark ? 0.48 : 0.11), radius: 26, y: -8)
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.22 : 0.08), radius: 8, y: -3)
     }
 }
 

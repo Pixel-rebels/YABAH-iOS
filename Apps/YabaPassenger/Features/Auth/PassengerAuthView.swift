@@ -1033,6 +1033,17 @@ struct PassengerAuthView: View {
             )
             return
         }
+        guard let normalized = normalizedIraqiPhone else {
+            errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
+        isLoading = true
+        let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized)
+        isLoading = false
+        if let ban, ban.isBanned {
+            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+            return
+        }
 
         showPhoneConfirmAlert = true
     }

@@ -92,6 +92,7 @@ public enum YabaEndpoints {
             case searchHeartbeat = "search_heartbeat"
             case previewPromo = "preview_promo"
             case listActivePromos = "list_active_promos"
+            case getActivePromoCodes = "get_active_promo_codes"
             case convertRoundTripToOneWay = "convert_round_trip_to_one_way"
 
             // Scheduled rides
@@ -318,6 +319,8 @@ public enum YabaEndpoints {
     public enum Parity {
         public static let appSettingsBroadcast = "rest/v1/app_settings?select=value&key=eq.in_app_broadcast_banner"
         public static let appSettings3dVehicles = "rest/v1/app_settings?select=value&key=eq.enable_3d_vehicles"
+        public static let getActivePromoCodesRpc = "rest/v1/rpc/get_active_promo_codes"
+        public static let promosActive = "api/v1/promos/active"
         public static let appUpdateCheck = "api/v1/app/update-check"
 
         public static func appUpdatePolicies(appType: String) -> String {

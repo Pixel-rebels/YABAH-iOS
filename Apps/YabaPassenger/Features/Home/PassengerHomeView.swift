@@ -50,6 +50,8 @@ private struct BookingTierOption: Identifiable, Equatable {
     let fareIqd: Int
     let originalFareIqd: Int?
     let vipDiscountIqd: Int
+    let outboundFareIqd: Int?
+    let returnFareIqd: Int?
     let sortOrder: Int
 }
 
@@ -112,7 +114,6 @@ struct PassengerHomeView: View {
 
     @State private var bookingStep: HomeBookingStep = .plan
     @State private var sheetDetent: SheetDetent = .half
-    @GestureState private var sheetDragOffset: CGFloat = 0
 
     // Interactive Map Pin Pick Mode
     @State private var mapPickTarget: PlacePickTarget? = nil
@@ -245,6 +246,7 @@ struct PassengerHomeView: View {
                 showNearbyCars: (activeTrip == nil || activeTrip?.stage == .requested) && showNearbyCars,
                 routeCoordinates: displayedRouteCoordinates,
                 speedIntervals: displayedSpeedIntervals,
+                isRoundTrip: (tripMode == .roundTrip) || (activeTrip?.tripMode.lowercased() == "round_trip"),
                 showTraffic: showTraffic,
                 show3dBuildings: show3dBuildings,
                 isDarkMapOverride: isDarkMapOverride,
@@ -319,7 +321,7 @@ struct PassengerHomeView: View {
                                 else if r.contains("promo") { presentedRoute = .promos }
                                 else if r.contains("support") { presentedRoute = .support }
                             },
-                            onDismiss: { sessionStore.broadcastBannerDismissed = true }
+                            onDismiss: { sessionStore.dismissBroadcastBanner() }
                         )
                     }
 
@@ -1078,34 +1080,7 @@ struct PassengerHomeView: View {
 
     @ViewBuilder
     private func quoteCountdownPill(quote: ServerFareQuote) -> some View {
-        if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso) {
-            TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                let remaining = Int(expDate.timeIntervalSince(context.date))
-                if remaining <= 180 {
-                    HStack(spacing: 6) {
-                        Image(systemName: remaining > 0 ? "timer" : "exclamationmark.circle.fill")
-                            .font(.system(size: 12, weight: .bold))
-                        Text(
-                            remaining > 0
-                                ? language.tr(
-                                    "صلاحية التسعيرة: \(formatCountdown(remaining))",
-                                    "Quote expires in \(formatCountdown(remaining))",
-                                    "ماوەی بەسەرچوونی نرخ: \(formatCountdown(remaining))"
-                                )
-                                : language.tr("انتهت صلاحية التسعيرة — حدّث السعر", "Quote expired — refresh")
-                        )
-                        .font(YabaTypography.labelSmallBold)
-                        .yabaTabularNumerals()
-                    }
-                    .foregroundColor(YabaColors.pureWhite)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule().fill((remaining > 30 ? YabaColors.deepCharcoal : YabaColors.dangerRed).opacity(0.92))
-                    )
-                }
-            }
-        }
+        QuoteCountdownPillView(quote: quote)
     }
 
     // MARK: - Map Center Crosshair & Map Pick Card
@@ -1425,15 +1400,21 @@ struct PassengerHomeView: View {
     @ViewBuilder
     private func bookingBottomSheet(isRTL: Bool) -> some View {
         let baseHeight = sheetDetent.height(for: bookingStep)
-        let effectiveHeight = max(
-            YabaMetrics.Height.sheetCollapsed,
-            min(UIScreen.main.bounds.height * 0.58, baseHeight - sheetDragOffset)
-        )
-
-        YabaSheetContainer(
-            topCornerRadius: YabaMetrics.Radius.journeySheet,
-            showHandle: true,
-            horizontalPadding: YabaMetrics.Spacing.sheetHorizontal
+        PassengerDraggableSheetContainer(
+            baseHeight: baseHeight,
+            isRTL: isRTL,
+            canSwipeBack: bookingStep != .plan,
+            onSwipeBack: { stepBackFromBooking() },
+            onDragExpand: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    sheetDetent = (sheetDetent == .collapsed) ? .half : .expanded
+                }
+            },
+            onDragCollapse: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    sheetDetent = (sheetDetent == .expanded) ? .half : .collapsed
+                }
+            }
         ) {
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
@@ -1452,31 +1433,8 @@ struct PassengerHomeView: View {
                     .padding(.bottom, 22)
                 }
             }
-            .frame(height: effectiveHeight)
+            .frame(height: baseHeight)
         }
-        .gesture(
-            DragGesture(minimumDistance: 12, coordinateSpace: .local)
-                .updating($sheetDragOffset) { value, state, _ in
-                    if abs(value.translation.height) >= abs(value.translation.width) {
-                        state = value.translation.height
-                    }
-                }
-                .onEnded { value in
-                    let dx = value.translation.width
-                    let dy = value.translation.height
-                    if bookingStep != .plan && abs(dy) < 40 && ((isRTL && dx < -70) || (!isRTL && dx > 70)) {
-                        stepBackFromBooking()
-                        return
-                    }
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        if dy < -55 {
-                            sheetDetent = (sheetDetent == .collapsed) ? .half : .expanded
-                        } else if dy > 55 {
-                            sheetDetent = (sheetDetent == .expanded) ? .half : .collapsed
-                        }
-                    }
-                }
-        )
     }
 
     // MARK: - Step 1: Plan / Where To (`PlanRouteStepCard` vc23)
@@ -2950,8 +2908,9 @@ struct PassengerHomeView: View {
 
         // Round-Trip Fare Breakdown Card (`IraqiRoundTripFareBreakdownCard` vc23)
         if tripMode == .roundTrip, let selectedTier {
-            let outbound = fareQuote?.outboundFareIqd ?? Int(Double(selectedTier.fareIqd) / 1.7)
-            let returnFare = fareQuote?.returnFareIqd ?? max(0, selectedTier.fareIqd - outbound)
+            let split = resolvedRoundTripSplit(tier: selectedTier, totalFare: selectedTier.fareIqd)
+            let outbound = split.outbound
+            let returnFare = split.returnFare
             let freeMins = fareQuote?.freeWaitingMinutes ?? 5
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -3285,8 +3244,9 @@ struct PassengerHomeView: View {
                 .background(palette.outline)
 
             if tripMode == .roundTrip, let selectedTier {
-                let outbound = fareQuote?.outboundFareIqd ?? Int(Double(selectedTier.fareIqd) / 1.7)
-                let returnFare = fareQuote?.returnFareIqd ?? max(0, selectedTier.fareIqd - outbound)
+                let split = resolvedRoundTripSplit(tier: selectedTier, totalFare: finalFare)
+                let outbound = split.outbound
+                let returnFare = split.returnFare
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(language.tr("الكروة المعتمدة (ذهاب وإياب)", "Estimated round-trip fare"))
@@ -3414,6 +3374,17 @@ struct PassengerHomeView: View {
     private func tripModeChip(_ mode: TripBookingMode, title: String) -> some View {
         let selected = (tripMode == mode)
         Button {
+            if mode == .twoStops && secondStopPoint == nil {
+                tripMode = .twoStops
+                quoteError = nil
+                bookingError = nil
+                withAnimation {
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+                activeSearchSheet = ActiveSearchTarget(target: .secondStop)
+                return
+            }
             tripMode = mode
             if mode != .twoStops {
                 secondStopPoint = nil
@@ -4475,7 +4446,17 @@ struct PassengerHomeView: View {
         }
 
         let waypoints: [LatLngPoint]
-        if tripMode == .twoStops, let secondStopPoint {
+        if tripMode == .twoStops {
+            guard let secondStopPoint else {
+                isLoadingQuote = false
+                quoteError = language.tr("يرجى اختيار نقطة التوقف الأول لإكمال رحلة الوجهتين.", "Please pick the first stop to complete your 2-stop trip.")
+                withAnimation {
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+                activeSearchSheet = ActiveSearchTarget(target: .secondStop)
+                return
+            }
             waypoints = [secondStopPoint]
         } else {
             waypoints = []
@@ -4592,7 +4573,17 @@ struct PassengerHomeView: View {
         }
 
         let waypoints: [LatLngPoint]
-        if tripMode == .twoStops, let secondStopPoint {
+        if tripMode == .twoStops {
+            guard let secondStopPoint else {
+                isLoadingQuote = false
+                quoteError = language.tr("يرجى اختيار نقطة التوقف الأول لإكمال رحلة الوجهتين.", "Please pick the first stop to complete your 2-stop trip.")
+                withAnimation {
+                    bookingStep = .confirmRoute
+                    sheetDetent = .half
+                }
+                activeSearchSheet = ActiveSearchTarget(target: .secondStop)
+                return
+            }
             waypoints = [secondStopPoint]
         } else {
             waypoints = []
@@ -5518,9 +5509,29 @@ struct PassengerHomeView: View {
                 fareIqd: opt.fareIqd,
                 originalFareIqd: opt.originalFareIqd,
                 vipDiscountIqd: opt.vipDiscountIqd ?? max(0, (opt.originalFareIqd ?? opt.fareIqd) - opt.fareIqd),
+                outboundFareIqd: opt.outboundFareIqd,
+                returnFareIqd: opt.returnFareIqd,
                 sortOrder: idx
             )
         }
+    }
+
+    private func resolvedRoundTripSplit(tier: BookingTierOption, totalFare: Int) -> (outbound: Int, returnFare: Int) {
+        let safeTotal = max(0, totalFare)
+        guard safeTotal > 0 else { return (0, 0) }
+        if let tOut = tier.outboundFareIqd, let tRet = tier.returnFareIqd, tOut > 0, tRet >= 0, (tOut + tRet) == safeTotal {
+            return (tOut, tRet)
+        }
+        if safeTotal == fareQuote?.estimatedFareIqd,
+           let qOut = fareQuote?.outboundFareIqd,
+           let qRet = fareQuote?.returnFareIqd,
+           qOut > 0, qRet >= 0, (qOut + qRet) == safeTotal {
+            return (qOut, qRet)
+        }
+        let roundedOut = Int((Double(safeTotal) / 1.7 / 250.0).rounded()) * 250
+        let outbound = min(safeTotal, max(min(safeTotal, 250), roundedOut))
+        let returnFare = max(0, safeTotal - outbound)
+        return (outbound, returnFare)
     }
 
     @ViewBuilder
@@ -5700,6 +5711,90 @@ private struct EnforcementAppealSheet: View {
             errorMessage = apiError.localizedMessage(for: language)
         } catch {
             errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+        }
+    }
+}
+
+private struct PassengerDraggableSheetContainer<Content: View>: View {
+    let baseHeight: CGFloat
+    let isRTL: Bool
+    let canSwipeBack: Bool
+    let onSwipeBack: () -> Void
+    let onDragExpand: () -> Void
+    let onDragCollapse: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @GestureState private var dragOffset: CGFloat = 0
+
+    var body: some View {
+        let clampedY = max(-52, min(140, dragOffset))
+        YabaSheetContainer(
+            topCornerRadius: YabaMetrics.Radius.journeySheet,
+            showHandle: true,
+            horizontalPadding: YabaMetrics.Spacing.sheetHorizontal
+        ) {
+            content()
+        }
+        .offset(y: clampedY)
+        .gesture(
+            DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                .updating($dragOffset) { value, state, _ in
+                    if abs(value.translation.height) >= abs(value.translation.width) {
+                        state = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    if canSwipeBack && abs(dy) < 40 && ((isRTL && dx < -70) || (!isRTL && dx > 70)) {
+                        onSwipeBack()
+                        return
+                    }
+                    if dy < -55 {
+                        onDragExpand()
+                    } else if dy > 55 {
+                        onDragCollapse()
+                    }
+                }
+        )
+    }
+}
+
+private struct QuoteCountdownPillView: View {
+    @Environment(\.yabaLanguage) private var language
+    let quote: ServerFareQuote
+
+    var body: some View {
+        if let expDate = YabaDateParser.parseISO8601(quote.expiresAtIso) {
+            TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                let remaining = Int(expDate.timeIntervalSince(context.date))
+                if remaining <= 180 {
+                    let mm = max(0, remaining) / 60
+                    let ss = max(0, remaining) % 60
+                    let formatted = String(format: "%d:%02d", mm, ss)
+                    HStack(spacing: 6) {
+                        Image(systemName: remaining > 0 ? "timer" : "exclamationmark.circle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(
+                            remaining > 0
+                                ? language.tr(
+                                    "صلاحية التسعيرة: \(formatted)",
+                                    "Quote expires in \(formatted)",
+                                    "ماوەی بەسەرچوونی نرخ: \(formatted)"
+                                )
+                                : language.tr("انتهت صلاحية التسعيرة — حدّث السعر", "Quote expired — refresh")
+                        )
+                        .font(YabaTypography.labelSmallBold)
+                        .yabaTabularNumerals()
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule().fill((remaining > 30 ? YabaColors.deepCharcoal : YabaColors.dangerRed).opacity(0.92))
+                    )
+                }
+            }
         }
     }
 }

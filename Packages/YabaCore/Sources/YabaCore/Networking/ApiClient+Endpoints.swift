@@ -1004,19 +1004,43 @@ public extension ApiClient {
 
     func fetchActivePromos() async -> [ActivePromoItem] {
         struct Req: Encodable {
-            let action = YabaEndpoints.Trips.Action.listActivePromos.rawValue
+            let action: String
         }
         struct Env: Decodable {
             let ok: Bool?
             let promos: [ActivePromoItem]?
         }
-        guard let res: Env = try? await send(
-            path: YabaEndpoints.Trips.taxiTrips,
+        // Prefer RPC get_active_promo_codes -> Edge get_active_promo_codes -> list_active_promos -> REST /api/v1/promos/active.
+        if let rpcPromos: [ActivePromoItem] = try? await send(
+            path: YabaEndpoints.Parity.getActivePromoCodesRpc,
             method: "POST",
-            body: Req(),
+            body: EmptyCodable(),
             requireUserToken: true
-        ) else { return [] }
-        return res.promos ?? []
+        ), !rpcPromos.isEmpty {
+            return rpcPromos
+        }
+        for action in [
+            YabaEndpoints.Trips.Action.getActivePromoCodes.rawValue,
+            YabaEndpoints.Trips.Action.listActivePromos.rawValue
+        ] {
+            if let res: Env = try? await send(
+                path: YabaEndpoints.Trips.taxiTrips,
+                method: "POST",
+                body: Req(action: action),
+                requireUserToken: true
+            ), let promos = res.promos, !promos.isEmpty {
+                return promos
+            }
+        }
+        if let res: Env = try? await send(
+            path: YabaEndpoints.Parity.promosActive,
+            method: "GET",
+            body: Optional<EmptyCodable>.none,
+            requireUserToken: true
+        ), let promos = res.promos {
+            return promos
+        }
+        return []
     }
 
     func checkSmartAppUpdate(installedVersionCode: Int, hasActiveTrip: Bool) async -> SmartUpdatePolicyState? {
@@ -1439,19 +1463,20 @@ public extension ApiClient {
         }
         struct ListBody: Encodable {
             let action = YabaEndpoints.Notifications.Action.listNotifications.rawValue
-            let appType = "passenger"
+            let appType: String
             let limit = 50
             enum CodingKeys: String, CodingKey {
                 case action, limit
                 case appType = "app_type"
             }
         }
+        let targetApp = config.appTarget.rawValue
         let rawList: [UserNotificationItem]
         do {
             let env: NotificationsListEnvelope = try await send(
                 path: YabaEndpoints.Notifications.taxiNotifications,
                 method: "POST",
-                body: ListBody(),
+                body: ListBody(appType: targetApp),
                 requireUserToken: true
             )
             rawList = env.notifications ?? env.items ?? []
@@ -1463,17 +1488,18 @@ public extension ApiClient {
                 requireUserToken: true
             )
         }
+        let otherRole = config.appTarget == .captain ? "passenger" : "captain"
         return rawList.filter { item in
             let appT = item.targetAppType?.lowercased()
             let roleH = item.roleHint?.lowercased()
-            return appT != "captain" && roleH != "captain"
+            return appT != otherRole && roleH != otherRole
         }
     }
 
     func markNotificationRead(notificationId: String) async throws {
         struct MarkBody: Encodable {
             let action = YabaEndpoints.Notifications.Action.markRead.rawValue
-            let appType = "passenger"
+            let appType: String
             let notificationId: String
             enum CodingKeys: String, CodingKey {
                 case action
@@ -1485,7 +1511,7 @@ public extension ApiClient {
             let _: EmptyCodable = try await send(
                 path: YabaEndpoints.Notifications.taxiNotifications,
                 method: "POST",
-                body: MarkBody(notificationId: notificationId),
+                body: MarkBody(appType: config.appTarget.rawValue, notificationId: notificationId),
                 requireUserToken: true
             )
         } catch {
@@ -1502,7 +1528,7 @@ public extension ApiClient {
     func markAllNotificationsRead() async throws {
         struct MarkAllBody: Encodable {
             let action = YabaEndpoints.Notifications.Action.markAllRead.rawValue
-            let appType = "passenger"
+            let appType: String
             enum CodingKeys: String, CodingKey {
                 case action
                 case appType = "app_type"
@@ -1512,7 +1538,7 @@ public extension ApiClient {
             let _: EmptyCodable = try await send(
                 path: YabaEndpoints.Notifications.taxiNotifications,
                 method: "POST",
-                body: MarkAllBody(),
+                body: MarkAllBody(appType: config.appTarget.rawValue),
                 requireUserToken: true
             )
         } catch {

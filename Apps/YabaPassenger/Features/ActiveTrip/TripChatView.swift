@@ -24,7 +24,7 @@ struct TripChatView: View {
             language.tr("أني واگف يم النقطة", "I am waiting at pickup"),
             language.tr("دقيقتين وأطلع لك", "Coming out in 2 minutes"),
             language.tr("وين وصلت كابتن؟", "Where have you reached, captain?"),
-            language.tr("خلي السياقة يم الشارع الرئيسي", "Wait by the main street")
+            language.tr("أوكف يم الشارع الرئيسي", "Wait by the main street")
         ]
     }
 
@@ -129,6 +129,8 @@ struct TripChatView: View {
                                         Text(chip)
                                             .font(YabaTypography.labelMediumBold)
                                             .foregroundColor(palette.accentText)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 7)
                                             .background(Capsule().fill(palette.accentBg))
@@ -194,13 +196,6 @@ struct TripChatView: View {
                             Image(systemName: "phone.fill")
                         }
                         .accessibilityLabel(language.tr("اتصال", "Call"))
-
-                        Button {
-                            Task { await triggerCallOrSms(isSms: true) }
-                        } label: {
-                            Image(systemName: "message.fill")
-                        }
-                        .accessibilityLabel("SMS")
                     }
                 }
             }
@@ -239,7 +234,7 @@ struct TripChatView: View {
 
                 HStack(spacing: 4) {
                     if !msg.createdAt.isEmpty {
-                        Text(String(msg.createdAt.dropFirst(11).prefix(5)))
+                        Text(YabaDateParser.formatLocalTimeHHMM(msg.createdAt))
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(palette.onSurfaceVariant)
                             .yabaTabularNumerals()

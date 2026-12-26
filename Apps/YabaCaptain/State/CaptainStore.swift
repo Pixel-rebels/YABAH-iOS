@@ -74,6 +74,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var broadcastBannerDismissed: Bool = false
     @Published var smartUpdatePolicy: SmartUpdatePolicyState?
     @Published var serverDestinationMode: CaptainDestinationModeState = CaptainDestinationModeState()
+    @Published var mapPublicToken: String? = nil
     @Published var showMapAppearanceCard: Bool = false
     @Published var showRadarClassesSheet: Bool = false
     @Published var bottomSheetDetent: CaptainSheetDetent = .half
@@ -863,10 +864,19 @@ final class CaptainStore: NSObject, ObservableObject {
                 latitude: hasGpsFix ? captainCoordinate.latitude : nil,
                 longitude: hasGpsFix ? captainCoordinate.longitude : nil
             )
-        } catch let apiError as ApiError {
-            hotspotsError = apiError.localizedMessage(isArabic: language.isRTL)
+            hotspotsError = nil
         } catch {
-            hotspotsError = language.tr("تعذر تحميل مناطق الطلب حالياً.", "Unable to load hotspots right now.")
+            // Keep UI calm with sparse fallback instead of showing intrusive demand-load errors.
+            hotspotsError = nil
+            if hotspotsSnapshot == nil {
+                hotspotsSnapshot = DemandHotspotsSnapshot(
+                    mode: hotspotsMode,
+                    serviceFilter: hotspotsServiceFilter,
+                    governorateAr: "بغداد",
+                    zones: [],
+                    isSparseData: true
+                )
+            }
         }
     }
 
@@ -1684,10 +1694,15 @@ final class CaptainStore: NSObject, ObservableObject {
     private func startRadarLoop() {
         radarPollingTask?.cancel()
         radarPollingTask = Task { [weak self] in
+            var hotspotCycle = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.isOnline && self.activeTrip == nil {
                     await self.refreshRadar()
+                    if hotspotCycle % 3 == 0 {
+                        await self.loadDemandHotspots()
+                    }
+                    hotspotCycle &+= 1
                 }
                 if self.activeTrip != nil {
                     await self.refreshActiveTrip()
@@ -1775,10 +1790,36 @@ final class CaptainStore: NSObject, ObservableObject {
         }
     }
 
+    func dismissBroadcastBanner() {
+        if let key = broadcastBanner?.dismissKey, !key.isEmpty {
+            UserDefaults.standard.set(key, forKey: "yaba_dismissed_broadcast_id_captain")
+        }
+        broadcastBannerDismissed = true
+    }
+
+    func handleBroadcastRoute(_ route: String) {
+        let normalized = route.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.contains("vip") {
+            showVipHubSheet = true
+        } else if normalized.contains("sub") {
+            activeDestination = .subscriptions
+        } else if normalized.contains("earn") {
+            activeDestination = .earnings
+        } else if normalized.contains("notif") {
+            activeDestination = .notifications
+        }
+    }
+
     func refreshWebsiteParityConfigs(captainId: String) async {
-        if let banner = await apiClient.fetchInAppBroadcastBanner() {
+        if let banner = await apiClient.fetchInAppBroadcastBanner(),
+           banner.enabled,
+           banner.matches(appTarget: "captain") {
+            let dismissedId = UserDefaults.standard.string(forKey: "yaba_dismissed_broadcast_id_captain")
             broadcastBanner = banner
-            broadcastBannerDismissed = false
+            broadcastBannerDismissed = (dismissedId == banner.dismissKey)
+        } else {
+            broadcastBanner = nil
+            broadcastBannerDismissed = true
         }
         if let update = await apiClient.checkSmartAppUpdate(
             installedVersionCode: config.versionCode,
@@ -1794,7 +1835,10 @@ final class CaptainStore: NSObject, ObservableObject {
                 returnHomeDestinationZone = label
             }
         }
-        _ = try? await apiClient.fetchMapConfig()
+        if let mapCfg = try? await apiClient.fetchMapConfig(),
+           !mapCfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            mapPublicToken = mapCfg.publicToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private func startMaintenanceMonitor() {

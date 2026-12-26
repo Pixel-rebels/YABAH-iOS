@@ -307,7 +307,7 @@ struct CaptainAuthView: View {
 
             // Primary Action CTA
             Button {
-                handleContinueTapped()
+                Task { await handleContinueTapped() }
             } label: {
                 HStack(spacing: 8) {
                     if isLoading {
@@ -842,14 +842,22 @@ struct CaptainAuthView: View {
         }
     }
 
-    private func handleContinueTapped() {
+    private func handleContinueTapped() async {
+        guard !isLoading else { return }
         errorMessage = nil
         guard acceptedTerms else {
             errorMessage = language.tr("يرجى الموافقة على الشروط وسياسة الخصوصية للمتابعة.", "Please accept Terms & Privacy Policy to continue.")
             return
         }
-        guard isPhoneValid else {
+        guard isPhoneValid, let normalized = normalizedIraqiPhone else {
             errorMessage = ApiError.invalidPhoneNumber.localizedMessage(for: language)
+            return
+        }
+        isLoading = true
+        let ban = try? await store.apiClient.checkPhoneBanStatus(rawPhone: normalized)
+        isLoading = false
+        if let ban, ban.isBanned {
+            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
             return
         }
         showPhoneConfirmAlert = true

@@ -524,10 +524,23 @@ final class PassengerSessionStore: ObservableObject {
         #endif
     }
 
+    func dismissBroadcastBanner() {
+        if let key = broadcastBanner?.dismissKey, !key.isEmpty {
+            UserDefaults.standard.set(key, forKey: "yaba_dismissed_broadcast_id_passenger")
+        }
+        broadcastBannerDismissed = true
+    }
+
     func refreshWebsiteParityConfigs() async {
-        if let banner = await apiClient.fetchInAppBroadcastBanner() {
+        if let banner = await apiClient.fetchInAppBroadcastBanner(),
+           banner.enabled,
+           banner.matches(appTarget: "passenger") {
+            let dismissedId = UserDefaults.standard.string(forKey: "yaba_dismissed_broadcast_id_passenger")
             broadcastBanner = banner
-            broadcastBannerDismissed = false
+            broadcastBannerDismissed = (dismissedId == banner.dismissKey)
+        } else {
+            broadcastBanner = nil
+            broadcastBannerDismissed = true
         }
         if let flag3d = await apiClient.fetchEnable3dVehiclesSetting() {
             enable3dVehicles = flag3d

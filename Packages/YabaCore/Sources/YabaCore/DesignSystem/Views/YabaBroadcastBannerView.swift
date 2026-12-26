@@ -19,18 +19,30 @@ public struct YabaBroadcastBannerView: View {
 
     public var body: some View {
         if let banner, banner.enabled {
-            let text = (language == .english && !banner.textEn.isEmpty) ? banner.textEn : banner.textAr
-            if !text.isEmpty {
+            let fallbackText = !banner.textAr.isEmpty ? banner.textAr : banner.message
+            let text = (language == .english && !banner.textEn.isEmpty) ? banner.textEn : fallbackText
+            let title = banner.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty || (title?.isEmpty == false) {
                 HStack(spacing: 8) {
                     Image(systemName: iconName(for: banner.level))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(accentColor(for: banner.level))
 
-                    Text(text)
-                        .font(YabaTypography.bodySmallBold)
-                        .foregroundColor(.white)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let title, !title.isEmpty {
+                            Text(title)
+                                .font(YabaTypography.captionBold)
+                                .foregroundColor(accentColor(for: banner.level))
+                                .lineLimit(1)
+                        }
+                        if !text.isEmpty {
+                            Text(text)
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")

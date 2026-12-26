@@ -676,22 +676,45 @@ public extension ApiClient {
                 case latitude, longitude
             }
         }
-        let data = try await sendRawData(
-            path: YabaEndpoints.Assistant.taxiAssistant,
-            method: "POST",
-            body: HotspotsBody(
-                action: "captain_demand_hotspots",
-                mode: mode.rawValue,
-                serviceFilter: serviceFilter.rawValue,
-                latitude: latitude,
-                longitude: longitude
-            ),
-            requireUserToken: true
-        )
-        let root = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        if (root["ok"] as? Bool) == false, let err = root["error"] as? String {
-            let msgAr = (root["message_ar"] as? String) ?? err
-            throw ApiError.backendCode(statusCode: 400, code: err, messageAr: msgAr, messageEn: err)
+        let rawData: Data
+        do {
+            rawData = try await sendRawData(
+                path: YabaEndpoints.Assistant.taxiAssistant,
+                method: "POST",
+                body: HotspotsBody(
+                    action: "captain_demand_hotspots",
+                    mode: mode.rawValue,
+                    serviceFilter: serviceFilter.rawValue,
+                    latitude: latitude,
+                    longitude: longitude
+                ),
+                requireUserToken: true
+            )
+        } catch {
+            // Fall back cleanly instead of flashing "تعذر تحميل مناطق الطلب حالياً" on transient 404/network/disabled responses.
+            return DemandHotspotsSnapshot(
+                mode: mode,
+                serviceFilter: serviceFilter,
+                governorateAr: "بغداد",
+                zones: [],
+                updatedAtIso: ISO8601DateFormatter().string(from: Date()),
+                isSparseData: true,
+                sparseNoticeAr: nil,
+                totalLiveRequests: 0
+            )
+        }
+        let root = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]) ?? [:]
+        if (root["ok"] as? Bool) == false {
+            return DemandHotspotsSnapshot(
+                mode: mode,
+                serviceFilter: serviceFilter,
+                governorateAr: (root["governorate_name_ar"] as? String) ?? "بغداد",
+                zones: [],
+                updatedAtIso: ISO8601DateFormatter().string(from: Date()),
+                isSparseData: true,
+                sparseNoticeAr: root["sparse_notice_ar"] as? String,
+                totalLiveRequests: 0
+            )
         }
         let govAr = (root["governorate_name_ar"] as? String)
             ?? (root["governorate_ar"] as? String)

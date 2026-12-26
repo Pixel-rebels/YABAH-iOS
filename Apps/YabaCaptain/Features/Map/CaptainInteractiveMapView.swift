@@ -15,6 +15,7 @@ import MapboxMaps
 struct CaptainInteractiveMapView: UIViewRepresentable {
     let captainCoordinate: CLLocationCoordinate2D
     var captainHeading: Double = 0
+    var mapPublicToken: String? = nil
     let isDarkMap: Bool
     let is3DEnabled: Bool
     let isOnline: Bool
@@ -37,9 +38,10 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         map.showsUserLocation = false
         map.showsCompass = false
         map.showsScale = false
-        map.showsBuildings = true
+        map.showsBuildings = is3DEnabled
         map.isPitchEnabled = true
         map.isRotateEnabled = true
+        map.backgroundColor = UIColor(red: isDarkMap ? 0.08 : 0.96, green: isDarkMap ? 0.12 : 0.95, blue: isDarkMap ? 0.11 : 0.92, alpha: 1.0)
         map.overrideUserInterfaceStyle = isDarkMap ? .dark : .light
 
         let safeCoord = validatedCoord(captainCoordinate)
@@ -54,6 +56,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             on: map,
             isDark: isDarkMap,
             is3D: is3DEnabled,
+            remoteToken: mapPublicToken,
             animated: false,
             applyCameraPitch: false
         )
@@ -74,8 +77,8 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         coord.onSelectRadarRequest = onSelectRadarRequest
 
         // Never reset camera during user pan/drag; apply style & camera changes ONLY when explicit controls change.
-        if coord.lastIsDark != isDarkMap || coord.lastIs3D != is3DEnabled {
-            coord.applyAppearance(on: mapView, isDark: isDarkMap, is3D: is3DEnabled, animated: true)
+        if coord.lastIsDark != isDarkMap || coord.lastIs3D != is3DEnabled || coord.lastRemoteToken != mapPublicToken {
+            coord.applyAppearance(on: mapView, isDark: isDarkMap, is3D: is3DEnabled, remoteToken: mapPublicToken, animated: true)
         }
 
         let safeCoord = validatedCoord(captainCoordinate)
@@ -124,6 +127,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         var onSelectRadarRequest: (String) -> Void
         var lastIsDark: Bool?
         var lastIs3D: Bool?
+        var lastRemoteToken: String?
         var lastRecenterNonce: Int = 0
         var lastZoomDeltaNonce: Int = 0
 
@@ -147,28 +151,32 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             on mapView: MKMapView,
             isDark: Bool,
             is3D: Bool,
+            remoteToken: String? = nil,
             animated: Bool,
             applyCameraPitch: Bool = true
         ) {
             let darkChanged = (lastIsDark != isDark)
+            let tokenChanged = (lastRemoteToken != remoteToken)
             let pitchChanged = (lastIs3D != is3D)
             lastIsDark = isDark
             lastIs3D = is3D
+            lastRemoteToken = remoteToken
 
             mapView.overrideUserInterfaceStyle = isDark ? .dark : .light
             if pitchChanged || mapView.preferredConfiguration is MKStandardMapConfiguration == false {
                 let config = MKStandardMapConfiguration(elevationStyle: is3D ? .realistic : .flat)
-                config.showsTraffic = true
+                config.showsTraffic = false
+                config.pointOfInterestFilter = .excludingAll
                 mapView.preferredConfiguration = config
-                mapView.showsBuildings = true
+                mapView.showsBuildings = is3D
             }
 
-            if darkChanged {
+            if darkChanged || tokenChanged {
                 if let existing = activeTileOverlay {
                     mapView.removeOverlay(existing)
                     activeTileOverlay = nil
                 }
-                if let token = Self.cachedMapboxTokenValue {
+                if let token = Self.resolvedMapboxToken(explicitToken: remoteToken) ?? Self.cachedMapboxTokenValue {
                     let styleId = isDark ? "mapbox/dark-v11" : "mapbox/streets-v12"
                     let template = "https://api.mapbox.com/styles/v1/\(styleId)/tiles/256/{z}/{x}/{y}@2x?access_token=\(token)"
                     let overlay = MKTileOverlay(urlTemplate: template)
@@ -317,7 +325,12 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             }
         }
 
-        private static func resolvedMapboxToken() -> String? {
+        private static func resolvedMapboxToken(explicitToken: String? = nil) -> String? {
+            if let candidate = explicitToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+               candidate.hasPrefix("pk."),
+               !candidate.contains("YOUR_") {
+                return candidate
+            }
             guard let raw = Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String else {
                 return nil
             }

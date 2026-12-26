@@ -786,6 +786,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
     public let dropoffArea: String?
     public let distanceToPickupM: Int
     public let routeDistanceM: Int?
+    public let estimatedDurationS: Int?
     public let fareIqd: Int?
     public let paymentMethod: String
     public let requestedAtIso: String?
@@ -820,6 +821,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         case distanceToPickupM = "distance_to_pickup_m"
         case routeDistanceM = "distance_m"
         case estimatedDistanceM = "estimated_distance_m"
+        case estimatedDurationS = "duration_s"
+        case estimatedDurationSecAlt = "estimated_duration_s"
         case fareIqd = "fare_iqd"
         case offeredFareIqd = "offered_fare_iqd"
         case paymentMethod = "payment_method"
@@ -863,6 +866,8 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         self.distanceToPickupM = max(0, c.decodeFlexibleIntIfPresent(forKey: .distanceToPickupM) ?? 0)
         self.routeDistanceM = c.decodeFlexibleIntIfPresent(forKey: .routeDistanceM)
             ?? c.decodeFlexibleIntIfPresent(forKey: .estimatedDistanceM)
+        self.estimatedDurationS = c.decodeFlexibleIntIfPresent(forKey: .estimatedDurationS)
+            ?? c.decodeFlexibleIntIfPresent(forKey: .estimatedDurationSecAlt)
         self.fareIqd = c.decodeFlexibleIntIfPresent(forKey: .fareIqd)
             ?? c.decodeFlexibleIntIfPresent(forKey: .offeredFareIqd)
         self.paymentMethod = c.decodeNonBlankStringIfPresent(forKey: .paymentMethod) ?? "cash"
@@ -896,6 +901,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         try c.encodeIfPresent(dropoffArea, forKey: .dropoffArea)
         try c.encode(distanceToPickupM, forKey: .distanceToPickupM)
         try c.encodeIfPresent(routeDistanceM, forKey: .routeDistanceM)
+        try c.encodeIfPresent(estimatedDurationS, forKey: .estimatedDurationS)
         try c.encodeIfPresent(fareIqd, forKey: .fareIqd)
         try c.encode(paymentMethod, forKey: .paymentMethod)
         try c.encodeIfPresent(requestedAtIso, forKey: .requestedAtIso)

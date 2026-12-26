@@ -1,42 +1,42 @@
 import SwiftUI
 import YabaCore
 
-// MARK: - Official YABA Captain 2.0 Adaptive Dual-Theme Palette
-// Dark Mode: #06 Warm Cream (#F2E6D0) on Iraqi Charcoal (#111111 / #1A1A1A)
-// Light Mode: Tactical High-Contrast Charcoal (#1C1B18) & Warm Sand on Crisp Alabaster (#F5F4F0 / #FFFFFF)
+// MARK: - Official YABA Captain 2.0 Adaptive Dual-Theme Palette (Unified with YabaCore)
+// Light Mode: Baghdad Emerald (`#0F4D3F`) & Historic Gold on Warm Ivory (`#FAF8F4` / `#FFFFFF`)
+// Dark Mode: Warm Sand Cream (`#E7D7B1`) on Obsidian Emerald (`#071915` / `#0A241E`)
 
 public enum CaptainColors {
-    public static let bgDeep = Color.yabaAdaptive(lightHex: 0xF5F4F0, darkHex: 0x111111)
-    public static let surface = Color.yabaAdaptive(lightHex: 0xFFFFFF, darkHex: 0x1A1A1A)
-    public static let surfaceElevated = Color.yabaAdaptive(lightHex: 0xEFECE4, darkHex: 0x222220)
-    public static let card = Color.yabaAdaptive(lightHex: 0xF7F5EF, darkHex: 0x262624)
-    public static let cardBorder = Color.yabaAdaptive(lightHex: 0xDDD6C7, darkHex: 0x353430)
+    public static let bgDeep = Color.yabaAdaptive(lightHex: 0xFAF8F4, darkHex: 0x071915)
+    public static let surface = Color.yabaAdaptive(lightHex: 0xFFFFFF, darkHex: 0x0A241E)
+    public static let surfaceElevated = Color.yabaAdaptive(lightHex: 0xF3ECE0, darkHex: 0x11352C)
+    public static let card = Color.yabaAdaptive(lightHex: 0xF6F2E8, darkHex: 0x164237)
+    public static let cardBorder = Color.yabaAdaptive(lightHex: 0xE5DAC2, darkHex: 0x1E5245)
 
-    /// Primary Captain Accent: Warm Cream (`#F2E6D0`) in Dark Mode, Tactical Obsidian (`#1C1B18`) in Light Mode
-    public static let cream = Color.yabaAdaptive(lightHex: 0x1C1B18, darkHex: 0xF2E6D0)
-    public static let creamSoft = Color.yabaAdaptive(lightHex: 0x2C2923, darkHex: 0xF8F1E1)
+    /// Primary Captain Accent: Baghdad Emerald (`#0F4D3F`) in Light Mode, Warm Sand Cream (`#E7D7B1`) in Dark Mode
+    public static let cream = Color.yabaAdaptive(lightHex: 0x0F4D3F, darkHex: 0xE7D7B1)
+    public static let creamSoft = Color.yabaAdaptive(lightHex: 0xE7F1EC, darkHex: 0x144236)
     /// Contrast-safe ink placed on top of `CaptainColors.cream` fills
-    public static let creamDarkInk = Color.yabaAdaptive(lightHex: 0xF7EFE0, darkHex: 0x121212)
-    /// Official Captain wordmark tint matching the dark/cream & sand/charcoal brand mark
-    public static let brandWordmarkTint = Color.yabaAdaptive(lightHex: 0x1C1B18, darkHex: 0xF2E6D0)
-    public static let glassTopHighlight = Color.yabaAdaptive(lightHex: 0xFFFFFF, lightAlpha: 0.90, darkHex: 0xFFFFFF, darkAlpha: 0.16)
+    public static let creamDarkInk = Color.yabaAdaptive(lightHex: 0xFFFFFF, darkHex: 0x072B23)
+    /// Official Captain wordmark tint matching unified emerald & cream palette
+    public static let brandWordmarkTint = Color.yabaAdaptive(lightHex: 0x0F4D3F, darkHex: 0xE7D7B1)
+    public static let glassTopHighlight = Color.yabaAdaptive(lightHex: 0xFFFFFF, lightAlpha: 0.90, darkHex: 0xFFFFFF, darkAlpha: 0.18)
 
-    public static let greenOnline = Color(hex: 0x158458)
-    public static let greenBright = Color.yabaAdaptive(lightHex: 0x0F7A4A, darkHex: 0x4ADE80)
+    public static let greenOnline = Color(hex: 0x0F4D3F)
+    public static let greenBright = Color.yabaAdaptive(lightHex: 0x158458, darkHex: 0x34D399)
     public static let greenSwitch = Color.yabaAdaptive(lightHex: 0x158458, darkHex: 0x34D399)
-    public static let greenTintBg = Color.yabaAdaptive(lightHex: 0xE6F5EC, darkHex: 0x132E22)
-    public static let greenBorder = Color.yabaAdaptive(lightHex: 0x158458, lightAlpha: 0.32, darkHex: 0x22C55E, darkAlpha: 0.45)
+    public static let greenTintBg = Color.yabaAdaptive(lightHex: 0xE7F1EC, darkHex: 0x11352C)
+    public static let greenBorder = Color.yabaAdaptive(lightHex: 0x0F4D3F, lightAlpha: 0.30, darkHex: 0x34D399, darkAlpha: 0.45)
 
-    public static let amberGold = Color.yabaAdaptive(lightHex: 0xA8620A, darkHex: 0xFBBF24)
-    public static let amberBg = Color.yabaAdaptive(lightHex: 0xFEF4E2, darkHex: 0x2B2110)
+    public static let amberGold = Color.yabaAdaptive(lightHex: 0xB88A4B, darkHex: 0xF5D061)
+    public static let amberBg = Color.yabaAdaptive(lightHex: 0xF4EAD1, darkHex: 0x3B2809)
 
-    public static let redDanger = Color.yabaAdaptive(lightHex: 0xDC2626, darkHex: 0xEF4444)
+    public static let redDanger = Color.yabaAdaptive(lightHex: 0xDC2626, darkHex: 0xF87171)
     public static let redSoftInk = Color.yabaAdaptive(lightHex: 0xB91C1C, darkHex: 0xFCA5A5)
-    public static let redBg = Color.yabaAdaptive(lightHex: 0xFEECEC, darkHex: 0x2A1416)
+    public static let redBg = Color.yabaAdaptive(lightHex: 0xFDECEC, darkHex: 0x2E1417)
 
-    public static let textPrimary = Color.yabaAdaptive(lightHex: 0x141413, darkHex: 0xFFFFFF)
-    public static let textSecondary = Color.yabaAdaptive(lightHex: 0x3D3A34, darkHex: 0xEAE4D9)
-    public static let textMuted = Color.yabaAdaptive(lightHex: 0x6E685F, darkHex: 0xB8B1A6)
+    public static let textPrimary = Color.yabaAdaptive(lightHex: 0x13221D, darkHex: 0xFFFFFF)
+    public static let textSecondary = Color.yabaAdaptive(lightHex: 0x52615C, darkHex: 0xE7D7B1)
+    public static let textMuted = Color.yabaAdaptive(lightHex: 0x6B7B74, darkHex: 0xB8C7C0)
 }
 
 // MARK: - Reusable Glassmorphic Cockpit Chrome & Primitives

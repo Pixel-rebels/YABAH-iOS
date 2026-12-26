@@ -107,6 +107,7 @@ public struct MapboxMapView: UIViewRepresentable {
     public let showNearbyCars: Bool
     public let routeCoordinates: [CLLocationCoordinate2D]
     public let speedIntervals: [SpeedReadingInterval]
+    public let isRoundTrip: Bool
     public let showTraffic: Bool
     public let show3dBuildings: Bool
     public let isDarkMapOverride: Bool?
@@ -136,6 +137,7 @@ public struct MapboxMapView: UIViewRepresentable {
         showNearbyCars: Bool = true,
         routeCoordinates: [CLLocationCoordinate2D] = [],
         speedIntervals: [SpeedReadingInterval] = [],
+        isRoundTrip: Bool = false,
         showTraffic: Bool = true,
         show3dBuildings: Bool = false,
         isDarkMapOverride: Bool? = false,
@@ -164,6 +166,7 @@ public struct MapboxMapView: UIViewRepresentable {
         self.showNearbyCars = showNearbyCars
         self.routeCoordinates = routeCoordinates
         self.speedIntervals = speedIntervals
+        self.isRoundTrip = isRoundTrip
         self.showTraffic = showTraffic
         self.show3dBuildings = show3dBuildings
         self.isDarkMapOverride = isDarkMapOverride
@@ -309,6 +312,8 @@ public struct MapboxMapView: UIViewRepresentable {
         routeCasingManager.lineCap = .round
         let routeLineManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-route-line")
         routeLineManager.lineCap = .round
+        let returnRouteLineManager = mapView.annotations.makePolylineAnnotationManager(id: "yaba-return-route-line")
+        returnRouteLineManager.lineCap = .round
         let nearbyCarManager = mapView.annotations.makePointAnnotationManager(id: "yaba-nearby-cars")
         nearbyCarManager.iconAllowOverlap = true
         let pinManager = mapView.annotations.makePointAnnotationManager(id: "yaba-pins")
@@ -322,6 +327,7 @@ public struct MapboxMapView: UIViewRepresentable {
             mapView: mapView,
             routeCasingManager: routeCasingManager,
             routeLineManager: routeLineManager,
+            returnRouteLineManager: returnRouteLineManager,
             nearbyCarManager: nearbyCarManager,
             pinManager: pinManager,
             captainManager: captainManager,
@@ -385,6 +391,7 @@ public struct MapboxMapView: UIViewRepresentable {
         private weak var mapView: MapView?
         private var routeCasingManager: PolylineAnnotationManager?
         private var routeLineManager: PolylineAnnotationManager?
+        private var returnRouteLineManager: PolylineAnnotationManager?
         private var nearbyCarManager: PointAnnotationManager?
         private var pinManager: PointAnnotationManager?
         private var captainManager: PointAnnotationManager?
@@ -401,6 +408,7 @@ public struct MapboxMapView: UIViewRepresentable {
             mapView: MapView,
             routeCasingManager: PolylineAnnotationManager,
             routeLineManager: PolylineAnnotationManager,
+            returnRouteLineManager: PolylineAnnotationManager,
             nearbyCarManager: PointAnnotationManager,
             pinManager: PointAnnotationManager,
             captainManager: PointAnnotationManager,
@@ -410,6 +418,7 @@ public struct MapboxMapView: UIViewRepresentable {
             self.mapView = mapView
             self.routeCasingManager = routeCasingManager
             self.routeLineManager = routeLineManager
+            self.returnRouteLineManager = returnRouteLineManager
             self.nearbyCarManager = nearbyCarManager
             self.pinManager = pinManager
             self.captainManager = captainManager
@@ -553,32 +562,43 @@ public struct MapboxMapView: UIViewRepresentable {
             let speedKey = parent.showTraffic
                 ? parent.speedIntervals.map { "\($0.startIndex)-\($0.endIndex)-\($0.speed)" }.joined(separator: "|")
                 : "notraffic"
-            let routeRenderKey = "\(routeSignature):\(isDark):\(speedKey)"
+            let routeRenderKey = "\(routeSignature):\(parent.isRoundTrip):\(isDark):\(speedKey)"
 
             if lastRouteOverlayRenderKey != routeRenderKey {
                 lastRouteOverlayRenderKey = routeRenderKey
+                // Always clear previous polylines before drawing new ones to avoid stale overlap.
+                routeCasingManager?.annotations = []
+                routeLineManager?.annotations = []
+                returnRouteLineManager?.annotations = []
+
                 if validRouteCoords.count >= 2 {
-                    var casing = PolylineAnnotation(lineCoordinates: validRouteCoords)
+                    let safeDropoff = MapboxMapView.validatedCoordinate(parent.dropoffCoordinate)
+                    let (outboundCoords, returnCoords) = Self.splitRoundTripCoordinates(
+                        validRouteCoords,
+                        isRoundTrip: parent.isRoundTrip,
+                        dropoff: safeDropoff
+                    )
+                    let primaryCoords = outboundCoords.count >= 2 ? outboundCoords : validRouteCoords
+
+                    var casing = PolylineAnnotation(lineCoordinates: primaryCoords)
                     casing.lineColor = StyleColor(isDark ? UIColor(hex: 0x0A1412) : UIColor.white)
                     casing.lineWidth = 9.0
                     routeCasingManager?.annotations = [casing]
 
-                    // Always draw a full continuous base route line first so partial traffic intervals
-                    // can never expose white gaps along multi-stop or long routes.
-                    var baseRoute = PolylineAnnotation(lineCoordinates: validRouteCoords)
-                    baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F5E4D))
+                    var baseRoute = PolylineAnnotation(lineCoordinates: primaryCoords)
+                    baseRoute.lineColor = StyleColor(isDark ? UIColor(hex: 0x22C55E) : UIColor(hex: 0x0F4D3F))
                     baseRoute.lineWidth = 5.5
 
                     var routeLines: [PolylineAnnotation] = [baseRoute]
-                    if parent.showTraffic && !parent.speedIntervals.isEmpty {
+                    if parent.showTraffic && !parent.speedIntervals.isEmpty && primaryCoords.count >= 2 {
+                        let upper = primaryCoords.count - 1
                         for interval in parent.speedIntervals {
-                            let upper = validRouteCoords.count - 1
                             let startIdx = max(0, min(upper, interval.startIndex))
                             let endIdx = max(0, min(upper, interval.endIndex))
                             guard endIdx > startIdx else { continue }
                             let speedUpper = interval.speed.uppercased()
                             guard speedUpper == "SLOW" || speedUpper == "TRAFFIC_JAM" || speedUpper == "NORMAL" else { continue }
-                            let slice = Array(validRouteCoords[startIdx...endIdx])
+                            let slice = Array(primaryCoords[startIdx...endIdx])
                             var seg = PolylineAnnotation(lineCoordinates: slice)
                             seg.lineColor = StyleColor(Self.trafficColor(for: speedUpper, isDark: isDark))
                             seg.lineWidth = 5.5
@@ -586,6 +606,17 @@ public struct MapboxMapView: UIViewRepresentable {
                         }
                     }
                     routeLineManager?.annotations = routeLines
+
+                    if returnCoords.count >= 2 && Self.pathsDiverge(outbound: primaryCoords, returnLeg: returnCoords, thresholdMeters: 25.0) {
+                        let dashSegments = Self.dashedLineSegments(for: returnCoords, dashMeters: 35.0, gapMeters: 28.0)
+                        let dashColor = UIColor(hex: isDark ? 0x34D399 : 0x166552).withAlphaComponent(0.55)
+                        returnRouteLineManager?.annotations = dashSegments.map { coords in
+                            var dash = PolylineAnnotation(lineCoordinates: coords)
+                            dash.lineColor = StyleColor(dashColor)
+                            dash.lineWidth = 3.2
+                            return dash
+                        }
+                    }
 
                     if lastRouteSignature != routeSignature, let mv = mapView {
                         lastRouteSignature = routeSignature
@@ -603,8 +634,6 @@ public struct MapboxMapView: UIViewRepresentable {
                     }
                 } else {
                     lastRouteSignature = ""
-                    routeCasingManager?.annotations = []
-                    routeLineManager?.annotations = []
                 }
             }
 
@@ -838,6 +867,104 @@ public struct MapboxMapView: UIViewRepresentable {
                 height: viewportHeight
             )
             return CameraOptions(center: center, padding: insets, zoom: zoom)
+        }
+
+        private static func splitRoundTripCoordinates(
+            _ coords: [CLLocationCoordinate2D],
+            isRoundTrip: Bool,
+            dropoff: CLLocationCoordinate2D?
+        ) -> ([CLLocationCoordinate2D], [CLLocationCoordinate2D]) {
+            guard isRoundTrip, coords.count >= 4, let dropoff else {
+                return (coords, [])
+            }
+            var bestIdx = coords.count / 2
+            var bestDist = Double.greatestFiniteMagnitude
+            let dropLoc = CLLocation(latitude: dropoff.latitude, longitude: dropoff.longitude)
+            for idx in 1..<(coords.count - 1) {
+                let d = CLLocation(latitude: coords[idx].latitude, longitude: coords[idx].longitude).distance(from: dropLoc)
+                if d < bestDist {
+                    bestDist = d
+                    bestIdx = idx
+                }
+            }
+            guard bestDist < 120.0, bestIdx >= 1, bestIdx < coords.count - 1 else {
+                return (coords, [])
+            }
+            return (Array(coords[0...bestIdx]), Array(coords[bestIdx...]))
+        }
+
+        private static func pathsDiverge(
+            outbound: [CLLocationCoordinate2D],
+            returnLeg: [CLLocationCoordinate2D],
+            thresholdMeters: Double
+        ) -> Bool {
+            guard !outbound.isEmpty, returnLeg.count >= 2 else { return false }
+            let step = max(1, returnLeg.count / 10)
+            var idx = 0
+            while idx < returnLeg.count {
+                let pt = CLLocation(latitude: returnLeg[idx].latitude, longitude: returnLeg[idx].longitude)
+                var minDist = Double.greatestFiniteMagnitude
+                for outCoord in outbound {
+                    let d = pt.distance(from: CLLocation(latitude: outCoord.latitude, longitude: outCoord.longitude))
+                    if d < minDist { minDist = d }
+                }
+                if minDist >= thresholdMeters {
+                    return true
+                }
+                idx += step
+            }
+            return false
+        }
+
+        private static func dashedLineSegments(
+            for coords: [CLLocationCoordinate2D],
+            dashMeters: Double,
+            gapMeters: Double
+        ) -> [[CLLocationCoordinate2D]] {
+            guard coords.count >= 2 else { return [] }
+            var segments: [[CLLocationCoordinate2D]] = []
+            var drawing = true
+            var remainingTarget = dashMeters
+            var currentSegment: [CLLocationCoordinate2D] = [coords[0]]
+            var prev = coords[0]
+
+            for i in 1..<coords.count {
+                var next = coords[i]
+                while true {
+                    let segLen = CLLocation(latitude: prev.latitude, longitude: prev.longitude)
+                        .distance(from: CLLocation(latitude: next.latitude, longitude: next.longitude))
+                    if segLen <= 0.5 {
+                        prev = next
+                        break
+                    }
+                    if segLen <= remainingTarget {
+                        if drawing { currentSegment.append(next) }
+                        remainingTarget -= segLen
+                        prev = next
+                        break
+                    } else {
+                        let frac = remainingTarget / segLen
+                        let mid = CLLocationCoordinate2D(
+                            latitude: prev.latitude + (next.latitude - prev.latitude) * frac,
+                            longitude: prev.longitude + (next.longitude - prev.longitude) * frac
+                        )
+                        if drawing {
+                            currentSegment.append(mid)
+                            if currentSegment.count >= 2 { segments.append(currentSegment) }
+                            currentSegment = []
+                        } else {
+                            currentSegment = [mid]
+                        }
+                        drawing.toggle()
+                        remainingTarget = drawing ? dashMeters : gapMeters
+                        prev = mid
+                    }
+                }
+            }
+            if drawing && currentSegment.count >= 2 {
+                segments.append(currentSegment)
+            }
+            return segments
         }
         #else
         weak var mkMapView: MKMapView?

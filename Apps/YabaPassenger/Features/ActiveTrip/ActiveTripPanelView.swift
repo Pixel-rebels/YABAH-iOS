@@ -145,6 +145,7 @@ struct ActiveTripPanelView: View {
                     tripDetailsCard()
                 }
                 cancelTripButton()
+                    .padding(.bottom, 16)
 
             case .inProgress:
                 stageTimeline(activeIndex: 4)
@@ -561,47 +562,17 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func searchingSection() -> some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let elapsedSeconds = max(0, Int(context.date.timeIntervalSince(searchStartedAt)))
-            let timerString = String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
-
-            VStack(alignment: .leading, spacing: 12) {
-                // Header: single clear title on leading (right in RTL) + light timer capsule on trailing (left in RTL)
-                HStack(spacing: 10) {
-                    Text(
-                        language.tr(
-                            "جاري البحث عن كابتن قريب...",
-                            "Searching for a nearby captain...",
-                            "گەڕان بەدوای کاپتنی نزیکدا..."
-                        )
-                    )
-                    .font(YabaTypography.titleMediumExtraBold)
-                    .foregroundColor(palette.onSurface)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(timerString)
-                        .font(YabaTypography.labelMediumExtraBold)
-                        .yabaTabularNumerals()
-                        .foregroundColor(palette.accentText)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.accentBg))
+        SearchingTimerCardView(
+            tripId: trip.tripId,
+            searchStartedAt: searchStartedAt,
+            onAppearReset: {
+                if searchStartedTripId != trip.tripId {
+                    searchStartedTripId = trip.tripId
+                    searchStartedAt = Date()
                 }
-
-                // Thin rounded turquoise indeterminate progress bar (`height: 4`)
-                SearchingGradualProgressLine(startedAt: searchStartedAt)
+                searchPulse = true
             }
-        }
-        .onAppear {
-            if searchStartedTripId != trip.tripId {
-                searchStartedTripId = trip.tripId
-                searchStartedAt = Date()
-            }
-            searchPulse = true
-        }
+        )
         .onChange(of: trip.tripId) { newId in
             if searchStartedTripId != newId {
                 searchStartedTripId = newId
@@ -945,44 +916,10 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func arrivedWaitingBanner() -> some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let arrivedDate = trip.arrivedAtIso.flatMap(YabaDateParser.parseISO8601) ?? arrivedFallbackAt
-            let elapsed = max(0, Int(context.date.timeIntervalSince(arrivedDate)))
-            let freeSeconds = max(1, trip.freeWaitingMinutes) * 60
-            let remaining = freeSeconds - elapsed
-            let isOvertime = remaining < 0
-            let displaySeconds = abs(remaining)
-            let mm = displaySeconds / 60
-            let ss = displaySeconds % 60
-            let formatted = String(format: "%02d:%02d", mm, ss)
-
-            HStack(spacing: 8) {
-                Image(systemName: "timer")
-                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
-                Text(
-                    isOvertime
-                        ? language.tr("انتهى الانتظار المجاني · وقت إضافي", "Free wait ended · Overtime")
-                        : language.tr("وقت الانتظار المجاني المتبقي", "Free waiting time remaining")
-                )
-                .font(YabaTypography.labelMediumBold)
-                .foregroundColor(isOvertime ? YabaColors.dangerRed : palette.onSurface)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(formatted)
-                    .font(YabaTypography.titleSmallExtraBold)
-                    .yabaTabularNumerals()
-                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
-                    .fixedSize()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
-                    .fill(isOvertime ? YabaColors.dangerSurface : YabaColors.softGoldSurface)
-            )
-        }
+        ArrivedFreeWaitBannerView(
+            arrivedDate: trip.arrivedAtIso.flatMap(YabaDateParser.parseISO8601) ?? arrivedFallbackAt,
+            freeWaitingMinutes: trip.freeWaitingMinutes
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if arrivedFallbackTripId != trip.tripId {
@@ -2248,5 +2185,98 @@ private struct SearchingGradualProgressLine: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 4)
+    }
+}
+
+private struct SearchingTimerCardView: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
+
+    let tripId: String
+    let searchStartedAt: Date
+    let onAppearReset: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let elapsedSeconds = max(0, Int(context.date.timeIntervalSince(searchStartedAt)))
+            let timerString = String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Text(
+                        language.tr(
+                            "جاري البحث عن كابتن قريب...",
+                            "Searching for a nearby captain...",
+                            "گەڕان بەدوای کاپتنی نزیکدا..."
+                        )
+                    )
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(timerString)
+                        .font(YabaTypography.labelMediumExtraBold)
+                        .yabaTabularNumerals()
+                        .foregroundColor(palette.accentText)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(palette.accentBg))
+                }
+
+                SearchingGradualProgressLine(startedAt: searchStartedAt)
+            }
+        }
+        .onAppear(perform: onAppearReset)
+    }
+}
+
+private struct ArrivedFreeWaitBannerView: View {
+    @Environment(\.yabaPalette) private var palette
+    @Environment(\.yabaLanguage) private var language
+
+    let arrivedDate: Date
+    let freeWaitingMinutes: Int
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(arrivedDate)))
+            let freeSeconds = max(1, freeWaitingMinutes) * 60
+            let remaining = freeSeconds - elapsed
+            let isOvertime = remaining < 0
+            let displaySeconds = abs(remaining)
+            let mm = displaySeconds / 60
+            let ss = displaySeconds % 60
+            let formatted = String(format: "%02d:%02d", mm, ss)
+
+            HStack(spacing: 8) {
+                Image(systemName: "timer")
+                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                Text(
+                    isOvertime
+                        ? language.tr("انتهى الانتظار المجاني · وقت إضافي", "Free wait ended · Overtime")
+                        : language.tr("وقت الانتظار المجاني المتبقي", "Free waiting time remaining")
+                )
+                .font(YabaTypography.labelMediumBold)
+                .foregroundColor(isOvertime ? YabaColors.dangerRed : palette.onSurface)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(formatted)
+                    .font(YabaTypography.titleSmallExtraBold)
+                    .yabaTabularNumerals()
+                    .foregroundColor(isOvertime ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                    .fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: YabaMetrics.Radius.smallCard, style: .continuous)
+                    .fill(isOvertime ? YabaColors.dangerSurface : YabaColors.softGoldSurface)
+            )
+        }
     }
 }

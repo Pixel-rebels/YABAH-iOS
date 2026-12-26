@@ -219,8 +219,10 @@ public struct QuoteWaypointInput: Codable, Sendable {
     public let longitude: Double
 
     public init(point: LatLngPoint) {
-        let label = [point.addressAr, point.addressEn].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "توقف إضافي"
-        self.address = String(label.prefix(500))
+        let candidate = [point.addressAr, point.addressEn, point.neighborhoodAr ?? ""]
+            .first { $0.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 }
+            ?? String(format: "%.5f, %.5f", point.lat, point.lng)
+        self.address = String(candidate.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
         self.latitude = point.lat
         self.longitude = point.lng
     }
@@ -295,6 +297,9 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
     public let finalFareIqd: Int
     public let originalFareIqd: Int?
     public let vipDiscountIqd: Int?
+    public let outboundFareIqd: Int?
+    public let returnFareIqd: Int?
+    public let freeWaitingMinutes: Int?
     public let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
@@ -306,6 +311,9 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
         case finalFareIqd = "final_fare_iqd"
         case originalFareIqd = "original_fare_iqd"
         case vipDiscountIqd = "vip_discount_iqd"
+        case outboundFareIqd = "outbound_fare_iqd"
+        case returnFareIqd = "return_fare_iqd"
+        case freeWaitingMinutes = "free_waiting_minutes"
         case sortOrder = "sort_order"
     }
 
@@ -320,6 +328,9 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
             ?? 0
         self.originalFareIqd = c.decodeFlexibleIntIfPresent(forKey: .originalFareIqd)
         self.vipDiscountIqd = c.decodeFlexibleIntIfPresent(forKey: .vipDiscountIqd)
+        self.outboundFareIqd = c.decodeFlexibleIntIfPresent(forKey: .outboundFareIqd)
+        self.returnFareIqd = c.decodeFlexibleIntIfPresent(forKey: .returnFareIqd)
+        self.freeWaitingMinutes = c.decodeFlexibleIntIfPresent(forKey: .freeWaitingMinutes)
         self.sortOrder = c.decodeFlexibleIntIfPresent(forKey: .sortOrder) ?? 0
     }
 
@@ -332,6 +343,9 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
         try c.encode(finalFareIqd, forKey: .finalFareIqd)
         try c.encodeIfPresent(originalFareIqd, forKey: .originalFareIqd)
         try c.encodeIfPresent(vipDiscountIqd, forKey: .vipDiscountIqd)
+        try c.encodeIfPresent(outboundFareIqd, forKey: .outboundFareIqd)
+        try c.encodeIfPresent(returnFareIqd, forKey: .returnFareIqd)
+        try c.encodeIfPresent(freeWaitingMinutes, forKey: .freeWaitingMinutes)
         try c.encode(sortOrder, forKey: .sortOrder)
     }
 
@@ -344,7 +358,10 @@ public struct InlineQuoteClassOption: Codable, Sendable, Equatable {
             maxPassengers: maxPassengers ?? 4,
             fareIqd: finalFareIqd,
             originalFareIqd: originalFareIqd,
-            vipDiscountIqd: vipDiscountIqd
+            vipDiscountIqd: vipDiscountIqd,
+            outboundFareIqd: outboundFareIqd,
+            returnFareIqd: returnFareIqd,
+            freeWaitingMinutes: freeWaitingMinutes
         )
     }
 }

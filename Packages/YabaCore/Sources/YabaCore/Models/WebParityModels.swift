@@ -2,40 +2,83 @@ import Foundation
 
 public struct InAppBroadcastBanner: Codable, Sendable, Equatable {
     public let enabled: Bool
+    public let id: String?
+    public let title: String?
+    public let message: String
     public let textAr: String
     public let textEn: String
     public let level: String
+    public let targetApp: String
     public let actionRoute: String?
+    public let updatedAt: String?
 
     public init(
         enabled: Bool = false,
+        id: String? = nil,
+        title: String? = nil,
+        message: String = "",
         textAr: String = "",
         textEn: String = "",
         level: String = "info",
-        actionRoute: String? = nil
+        targetApp: String = "all",
+        actionRoute: String? = nil,
+        updatedAt: String? = nil
     ) {
         self.enabled = enabled
+        self.id = id
+        self.title = title
+        self.message = message
         self.textAr = textAr
         self.textEn = textEn
         self.level = level
+        self.targetApp = targetApp
         self.actionRoute = actionRoute
+        self.updatedAt = updatedAt
     }
 
     enum CodingKeys: String, CodingKey {
         case enabled
+        case id
+        case title
+        case message
         case textAr = "text_ar"
         case textEn = "text_en"
         case level
+        case targetApp = "target_app"
         case actionRoute = "action_route"
+        case updatedAt = "updated_at"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = c.decodeFlexibleBoolIfPresent(forKey: .enabled) ?? false
-        self.textAr = c.decodeNonBlankStringIfPresent(forKey: .textAr) ?? ""
-        self.textEn = c.decodeNonBlankStringIfPresent(forKey: .textEn) ?? ""
+        self.id = c.decodeNonBlankStringIfPresent(forKey: .id)
+        self.title = c.decodeNonBlankStringIfPresent(forKey: .title)
+        let decodedTextAr = c.decodeNonBlankStringIfPresent(forKey: .textAr)
+        let decodedMessage = c.decodeNonBlankStringIfPresent(forKey: .message)
+        self.message = decodedMessage ?? decodedTextAr ?? ""
+        self.textAr = decodedTextAr ?? decodedMessage ?? ""
+        self.textEn = c.decodeNonBlankStringIfPresent(forKey: .textEn) ?? self.message
         self.level = c.decodeNonBlankStringIfPresent(forKey: .level) ?? "info"
+        self.targetApp = c.decodeNonBlankStringIfPresent(forKey: .targetApp) ?? "all"
         self.actionRoute = c.decodeNonBlankStringIfPresent(forKey: .actionRoute)
+        self.updatedAt = c.decodeNonBlankStringIfPresent(forKey: .updatedAt)
+    }
+
+    public func matches(appTarget: String) -> Bool {
+        let normalized = targetApp.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized.isEmpty || normalized == "all" || normalized == appTarget.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    public var dismissKey: String {
+        if let id = id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
+            return id
+        }
+        if let updatedAt = updatedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !updatedAt.isEmpty {
+            return updatedAt
+        }
+        let body = !message.isEmpty ? message : (!textAr.isEmpty ? textAr : textEn)
+        return String(body.prefix(64))
     }
 }
 
