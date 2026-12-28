@@ -3821,7 +3821,12 @@ struct PassengerHomeView: View {
                     updateCaptainLocation(lat: lat, lng: lng)
                 case .postgresChange:
                     await refreshActiveTripNow()
-                case .subscribed, .disconnected:
+                case .subscribed:
+                    await refreshActiveTripNow()
+                case .forceLogout(let reasonAr):
+                    await sessionStore.handleInstantBanForceLogout(reasonAr: reasonAr)
+                    return
+                case .disconnected:
                     break
                 }
             }
@@ -4018,14 +4023,21 @@ struct PassengerHomeView: View {
         pickupGeocodeTask?.cancel()
         let requestID = UUID()
         pickupGeocodeRequestID = requestID
-        pickupPoint = LatLngPoint(
-            lat: center.latitude,
-            lng: center.longitude,
-            addressAr: language.tr("جاري تحديد العنوان...", "Resolving pickup address...", "دیاریکردنی ناونیشان..."),
-            addressEn: "Resolving pickup address..."
-        )
-
         pickupGeocodeTask = Task {
+            // 300ms debounce prevents reverse-geocoding & SwiftUI state thrashing during rapid pin drags
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled,
+                  pickupGeocodeRequestID == requestID,
+                  isIdlePickupPinMode,
+                  !isMapDragging else {
+                return
+            }
+            pickupPoint = LatLngPoint(
+                lat: center.latitude,
+                lng: center.longitude,
+                addressAr: language.tr("جاري تحديد العنوان...", "Resolving pickup address...", "دیاریکردنی ناونیشان..."),
+                addressEn: "Resolving pickup address..."
+            )
             let resolved = await reverseGeocodePoint(center)
             guard !Task.isCancelled,
                   pickupGeocodeRequestID == requestID,
@@ -4091,6 +4103,14 @@ struct PassengerHomeView: View {
         }
 
         mapPickGeocodeTask = Task {
+            // 300ms debounce before reverse geocoding pinned coordinate
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled,
+                  mapPickRequestID == requestID,
+                  mapPickTarget == target,
+                  !isMapDragging else {
+                return
+            }
             let resolved = await reverseGeocodePoint(center)
             guard !Task.isCancelled,
                   mapPickRequestID == requestID,

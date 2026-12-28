@@ -139,6 +139,8 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
         private var activeDirections: MKDirections?
         private var lastCaptainHeading: Double = 0
         private var activeTileOverlay: MKTileOverlay?
+        private var annotationBuildTask: Task<Void, Never>?
+        private var lastPinUpdateAt: Date = .distantPast
         private static let cachedMapboxTokenValue: String? = resolvedMapboxToken()
         private static let cachedCarPuckImage: UIImage = makeCaptainCarPuckImage()
         private static var cachedPinImages: [String: UIImage] = [:]
@@ -211,9 +213,12 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
             activeTrip: ActiveTripSummary?
         ) {
             lastCaptainHeading = captainHeading
+            let now = Date()
             if let existingCap = captainAnnotation {
                 if abs(existingCap.coordinate.latitude - captainCoordinate.latitude) > 0.00001
-                    || abs(existingCap.coordinate.longitude - captainCoordinate.longitude) > 0.00001 {
+                    || abs(existingCap.coordinate.longitude - captainCoordinate.longitude) > 0.00001,
+                   now.timeIntervalSince(lastPinUpdateAt) >= 0.15 {
+                    lastPinUpdateAt = now
                     existingCap.coordinate = captainCoordinate
                 }
                 if let capView = mapView.view(for: existingCap) {
@@ -222,6 +227,7 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                     }
                 }
             } else {
+                lastPinUpdateAt = now
                 let cap = CaptainVehicleAnnotation(coordinate: captainCoordinate)
                 captainAnnotation = cap
                 mapView.addAnnotation(cap)
@@ -239,61 +245,69 @@ struct CaptainInteractiveMapView: UIViewRepresentable {
                 currentRouteSignature = newRouteSig
                 activeDirections?.cancel()
                 activeDirections = nil
+                annotationBuildTask?.cancel()
 
-                let toRemove = mapView.annotations.filter { !($0 is CaptainVehicleAnnotation) }
-                mapView.removeAnnotations(toRemove)
-                let dynamicOverlays = mapView.overlays.filter { $0 is MKPolyline || $0 is MKCircle }
-                mapView.removeOverlays(dynamicOverlays)
+                // Offload annotation/polyline preparation off the Main Thread
+                let reqSnapshot = requests
+                let hotSnapshot = Array(hotspots.prefix(15))
+                let tripSnapshot = activeTrip
+                let capCoord = captainCoordinate
+                annotationBuildTask = Task.detached(priority: .userInitiated) { [weak self, weak mapView] in
+                    var builtAnnotations: [(CLLocationCoordinate2D, String?, CaptainMarkerAnnotation.Kind)] = []
+                    var builtCircles: [(CLLocationCoordinate2D, CLLocationDistance, String)] = []
+                    var routeRequestCoords: (origin: CLLocationCoordinate2D, dest: CLLocationCoordinate2D, pick: CLLocationCoordinate2D, drop: CLLocationCoordinate2D)?
 
-                if let trip = activeTrip {
-                    let pLat = trip.pickup.lat
-                    let pLng = trip.pickup.lng
-                    if pLat != 0 || pLng != 0 {
-                        let pick = CaptainMarkerAnnotation(
-                            coordinate: CLLocationCoordinate2D(latitude: pLat, longitude: pLng),
-                            title: trip.pickup.addressAr,
-                            kind: .pickup
-                        )
-                        mapView.addAnnotation(pick)
-                        let dLat = trip.dropoff.lat
-                        let dLng = trip.dropoff.lng
-                        if dLat != 0 || dLng != 0 {
-                            let drop = CaptainMarkerAnnotation(
-                                coordinate: CLLocationCoordinate2D(latitude: dLat, longitude: dLng),
-                                title: trip.dropoff.addressAr,
-                                kind: .dropoff
-                            )
-                            mapView.addAnnotation(drop)
-                            let originCoord = (trip.stage == .accepted || trip.stage == .arrived)
-                                ? captainCoordinate
-                                : CLLocationCoordinate2D(latitude: pLat, longitude: pLng)
-                            let destCoord = (trip.stage == .accepted || trip.stage == .arrived)
-                                ? CLLocationCoordinate2D(latitude: pLat, longitude: pLng)
-                                : CLLocationCoordinate2D(latitude: dLat, longitude: dLng)
-                            drawStreetRoute(on: mapView, from: originCoord, to: destCoord, fallbackPickup: CLLocationCoordinate2D(latitude: pLat, longitude: pLng), fallbackDropoff: CLLocationCoordinate2D(latitude: dLat, longitude: dLng))
+                    if let trip = tripSnapshot {
+                        let pLat = trip.pickup.lat
+                        let pLng = trip.pickup.lng
+                        if pLat != 0 || pLng != 0 {
+                            let pickCoord = CLLocationCoordinate2D(latitude: pLat, longitude: pLng)
+                            builtAnnotations.append((pickCoord, trip.pickup.addressAr, .pickup))
+                            let dLat = trip.dropoff.lat
+                            let dLng = trip.dropoff.lng
+                            if dLat != 0 || dLng != 0 {
+                                let dropCoord = CLLocationCoordinate2D(latitude: dLat, longitude: dLng)
+                                builtAnnotations.append((dropCoord, trip.dropoff.addressAr, .dropoff))
+                                let originCoord = (trip.stage == .accepted || trip.stage == .arrived) ? capCoord : pickCoord
+                                let destCoord = (trip.stage == .accepted || trip.stage == .arrived) ? pickCoord : dropCoord
+                                routeRequestCoords = (originCoord, destCoord, pickCoord, dropCoord)
+                            }
+                        }
+                    } else {
+                        for req in reqSnapshot {
+                            builtAnnotations.append((
+                                CLLocationCoordinate2D(latitude: req.approxLat, longitude: req.approxLng),
+                                req.pickupArea ?? req.classNameAr,
+                                .radarRequest(tripId: req.tripId)
+                            ))
+                        }
+                        for zone in hotSnapshot {
+                            let center = CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng)
+                            builtAnnotations.append((center, "\(zone.zoneNameAr) (\(zone.waitingRequestsCount))", .hotspot(rank: zone.rank)))
+                            let radius = CLLocationDistance(min(1200, max(380, 350 + zone.waitingRequestsCount * 45)))
+                            builtCircles.append((center, radius, "\(zone.waitingRequestsCount)"))
                         }
                     }
-                } else {
-                    for req in requests {
-                        let ann = CaptainMarkerAnnotation(
-                            coordinate: CLLocationCoordinate2D(latitude: req.approxLat, longitude: req.approxLng),
-                            title: req.pickupArea ?? req.classNameAr,
-                            kind: .radarRequest(tripId: req.tripId)
-                        )
-                        mapView.addAnnotation(ann)
-                    }
-                    for zone in hotspots.prefix(15) {
-                        let center = CLLocationCoordinate2D(latitude: zone.lat, longitude: zone.lng)
-                        let ann = CaptainMarkerAnnotation(
-                            coordinate: center,
-                            title: "\(zone.zoneNameAr) (\(zone.waitingRequestsCount))",
-                            kind: .hotspot(rank: zone.rank)
-                        )
-                        mapView.addAnnotation(ann)
-                        let radius = CLLocationDistance(min(1200, max(380, 350 + zone.waitingRequestsCount * 45)))
-                        let circle = MKCircle(center: center, radius: radius)
-                        circle.title = "\(zone.waitingRequestsCount)"
-                        mapView.addOverlay(circle, level: .aboveRoads)
+
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard let self, let mapView, !Task.isCancelled else { return }
+                        let toRemove = mapView.annotations.filter { !($0 is CaptainVehicleAnnotation) }
+                        mapView.removeAnnotations(toRemove)
+                        let dynamicOverlays = mapView.overlays.filter { $0 is MKPolyline || $0 is MKCircle }
+                        mapView.removeOverlays(dynamicOverlays)
+
+                        for (coord, title, kind) in builtAnnotations {
+                            mapView.addAnnotation(CaptainMarkerAnnotation(coordinate: coord, title: title, kind: kind))
+                        }
+                        for (center, radius, title) in builtCircles {
+                            let circle = MKCircle(center: center, radius: radius)
+                            circle.title = title
+                            mapView.addOverlay(circle, level: .aboveRoads)
+                        }
+                        if let rc = routeRequestCoords {
+                            self.drawStreetRoute(on: mapView, from: rc.origin, to: rc.dest, fallbackPickup: rc.pick, fallbackDropoff: rc.drop)
+                        }
                     }
                 }
             }

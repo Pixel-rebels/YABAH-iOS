@@ -372,6 +372,26 @@ final class PassengerSessionStore: ObservableObject {
         #else
         self.isMapboxTokenReady = true
         #endif
+
+        NotificationCenter.default.addObserver(
+            forName: .yabaAccountBannedForceLogout,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let reason = note.userInfo?["reasonAr"] as? String
+            Task { @MainActor [weak self] in
+                await self?.handleInstantBanForceLogout(reasonAr: reason)
+            }
+        }
+    }
+
+    func handleInstantBanForceLogout(reasonAr: String?) async {
+        let bannedPhone = currentSession?.phoneE164 ?? ""
+        await signOut()
+        gateState = .accountBanned(
+            phone: bannedPhone,
+            reasonAr: reasonAr ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة."
+        )
     }
 
     func setLanguage(_ newLanguage: YabaAppLanguage) {

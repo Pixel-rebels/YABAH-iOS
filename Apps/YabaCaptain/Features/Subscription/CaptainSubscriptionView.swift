@@ -29,6 +29,19 @@ struct CaptainSubscriptionView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundColor(CaptainColors.greenBright)
+                        Text(language.tr("نموذج الاشتراك الشهري · 0% عمولة على الرحلات", "Monthly Subscription · 0% Commission Model"))
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(CaptainColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.greenTintBg))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(CaptainColors.greenBright.opacity(0.35), lineWidth: 1))
+
                     // Active Expiry Pill (Screens 20 & 21)
                     if let expires = store.profileStatus?.subscriptionExpiresAtAr, expires != "-" {
                         HStack {

@@ -270,6 +270,25 @@ final class CaptainStore: NSObject, ObservableObject {
         )
         self.maintenanceRealtimeClient = AppMaintenanceRealtimeClient(config: cfg)
         super.init()
+        NotificationCenter.default.addObserver(
+            forName: .yabaAccountBannedForceLogout,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let reason = note.userInfo?["reasonAr"] as? String
+            Task { @MainActor [weak self] in
+                await self?.handleInstantBanForceLogout(reasonAr: reason)
+            }
+        }
+    }
+
+    func handleInstantBanForceLogout(reasonAr: String?) async {
+        let phone = currentSession?.phoneE164 ?? ""
+        await signOut()
+        rootGate = .banned(
+            phone: phone,
+            reasonAr: reasonAr ?? language.tr("تم حظر حسابك من استخدام تطبيق يابه.", "Your account has been suspended.")
+        )
     }
 
     private func ensureLocationManager() -> CLLocationManager {
@@ -1798,12 +1817,15 @@ final class CaptainStore: NSObject, ObservableObject {
                 if Task.isCancelled { break }
                 switch event {
                 case .subscribed:
-                    if let fastAt = self.lastFastAcceptAt, Date().timeIntervalSince(fastAt) < 3.0 {
+                    if let fastAt = self.lastFastAcceptAt, Date().timeIntervalSince(fastAt) < 1.5 {
                         break
                     }
                     await self.refreshActiveTrip()
                 case .postgresChange:
                     await self.refreshActiveTrip()
+                case .forceLogout(let reasonAr):
+                    await self.handleInstantBanForceLogout(reasonAr: reasonAr)
+                    return
                 case .captainMoved, .disconnected:
                     break
                 }
@@ -2132,32 +2154,31 @@ final class CaptainStore: NSObject, ObservableObject {
 
 extension CaptainStore: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let loc = locations.last,
-              loc.coordinate.latitude.isFinite,
-              loc.coordinate.longitude.isFinite,
-              abs(loc.coordinate.latitude) > 0.001 || abs(loc.coordinate.longitude) > 0.001 else {
-            return
-        }
-        let coord = loc.coordinate
-        let course = (loc.course >= 0 && loc.course.isFinite) ? loc.course : nil
-        let accuracy = (loc.horizontalAccuracy > 0 && loc.horizontalAccuracy.isFinite) ? loc.horizontalAccuracy : nil
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if let course {
-                self.captainHeading = course
-            }
-            if let accuracy {
-                self.captainAccuracyMeters = accuracy
-            }
-            if !self.hasGpsFix {
-                self.hasGpsFix = true
-                self.captainCoordinate = coord
+        guard let loc = locations.last else { return }
+        // Offload GPS coordinate validation & distance calculation off MainActor
+        Task.detached(priority: .utility) { [weak self] in
+            guard loc.coordinate.latitude.isFinite,
+                  loc.coordinate.longitude.isFinite,
+                  abs(loc.coordinate.latitude) > 0.001 || abs(loc.coordinate.longitude) > 0.001 else {
                 return
             }
-            let prev = CLLocation(latitude: self.captainCoordinate.latitude, longitude: self.captainCoordinate.longitude)
-            let next = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-            if next.distance(from: prev) >= 3.0 {
-                self.captainCoordinate = coord
+            let coord = loc.coordinate
+            let course = (loc.course >= 0 && loc.course.isFinite) ? loc.course : nil
+            let accuracy = (loc.horizontalAccuracy > 0 && loc.horizontalAccuracy.isFinite) ? loc.horizontalAccuracy : nil
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if let course { self.captainHeading = course }
+                if let accuracy { self.captainAccuracyMeters = accuracy }
+                if !self.hasGpsFix {
+                    self.hasGpsFix = true
+                    self.captainCoordinate = coord
+                    return
+                }
+                let prev = CLLocation(latitude: self.captainCoordinate.latitude, longitude: self.captainCoordinate.longitude)
+                let next = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+                if next.distance(from: prev) >= 3.0 {
+                    self.captainCoordinate = coord
+                }
             }
         }
     }

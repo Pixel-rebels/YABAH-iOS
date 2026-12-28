@@ -8,7 +8,7 @@ public enum SessionRestoreOutcome: Sendable, Equatable {
     case serviceUnavailable(reasonAr: String, hasSavedSession: Bool)
 }
 
-/// Shared HTTP client communicating with `https://api-dev.yaba.taxi` via URLSession + TLS 1.2+.
+/// Shared HTTP client communicating with `https://api.yaba.taxi` via URLSession + TLS 1.2+.
 public final class ApiClient: Sendable {
     public let config: YabaConfig
     public let authInterceptor: AuthInterceptor
@@ -431,7 +431,21 @@ public final class ApiClient: Sendable {
         // Retry once after refreshing token if unauthorized (401 or 403 bad_jwt).
         if (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) && requireUserToken {
             let raw = String(data: data, encoding: .utf8) ?? ""
-            let shouldAttemptRefresh = httpResponse.statusCode == 401 || raw.lowercased().contains("jwt") || raw.lowercased().contains("token")
+            let lower = raw.lowercased()
+            if httpResponse.statusCode == 403 && (lower.contains("account_banned") || lower.contains("phone_banned") || lower.contains("banned")) {
+                let bannedErr = mapServerError(statusCode: httpResponse.statusCode, data: data, response: httpResponse)
+                try? await authInterceptor.clearSession()
+                let reason = bannedErr.localizedMessage(for: .arabic)
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: .yabaAccountBannedForceLogout,
+                        object: nil,
+                        userInfo: ["reasonAr": reason]
+                    )
+                }
+                throw bannedErr
+            }
+            let shouldAttemptRefresh = httpResponse.statusCode == 401 || lower.contains("jwt") || lower.contains("token")
             if shouldAttemptRefresh {
                 if await authInterceptor.refreshSessionIfNeeded() != nil {
                     var retriedRequest = request

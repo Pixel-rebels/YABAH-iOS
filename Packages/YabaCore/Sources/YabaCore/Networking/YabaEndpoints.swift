@@ -1,6 +1,6 @@
 import Foundation
 
-/// Exhaustive catalog of YABAH Backend endpoints (`https://api-dev.yaba.taxi`)
+/// Exhaustive catalog of YABAH Backend endpoints (`https://api.yaba.taxi`)
 /// verified against `YabahRepository.kt`.
 public enum YabaEndpoints {
 

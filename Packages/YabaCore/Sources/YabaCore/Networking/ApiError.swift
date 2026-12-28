@@ -1,5 +1,9 @@
 import Foundation
 
+public extension Notification.Name {
+    static let yabaAccountBannedForceLogout = Notification.Name("taxi.yaba.accountBannedForceLogout")
+}
+
 /// Customer-facing normalized errors matching Android `YabahErrorCode`.
 public enum ApiError: Error, LocalizedError, Sendable, Equatable {
     case invalidConfiguration

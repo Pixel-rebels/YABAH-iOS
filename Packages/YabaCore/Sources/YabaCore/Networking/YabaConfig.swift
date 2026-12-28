@@ -69,19 +69,15 @@ public struct YabaConfig: Sendable {
     public static func defaultBaseURL(for environment: YabaEnvironment) -> URL {
         var components = URLComponents()
         components.scheme = "https"
+        if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL"),
+           let host = plistURL.host?.lowercased(),
+           !host.contains("api-dev."),
+           !host.contains("localhost"),
+           !host.contains("127.0.0.1") {
+            return plistURL
+        }
         switch environment {
-        case .dev:
-            if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL") {
-                return plistURL
-            }
-            components.host = "api-dev.yaba.taxi"
-        case .prod:
-            if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL"),
-               let host = plistURL.host?.lowercased(),
-               host != "api-dev.yaba.taxi",
-               !host.contains("api-dev.") {
-                return plistURL
-            }
+        case .dev, .prod:
             components.host = "api.yaba.taxi"
         }
         return components.url ?? URL(fileURLWithPath: "/")
@@ -89,12 +85,8 @@ public struct YabaConfig: Sendable {
 
     public static func defaultPublishableKey(for environment: YabaEnvironment) -> String {
         switch environment {
-        case .dev:
-            return configuredInfoPlistString(forKey: "YABA_PUBLISHABLE_KEY")
-                ?? "yaba-aws-dev-public-client-token"
-        case .prod:
-            if let key = configuredInfoPlistString(forKey: "YABA_PUBLISHABLE_KEY"),
-               key != "yaba-aws-dev-public-client-token" {
+        case .dev, .prod:
+            if let key = configuredInfoPlistString(forKey: "YABA_PUBLISHABLE_KEY") {
                 return key
             }
             return ""

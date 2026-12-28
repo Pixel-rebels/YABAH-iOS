@@ -4,6 +4,7 @@ public enum PhoenixRealtimeEvent: Sendable {
     case subscribed(topic: String)
     case postgresChange(table: String, type: String, record: [String: String])
     case captainMoved(lat: Double, lng: Double, updatedAt: String?)
+    case forceLogout(reasonAr: String?)
     case disconnected
 }
 
@@ -76,7 +77,7 @@ public actor PhoenixWebSocketClient {
     private let urlSession: URLSession
     private let heartbeatIntervalSeconds: TimeInterval = 25
     private let maxUnansweredHeartbeats = 2
-    private let reconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 20]
+    private let reconnectDelaysSeconds: [TimeInterval] = [1, 2, 4, 8, 16, 30]
 
     private var socketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
@@ -225,16 +226,21 @@ public actor PhoenixWebSocketClient {
                     guard !isStopped && socketTask === task else { break }
                     switch message {
                     case .string(let text):
-                        handleIncomingFrame(text, from: task)
+                        await handleIncomingFrame(text, from: task)
                     case .data(let data):
                         if let text = String(data: data, encoding: .utf8) {
-                            handleIncomingFrame(text, from: task)
+                            await handleIncomingFrame(text, from: task)
                         }
                     @unknown default:
                         break
                     }
                 } catch {
-                    handleDisconnect(for: task)
+                    let closeCode = task.closeCode.rawValue
+                    if closeCode == 4003 {
+                        await triggerForceLogout(reasonAr: "تم حظر الحساب وإغلاق الجلسة الفوري (4003).", from: task)
+                    } else {
+                        handleDisconnect(for: task)
+                    }
                     break
                 }
             }
@@ -269,18 +275,42 @@ public actor PhoenixWebSocketClient {
         }
     }
 
-    private func handleIncomingFrame(_ text: String, from task: URLSessionWebSocketTask) {
-        guard socketTask === task,
-              let data = text.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let event = json["event"] as? String,
-              let payload = json["payload"] as? [String: Any] else {
-            return
+    private func triggerForceLogout(reasonAr: String?, from task: URLSessionWebSocketTask) async {
+        guard socketTask === task else { return }
+        try? await authInterceptor.clearSession()
+        eventContinuation?.yield(.forceLogout(reasonAr: reasonAr))
+        await MainActor.run {
+            NotificationCenter.default.post(
+                name: .yabaAccountBannedForceLogout,
+                object: nil,
+                userInfo: ["reasonAr": reasonAr ?? "تم حظر الحساب من قبل الإدارة."]
+            )
         }
+        handleDisconnect(for: task, terminal: true)
+    }
+
+    private func handleIncomingFrame(_ text: String, from task: URLSessionWebSocketTask) async {
+        guard socketTask === task, let data = text.data(using: .utf8) else { return }
+        // Parse WebSocket JSON off the actor/Main thread to prevent UI stutters
+        let parsed: (event: String, ref: String?, payload: [String: Any])? = await Task.detached(priority: .userInitiated) {
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let event = json["event"] as? String,
+                  let payload = json["payload"] as? [String: Any] else {
+                return nil
+            }
+            return (event, json["ref"] as? String, payload)
+        }.value
+
+        guard socketTask === task, let parsed else { return }
+        let event = parsed.event
+        let payload = parsed.payload
 
         switch event {
+        case "force_logout":
+            let reason = (payload["reason_ar"] as? String) ?? (payload["message_ar"] as? String)
+            await triggerForceLogout(reasonAr: reason, from: task)
         case "phx_reply":
-            let ref = json["ref"] as? String
+            let ref = parsed.ref
             if let ref, pendingHeartbeatRefs.remove(ref) != nil {
                 unansweredHeartbeats = 0
                 return
@@ -296,7 +326,11 @@ public actor PhoenixWebSocketClient {
                 handleDisconnect(for: task, terminal: terminal)
             }
         case "phx_error", "phx_close":
-            handleDisconnect(for: task)
+            if task.closeCode.rawValue == 4003 {
+                await triggerForceLogout(reasonAr: nil, from: task)
+            } else {
+                handleDisconnect(for: task)
+            }
         case "postgres_changes":
             guard let inner = payload["data"] as? [String: Any],
                   let table = inner["table"] as? String,

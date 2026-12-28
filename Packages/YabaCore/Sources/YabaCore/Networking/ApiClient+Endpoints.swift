@@ -1,6 +1,6 @@
 import Foundation
 
-/// Typed API methods for all YABAH Backend endpoints (`https://api-dev.yaba.taxi`).
+/// Typed API methods for all YABAH Backend endpoints (`https://api.yaba.taxi`).
 public extension ApiClient {
 
     // MARK: - 1. Auth & Profile
