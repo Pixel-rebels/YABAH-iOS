@@ -21,7 +21,8 @@ public extension ApiClient {
     }
 
     func fetchMedals(role: String? = nil) async throws -> YabaMedalsDashboard {
-        let effectiveRole = role ?? config.appTarget.rawValue
+        let rawRole = (role ?? config.appTarget.rawValue).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effectiveRole = rawRole == "captain" ? "captain" : "passenger"
         return try await send(
             path: "functions/v1/taxi-medals",
             method: "POST",
@@ -35,8 +36,9 @@ public extension ApiClient {
         )
     }
 
-    func claimMedalReferral(code: String, role: String? = nil) async throws -> YabaMedalsDashboard {
-        let effectiveRole = role ?? config.appTarget.rawValue
+    func claimMedalReferral(code: String, role: String? = nil) async throws -> YabaMedalReferralClaimResponse {
+        let rawRole = (role ?? config.appTarget.rawValue).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effectiveRole = rawRole == "captain" ? "captain" : "passenger"
         return try await send(
             path: "functions/v1/taxi-medals",
             method: "POST",

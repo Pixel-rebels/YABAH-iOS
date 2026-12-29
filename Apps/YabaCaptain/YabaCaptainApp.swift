@@ -267,6 +267,17 @@ struct YabaCaptainApp: App {
             CaptainWalletView()
         case .challengesAndDemand:
             CaptainChallengesAndDemandView()
+        case .medals:
+            YabaMedalsView(
+                apiClient: store.apiClient,
+                role: "captain",
+                onBack: { store.activeDestination = .homeRadar },
+                onOpenMenu: {
+                    withAnimation(DesignSystem.Motion.sheetSpring) {
+                        store.isDrawerOpen = true
+                    }
+                }
+            )
         case .notifications:
             CaptainNotificationsView()
         case .vehicleAndProfile:

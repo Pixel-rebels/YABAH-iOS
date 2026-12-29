@@ -11,6 +11,7 @@ public enum CaptainHubDestination: String, CaseIterable, Codable, Sendable, Hash
     case subscriptions
     case portalAndDocs
     case challengesAndDemand
+    case medals
     case vehicleAndProfile
     case violations
     case support

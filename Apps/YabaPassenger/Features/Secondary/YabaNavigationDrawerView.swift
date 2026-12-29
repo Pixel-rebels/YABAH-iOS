@@ -9,6 +9,7 @@ enum PassengerDestinationRoute: String, Identifiable {
     case wallet
     case promos
     case vipHub
+    case medals
     case savedPlaces
     case notifications
     case support
@@ -198,6 +199,13 @@ struct YabaNavigationDrawerView: View {
                         label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
                     ) {
                         onSelectRoute(.vipHub)
+                    }
+
+                    drawerItem(
+                        icon: "medal.fill",
+                        label: language.tr("ميداليات وأوسمة يابه", "YABA Medals", "مەدالیاکانی یابە")
+                    ) {
+                        onSelectRoute(.medals)
                     }
 
                     drawerItem(

@@ -3547,6 +3547,12 @@ struct PassengerHomeView: View {
                 holderName: sessionStore.currentSession?.fullName ?? ""
             )
 
+        case .medals:
+            YabaMedalsView(
+                apiClient: sessionStore.apiClient,
+                role: "passenger"
+            )
+
         case .support:
             ZeroAiSupportChatView()
                 .environmentObject(sessionStore)
@@ -5193,7 +5199,7 @@ struct PassengerHomeView: View {
         case .notifications:
             tripSheetInitialFilter = .supportAndNotifications
             openSheetRoute(.notifications)
-        case .wallet, .promos, .vipHub, .support, .profile:
+        case .wallet, .promos, .vipHub, .medals, .support, .profile:
             openSheetRoute(route)
         }
     }

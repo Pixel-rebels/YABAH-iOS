@@ -23,6 +23,10 @@ let package = Package(
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency")
             ]
+        ),
+        .testTarget(
+            name: "YabaCoreTests",
+            dependencies: ["YabaCore"]
         )
     ]
 )

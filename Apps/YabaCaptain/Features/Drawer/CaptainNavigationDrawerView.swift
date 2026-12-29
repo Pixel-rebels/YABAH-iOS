@@ -22,6 +22,7 @@ struct CaptainNavigationDrawerView: View {
         DrawerItem(destination: .portalAndDocs, titleAr: "بوابة الكابتن والوثائق والاشتراك", titleEn: "Captain Portal, Docs & Plan", icon: "doc.text.fill"),
         DrawerItem(destination: .subscriptions, titleAr: "الاشتراك الشهري", titleEn: "Monthly Subscription", icon: "creditcard.fill"),
         DrawerItem(destination: .challengesAndDemand, titleAr: "التحديات ومناطق الطلب", titleEn: "Challenges & Demand Zones", icon: "chart.line.uptrend.xyaxis"),
+        DrawerItem(destination: .medals, titleAr: "ميداليات وأوسمة يابه", titleEn: "YABA Medals", icon: "medal.fill"),
         DrawerItem(destination: .profileAndSettings, titleAr: "ملفي والإعدادات", titleEn: "Profile & Settings", icon: "gearshape.fill")
     ]
 
