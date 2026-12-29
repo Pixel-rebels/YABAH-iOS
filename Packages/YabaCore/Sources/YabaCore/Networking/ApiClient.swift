@@ -529,7 +529,8 @@ public final class ApiClient: Sendable {
         if statusCode == 401 {
             return .unauthorized
         }
-        if statusCode == 429, let retryAfter = response?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) {
+        if statusCode == 429 {
+            let retryAfter = response?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
             return .rateLimited(retryAfterSeconds: retryAfter)
         }
 
