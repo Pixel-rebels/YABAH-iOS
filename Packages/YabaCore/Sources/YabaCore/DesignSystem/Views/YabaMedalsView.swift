@@ -147,6 +147,9 @@ public struct YabaMedalsView: View {
                     language: language
                 )
             }
+            .refreshable {
+                await loadDashboard()
+            }
             .task {
                 await loadDashboard()
             }
@@ -588,6 +591,8 @@ public struct YabaMedalsView: View {
                     role: role,
                     platform: "ios",
                     referralCode: "",
+                    vipLevel: nil,
+                    vipXp: nil,
                     totalMedals: 0,
                     unlockedMedalsCount: 0,
                     totalTiers: 0,

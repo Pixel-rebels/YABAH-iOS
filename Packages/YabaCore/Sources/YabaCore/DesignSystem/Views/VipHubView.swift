@@ -63,6 +63,9 @@ public struct VipHubView: View {
                         .foregroundColor(palette.accentText)
                 }
             }
+            .refreshable {
+                await loadAll()
+            }
             .task {
                 await loadAll()
             }
@@ -345,14 +348,19 @@ public struct VipHubView: View {
 
     private func loadAll() async {
         isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
-        async let vipTask = try? apiClient.fetchVipStatus(role: role.rawValue)
-        async let badgesTask = try? apiClient.fetchBadges(role: role.rawValue)
-        async let kingsTask = try? apiClient.fetchDistrictKings(role: role.rawValue)
-        let (v, b, k) = await (vipTask, badgesTask, kingsTask)
-        if let v { vipStatus = v }
-        if let b { serverBadges = b }
-        if let k { districtKings = k }
+        do {
+            vipStatus = try await apiClient.fetchVipStatus(role: role.rawValue)
+        } catch {
+            errorMessage = language.tr("تعذر تحديث مستوى VIP حالياً. اسحب للتحديث.", "Unable to refresh VIP rank right now. Pull to refresh.")
+        }
+        if let b = try? await apiClient.fetchBadges(role: role.rawValue) {
+            serverBadges = b
+        }
+        if let k = try? await apiClient.fetchDistrictKings(role: role.rawValue) {
+            districtKings = k
+        }
     }
 
     private func performSpin() async {

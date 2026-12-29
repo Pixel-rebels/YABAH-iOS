@@ -189,6 +189,8 @@ public struct YabaMedalsDashboard: Codable, Sendable, Equatable {
     public let role: String
     public let platform: String?
     public let referralCode: String
+    public let vipLevel: Int?
+    public let vipXp: Int?
     public let totalMedals: Int
     public let unlockedMedalsCount: Int
     public let totalTiers: Int
@@ -201,6 +203,8 @@ public struct YabaMedalsDashboard: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ok, role, platform
         case referralCode = "referral_code"
+        case vipLevel = "vip_level"
+        case vipXp = "vip_xp"
         case totalMedals = "total_medals"
         case unlockedMedalsCount = "unlocked_medals_count"
         case totalTiers = "total_tiers"

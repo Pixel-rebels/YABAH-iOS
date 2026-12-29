@@ -32,6 +32,8 @@ final class MedalsTests: XCTestCase {
             "role": "passenger",
             "platform": "ios",
             "referral_code": "YABA123456P",
+            "vip_level": 3,
+            "vip_xp": 500,
             "total_medals": 1,
             "unlocked_medals_count": 0,
             "total_tiers": 4,
@@ -96,6 +98,7 @@ final class MedalsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(YabaMedalReferralClaimResponse.self, from: json)
         XCTAssertTrue(decoded.ok)
         XCTAssertEqual(decoded.medalsData?.referralCode, "YABA123456P")
+        XCTAssertEqual(decoded.medalsData?.vipLevel, 3)
         XCTAssertEqual(decoded.medalsData?.medals.first?.medalCode, "pax_raee_aldiwan")
     }
 }
