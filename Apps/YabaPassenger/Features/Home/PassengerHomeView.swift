@@ -3828,6 +3828,8 @@ struct PassengerHomeView: View {
                     return
                 case .disconnected:
                     break
+                case .rideOffer, .rideTaken:
+                    break
                 }
             }
         }

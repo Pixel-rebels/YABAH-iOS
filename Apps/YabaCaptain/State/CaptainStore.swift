@@ -1928,17 +1928,17 @@ final class CaptainStore: NSObject, ObservableObject {
         }
 
         // Show the offer as a radar request so the captain can one-tap accept
-        let offer = RadarRequest(
+        let expiresAtIso = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(expiresInSec)))
+        let offer = RadarRequestItem(
             tripId: tripId,
+            classCode: vehicleClass,
             approxLat: pickupLat,
             approxLng: pickupLng,
             pickupArea: pickupAddress ?? "نقطة الانطلاق",
             dropoffArea: dropoffAddress ?? "الوجهة",
+            distanceToPickupM: distanceM,
             fareIqd: fareIqd,
-            classCode: vehicleClass,
-            distanceM: distanceM,
-            vipLevel: vipLevel,
-            expiresAt: Date().addingTimeInterval(TimeInterval(expiresInSec))
+            expiresAtIso: expiresAtIso
         )
 
         await MainActor.run {

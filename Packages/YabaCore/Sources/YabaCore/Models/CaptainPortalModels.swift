@@ -802,6 +802,62 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
     public let passengerBadges: [String]?
     public let passengerRating: Double?
 
+    public init(
+        tripId: String,
+        classCode: String = "taxi",
+        classNameAr: String? = nil,
+        classNameEn: String? = nil,
+        passengerCount: Int = 1,
+        approxLat: Double,
+        approxLng: Double,
+        pickupArea: String? = nil,
+        dropoffArea: String? = nil,
+        distanceToPickupM: Int = 0,
+        routeDistanceM: Int? = nil,
+        estimatedDurationS: Int? = nil,
+        fareIqd: Int? = nil,
+        paymentMethod: String = "cash",
+        requestedAtIso: String? = nil,
+        expiresAtIso: String? = nil,
+        tripMode: TripBookingMode = .standard,
+        stopAreas: [String] = [],
+        passengerDisplayName: String = "راكب يابه",
+        pickupGateLabel: String? = nil,
+        pickupLandmarkNote: String? = nil,
+        familyRide: Bool = false,
+        bookingForOther: Bool = false,
+        radarSummaryAr: String? = nil,
+        passengerBadges: [String]? = nil,
+        passengerRating: Double? = nil
+    ) {
+        self.tripId = tripId
+        self.classCode = classCode
+        self.classNameAr = classNameAr ?? ((classCode == "economy" || classCode == "eco") ? "أوفر" : "تكسي")
+        self.classNameEn = classNameEn ?? classCode.capitalized
+        self.passengerCount = passengerCount
+        self.approxLat = approxLat
+        self.approxLng = approxLng
+        self.pickupArea = pickupArea
+        self.dropoffArea = dropoffArea
+        self.distanceToPickupM = distanceToPickupM
+        self.routeDistanceM = routeDistanceM
+        self.estimatedDurationS = estimatedDurationS
+        self.fareIqd = fareIqd
+        self.paymentMethod = paymentMethod
+        self.requestedAtIso = requestedAtIso
+        self.expiresAtIso = expiresAtIso
+        self.tripMode = tripMode
+        self.stopAreas = stopAreas
+        self.passengerDisplayName = passengerDisplayName
+        self.pickupGateLabel = pickupGateLabel
+        self.pickupLandmarkNote = pickupLandmarkNote
+        self.familyRide = familyRide
+        self.bookingForOther = bookingForOther
+        self.radarSummaryAr = radarSummaryAr
+        self.passengerBadges = passengerBadges
+        self.passengerRating = passengerRating
+    }
+
     enum CodingKeys: String, CodingKey {
         case tripId = "trip_id"
         case id
