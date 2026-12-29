@@ -10,7 +10,8 @@ public extension ApiClient {
     }
 
     func fetchMedalsConfig(role: String? = nil) async throws -> YabaMedalsSystemSettings {
-        let effectiveRole = role ?? config.appTarget.rawValue
+        let rawRole = (role ?? config.appTarget.rawValue).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let effectiveRole = rawRole == "captain" ? "captain" : "passenger"
         return try await send(
             path: "api/v1/medals/config?role=\(effectiveRole)&platform=ios",
             method: "GET",
