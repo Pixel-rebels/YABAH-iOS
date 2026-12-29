@@ -46,17 +46,65 @@ public struct SupportMessageItem: Codable, Sendable, Equatable, Identifiable {
     public let ticketId: String
     public let senderId: String
     public let isStaff: Bool
+    public let isFromSupport: Bool?
+    public let senderRole: String?
     public let body: String
     public let createdAt: String
     public let isAutoReply: Bool
+
+    public var isSupportMessage: Bool {
+        if let isFromSupport { return isFromSupport }
+        if isStaff || isAutoReply { return true }
+        let role = (senderRole ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return role == "support" || role == "admin" || role == "staff" || role == "system"
+    }
+
+    public static func mergedDeduplicated(
+        existing: [SupportMessageItem],
+        incoming: [SupportMessageItem]
+    ) -> [SupportMessageItem] {
+        var byId: [String: SupportMessageItem] = [:]
+        var order: [String] = []
+        for item in existing + incoming {
+            if byId[item.id] == nil {
+                order.append(item.id)
+            }
+            byId[item.id] = item
+        }
+        return order.compactMap { byId[$0] }
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, body
         case ticketId = "ticket_id"
         case senderId = "sender_id"
         case isStaff = "is_staff"
+        case isFromSupport = "is_from_support"
+        case senderRole = "sender_role"
         case createdAt = "created_at"
         case isAutoReply = "is_auto_reply"
+    }
+
+    public init(
+        id: String,
+        ticketId: String,
+        senderId: String,
+        isStaff: Bool,
+        isFromSupport: Bool? = nil,
+        senderRole: String? = nil,
+        body: String,
+        createdAt: String,
+        isAutoReply: Bool = false
+    ) {
+        self.id = id
+        self.ticketId = ticketId
+        self.senderId = senderId
+        self.isStaff = isStaff
+        self.isFromSupport = isFromSupport
+        self.senderRole = senderRole
+        self.body = body
+        self.createdAt = createdAt
+        self.isAutoReply = isAutoReply
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +113,8 @@ public struct SupportMessageItem: Codable, Sendable, Equatable, Identifiable {
         self.ticketId = c.decodeNonBlankStringIfPresent(forKey: .ticketId) ?? ""
         self.senderId = c.decodeNonBlankStringIfPresent(forKey: .senderId) ?? ""
         self.isStaff = c.decodeFlexibleBoolIfPresent(forKey: .isStaff) ?? false
+        self.isFromSupport = c.decodeFlexibleBoolIfPresent(forKey: .isFromSupport)
+        self.senderRole = c.decodeNonBlankStringIfPresent(forKey: .senderRole)
         self.body = c.decodeNonBlankStringIfPresent(forKey: .body) ?? ""
         self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
         self.isAutoReply = c.decodeFlexibleBoolIfPresent(forKey: .isAutoReply) ?? false

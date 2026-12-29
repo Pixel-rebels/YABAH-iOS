@@ -57,45 +57,76 @@ struct ZeroAiSupportChatView: View {
                     .background(palette.accentBg)
                 }
 
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        if let ticket = activeTicket {
-                            if ticketMessages.isEmpty {
-                                Text(language.tr("تم فتح التذكرة، اكتب رسالتك لفريق الدعم بالأسفل.", "Ticket opened. Write your message to support below."))
-                                    .font(YabaTypography.bodyMedium)
-                                    .foregroundColor(palette.onSurfaceVariant)
-                                    .padding(24)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            if let ticket = activeTicket {
+                                if ticketMessages.isEmpty {
+                                    Text(language.tr("تم فتح التذكرة، اكتب رسالتك لفريق الدعم بالأسفل.", "Ticket opened. Write your message to support below."))
+                                        .font(YabaTypography.bodyMedium)
+                                        .foregroundColor(palette.onSurfaceVariant)
+                                        .padding(24)
+                                } else {
+                                    ForEach(ticketMessages) { msg in
+                                        let isSupport = msg.isSupportMessage
+                                        let mine = !isSupport && (
+                                            msg.isFromSupport == false
+                                            || currentUserId.isEmpty
+                                            || msg.senderId.caseInsensitiveCompare(currentUserId) == .orderedSame
+                                        )
+                                        bubble(
+                                            sender: mine
+                                                ? language.tr("أنت", "You")
+                                                : (msg.isAutoReply
+                                                    ? language.tr("رد تلقائي من يابه", "YABA Auto-Reply")
+                                                    : language.tr("دعم يابه", "YABA Support")),
+                                            text: msg.body,
+                                            timestamp: YabaDateParser.formatLocalDateTime(msg.createdAt),
+                                            isMine: mine,
+                                            isSupportBadge: !mine
+                                        )
+                                        .id(msg.id)
+                                    }
+                                }
+                                let _ = ticket
                             } else {
-                                ForEach(ticketMessages) { msg in
-                                    let mine = !currentUserId.isEmpty && msg.senderId == currentUserId
+                                if localEntries.isEmpty {
                                     bubble(
-                                        sender: mine
-                                            ? language.tr("أنت", "You")
-                                            : language.tr("رد فريق الدعم", "Support team reply"),
-                                        text: msg.body,
-                                        isMine: mine
+                                        sender: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
+                                        text: language.tr(
+                                            "أهلاً بك في دعم تكسي يابه والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
+                                            "Welcome to YABA Support & Lost Items. Pick a question below or describe your issue."
+                                        ),
+                                        timestamp: nil,
+                                        isMine: false,
+                                        isSupportBadge: true
                                     )
+                                } else {
+                                    ForEach(localEntries) { entry in
+                                        bubble(
+                                            sender: entry.senderLabel,
+                                            text: entry.body,
+                                            timestamp: nil,
+                                            isMine: entry.isFromUser,
+                                            isSupportBadge: !entry.isFromUser
+                                        )
+                                    }
                                 }
                             }
-                            let _ = ticket
-                        } else {
-                            if localEntries.isEmpty {
-                                bubble(
-                                    sender: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
-                                    text: language.tr(
-                                        "أهلاً بك في دعم تكسي يابه والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
-                                        "Welcome to YABA Support & Lost Items. Pick a question below or describe your issue."
-                                    ),
-                                    isMine: false
-                                )
-                            } else {
-                                ForEach(localEntries) { entry in
-                                    bubble(sender: entry.senderLabel, text: entry.body, isMine: entry.isFromUser)
-                                }
-                            }
+                            Color.clear.frame(height: 1).id("support_bottom_anchor")
+                        }
+                        .padding(14)
+                    }
+                    .onChange(of: ticketMessages.count) { _ in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("support_bottom_anchor", anchor: .bottom)
                         }
                     }
-                    .padding(14)
+                    .onChange(of: localEntries.count) { _ in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("support_bottom_anchor", anchor: .bottom)
+                        }
+                    }
                 }
 
                 if activeTicket == nil {
@@ -213,24 +244,49 @@ struct ZeroAiSupportChatView: View {
             .task {
                 await loadInitial()
             }
+            .task(id: activeTicket?.id) {
+                guard let ticket = activeTicket else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 3_500_000_000)
+                    guard !Task.isCancelled else { break }
+                    if let latest = try? await sessionStore.apiClient.fetchSupportMessages(ticketId: ticket.id) {
+                        ticketMessages = SupportMessageItem.mergedDeduplicated(existing: ticketMessages, incoming: latest)
+                    }
+                }
+            }
         }
         .environment(\.layoutDirection, language.layoutDirection)
     }
 
     @ViewBuilder
-    private func bubble(sender: String, text: String, isMine: Bool) -> some View {
+    private func bubble(sender: String, text: String, timestamp: String?, isMine: Bool, isSupportBadge: Bool) -> some View {
+        let userGreen = Color(hex: 0x0E5F47)
+        let creamText = Color(hex: 0xF6F3EB)
         HStack {
             if isMine { Spacer(minLength: 44) }
-            VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
-                Text(sender)
-                    .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(palette.onSurfaceVariant)
+            VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    if isSupportBadge {
+                        Image(systemName: "headphones.circle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(userGreen)
+                    }
+                    Text(sender)
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(isSupportBadge ? userGreen : palette.onSurfaceVariant)
+                }
                 Text(text)
                     .font(YabaTypography.bodyMedium)
-                    .foregroundColor(isMine ? YabaColors.pureWhite : palette.onSurface)
+                    .foregroundColor(isMine ? creamText : palette.onSurface)
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(isMine ? YabaColors.turquoise : palette.surface))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(isMine ? userGreen : palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(isMine ? Color.clear : palette.outline, lineWidth: 1))
+                if let timestamp, !timestamp.isEmpty {
+                    Text(timestamp)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(palette.onSurfaceVariant)
+                        .yabaTabularNumerals()
+                }
             }
             if !isMine { Spacer(minLength: 44) }
         }

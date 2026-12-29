@@ -606,23 +606,62 @@ struct CaptainSupportView: View {
             if let ticket = store.selectedSupportTicket {
                 NavigationStack {
                     VStack {
-                        ScrollView {
-                            VStack(spacing: 8) {
-                                ForEach(store.supportMessages) { msg in
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(msg.isStaff ? language.tr("فريق الدعم", "Support Team") : language.tr("أنت", "You"))
-                                            .font(YabaTypography.labelSmallBold)
-                                            .foregroundColor(CaptainColors.cream)
-                                        Text(msg.body)
-                                            .font(YabaTypography.bodyMedium)
-                                            .foregroundColor(CaptainColors.textPrimary)
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(store.supportMessages) { msg in
+                                        let isSupport = msg.isSupportMessage
+                                        let mine = !isSupport
+                                        let userGreen = Color(hex: 0x0E5F47)
+                                        let creamText = Color(hex: 0xF6F3EB)
+                                        HStack {
+                                            if mine { Spacer(minLength: 40) }
+                                            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                                                HStack(spacing: 5) {
+                                                    if !mine {
+                                                        Image(systemName: "headphones.circle.fill")
+                                                            .font(.system(size: 12, weight: .bold))
+                                                            .foregroundColor(CaptainColors.cream)
+                                                    }
+                                                    Text(mine
+                                                        ? language.tr("أنت", "You")
+                                                        : (msg.isAutoReply
+                                                            ? language.tr("رد تلقائي من يابه", "YABA Auto-Reply")
+                                                            : language.tr("دعم يابه", "YABA Support")))
+                                                        .font(YabaTypography.labelSmallBold)
+                                                        .foregroundColor(CaptainColors.cream)
+                                                }
+                                                Text(msg.body)
+                                                    .font(YabaTypography.bodyMedium)
+                                                    .foregroundColor(mine ? creamText : CaptainColors.textPrimary)
+                                                    .padding(12)
+                                                    .background(RoundedRectangle(cornerRadius: 14).fill(mine ? userGreen : CaptainColors.card))
+                                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(mine ? Color.clear : CaptainColors.cardBorder, lineWidth: 1))
+                                                Text(YabaDateParser.formatLocalDateTime(msg.createdAt))
+                                                    .font(.system(size: 10, weight: .medium))
+                                                    .foregroundColor(CaptainColors.textMuted)
+                                                    .yabaTabularNumerals()
+                                            }
+                                            if !mine { Spacer(minLength: 40) }
+                                        }
+                                        .id(msg.id)
                                     }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(CaptainColors.card))
+                                    Color.clear.frame(height: 1).id("cap_support_bottom")
+                                }
+                                .padding(16)
+                            }
+                            .onChange(of: store.supportMessages.count) { _ in
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo("cap_support_bottom", anchor: .bottom)
                                 }
                             }
-                            .padding(16)
+                            .task(id: ticket.id) {
+                                while !Task.isCancelled {
+                                    try? await Task.sleep(nanoseconds: 3_500_000_000)
+                                    guard !Task.isCancelled else { break }
+                                    await store.loadSupportMessages(ticket: ticket)
+                                }
+                            }
                         }
                         HStack {
                             TextField(language.tr("اكتب ردك هنا...", "Write reply..."), text: $replyDraft)
