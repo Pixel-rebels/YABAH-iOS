@@ -245,6 +245,7 @@ final class CaptainStore: NSObject, ObservableObject {
     private var heartbeatTask: Task<Void, Never>?
     private var tripRealtimeTask: Task<Void, Never>?
     private var tripChatRealtimeTask: Task<Void, Never>?
+    private var captainRealtimeTask: Task<Void, Never>?
     private var maintenanceWatchTask: Task<Void, Never>?
     private var isBootstrapping = false
     private var isUpdatingLocation = false
@@ -389,6 +390,7 @@ final class CaptainStore: NSObject, ObservableObject {
         await refreshAllCoreData()
         await refreshWebsiteParityConfigs(captainId: session.userId)
         startRadarLoop()
+        startCaptainBroadcastWatch()
 
         await loadDocuments()
 
@@ -1828,6 +1830,21 @@ final class CaptainStore: NSObject, ObservableObject {
                     return
                 case .captainMoved, .disconnected:
                     break
+                case .rideOffer(let tripId, let pickupLat, let pickupLng, let pickupAddress, let dropoffAddress, let vehicleClass, let fareIqd, let distanceM, let vipLevel, let expiresInSec):
+                    await self.handleIncomingRideOffer(
+                        tripId: tripId,
+                        pickupLat: pickupLat,
+                        pickupLng: pickupLng,
+                        pickupAddress: pickupAddress,
+                        dropoffAddress: dropoffAddress,
+                        vehicleClass: vehicleClass,
+                        fareIqd: fareIqd,
+                        distanceM: distanceM,
+                        vipLevel: vipLevel,
+                        expiresInSec: expiresInSec
+                    )
+                case .rideTaken(let tripId, let takenBy):
+                    await self.handleRideTaken(tripId: tripId, takenBy: takenBy)
                 }
             }
         }
@@ -1845,6 +1862,123 @@ final class CaptainStore: NSObject, ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: - Captain Broadcast (ride_offer / ride_taken)
+
+    /// Subscribes to the captain broadcast topic (`captain:<cid>`) so the captain
+    /// receives real-time ride offers (`ride_offer`) from H3DispatchService.
+    /// Called once when the captain authenticates and goes online.
+    private func startCaptainBroadcastWatch() {
+        guard let captainId = currentSession?.userId else { return }
+        captainRealtimeTask?.cancel()
+        captainRealtimeTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await self.realtimeClient.watchCaptain(captainId: captainId)
+            for await event in stream {
+                if Task.isCancelled { break }
+                switch event {
+                case .rideOffer(let tripId, let pickupLat, let pickupLng, let pickupAddress, let dropoffAddress, let vehicleClass, let fareIqd, let distanceM, let vipLevel, let expiresInSec):
+                    await self.handleIncomingRideOffer(
+                        tripId: tripId,
+                        pickupLat: pickupLat,
+                        pickupLng: pickupLng,
+                        pickupAddress: pickupAddress,
+                        dropoffAddress: dropoffAddress,
+                        vehicleClass: vehicleClass,
+                        fareIqd: fareIqd,
+                        distanceM: distanceM,
+                        vipLevel: vipLevel,
+                        expiresInSec: expiresInSec
+                    )
+                case .rideTaken(let tripId, let takenBy):
+                    await self.handleRideTaken(tripId: tripId, takenBy: takenBy)
+                case .subscribed:
+                    captainStoreLogger.info("Captain broadcast watch subscribed to captain:\(captainId)")
+                case .forceLogout(let reasonAr):
+                    await self.handleInstantBanForceLogout(reasonAr: reasonAr)
+                    return
+                case .disconnected:
+                    break
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    /// Handles an incoming ride offer broadcast. Presents a one-tap accept UI
+    /// to the captain and auto-removes the offer from radar after expiry.
+    private func handleIncomingRideOffer(
+        tripId: String,
+        pickupLat: Double,
+        pickupLng: Double,
+        pickupAddress: String?,
+        dropoffAddress: String?,
+        vehicleClass: String,
+        fareIqd: Int?,
+        distanceM: Int,
+        vipLevel: Int,
+        expiresInSec: Int
+    ) async {
+        // Dismiss any previously offered trip that hasn't been accepted yet
+        if let pending = selectedRadarRequestId,
+           pending != tripId {
+            dismissRadarRequest(pending)
+        }
+
+        // Show the offer as a radar request so the captain can one-tap accept
+        let offer = RadarRequest(
+            tripId: tripId,
+            approxLat: pickupLat,
+            approxLng: pickupLng,
+            pickupArea: pickupAddress ?? "نقطة الانطلاق",
+            dropoffArea: dropoffAddress ?? "الوجهة",
+            fareIqd: fareIqd,
+            classCode: vehicleClass,
+            distanceM: distanceM,
+            vipLevel: vipLevel,
+            expiresAt: Date().addingTimeInterval(TimeInterval(expiresInSec))
+        )
+
+        await MainActor.run {
+            radarSnapshot = RadarSnapshot(
+                requests: [offer] + radarSnapshot.requests.filter { $0.tripId != tripId },
+                radiusM: radarSnapshot.radiusM,
+                restricted: radarSnapshot.restricted,
+                restriction: radarSnapshot.restriction
+            )
+            selectedRadarRequestId = tripId
+            showToast(
+                "طلب رحلة جديد – مسافة \(distanceM)م, أجرة \(fareIqd ?? 0) د.ع",
+                isError: false
+            )
+        }
+
+        // Auto-remove offer after expiry if not accepted
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(max(1, expiresInSec) * 1_000_000_000))
+            await MainActor.run {
+                if selectedRadarRequestId == tripId {
+                    dismissRadarRequest(tripId)
+                }
+            }
+        }
+    }
+
+    /// Handles a ride_taken broadcast: another captain accepted the ride.
+    /// Remove it from the radar so the captain stops seeing it.
+    private func handleRideTaken(tripId: String, takenBy: String) async {
+        await MainActor.run {
+            dismissRadarRequest(tripId)
+            if takenBy == currentSession?.userId {
+                // We took it — refresh to get the active trip
+                Task {
+                    await refreshActiveTrip()
+                }
+            }
+        }
+        captainStoreLogger.info("Ride \(tripId) taken by captain \(takenBy)")
     }
 
     func requestPushAuthorizationIfNeeded() {
@@ -2022,6 +2156,8 @@ final class CaptainStore: NSObject, ObservableObject {
         tripRealtimeTask = nil
         tripChatRealtimeTask?.cancel()
         tripChatRealtimeTask = nil
+        captainRealtimeTask?.cancel()
+        captainRealtimeTask = nil
     }
 
     func arrivalDate(for trip: ActiveTripSummary) -> Date {

@@ -6,6 +6,8 @@ public enum PhoenixRealtimeEvent: Sendable {
     case captainMoved(lat: Double, lng: Double, updatedAt: String?)
     case forceLogout(reasonAr: String?)
     case disconnected
+    case rideOffer(tripId: String, pickupLat: Double, pickupLng: Double, pickupAddress: String?, dropoffAddress: String?, vehicleClass: String, fareIqd: Int?, distanceM: Int, vipLevel: Int, expiresInSec: Int)
+    case rideTaken(tripId: String, takenBy: String)
 }
 
 public enum TripChatRealtimeEvent: Sendable {
@@ -175,18 +177,17 @@ public actor PhoenixWebSocketClient {
     private func connect() async {
         guard !isStopped,
               let topic = activeTopic,
-              let tripId = activeTripId,
               let wsURL = config.realtimeWebSocketURL else {
             return
         }
+        let tripId = activeTripId ?? ""
         guard let accessToken = await authInterceptor.validAccessToken() else {
             guard !isStopped else { return }
             scheduleReconnect()
             return
         }
         guard !isStopped,
-              activeTopic == topic,
-              activeTripId == tripId else {
+              activeTopic == topic else {
             return
         }
 
@@ -346,6 +347,35 @@ public actor PhoenixWebSocketClient {
             }
             let changeType = (inner["type"] as? String) ?? "UPDATE"
             eventContinuation?.yield(.postgresChange(table: table, type: changeType, record: stringifyRecord(record)))
+        case "ride_offer":
+            if let tripId = payload["trip_id"] as? String,
+               let pickupLat = coerceDouble(payload["pickup_lat"]),
+               let pickupLng = coerceDouble(payload["pickup_lng"]),
+               let vehicleClass = payload["vehicle_class"] as? String {
+                let pickupAddress = payload["pickup_address"] as? String
+                let dropoffAddress = payload["dropoff_address"] as? String
+                let fareIqd = (payload["fare_iqd"] as? NSNumber)?.intValue
+                let distanceM = (payload["distance_m"] as? NSNumber)?.intValue ?? 0
+                let vipLevel = (payload["vip_level"] as? NSNumber)?.intValue ?? 0
+                let expiresInSec = (payload["expires_in_sec"] as? NSNumber)?.intValue ?? 0
+                eventContinuation?.yield(.rideOffer(
+                    tripId: tripId,
+                    pickupLat: pickupLat,
+                    pickupLng: pickupLng,
+                    pickupAddress: pickupAddress,
+                    dropoffAddress: dropoffAddress,
+                    vehicleClass: vehicleClass,
+                    fareIqd: fareIqd,
+                    distanceM: distanceM,
+                    vipLevel: vipLevel,
+                    expiresInSec: expiresInSec
+                ))
+            }
+        case "ride_taken":
+            if let tripId = payload["trip_id"] as? String,
+               let takenBy = payload["taken_by"] as? String {
+                eventContinuation?.yield(.rideTaken(tripId: tripId, takenBy: takenBy))
+            }
         default:
             break
         }
@@ -385,6 +415,37 @@ public actor PhoenixWebSocketClient {
         return String(refCounter)
     }
 
+    /// Subscribes to the captain broadcast topic (`captain:<cid>`) to receive real-time
+    /// ride offers (`ride_offer`) and ride-taken notifications (`ride_taken`)
+    /// published by `H3DispatchService`. This is separate from `watchTrip` which
+    /// subscribes to `realtime:yabah-trip:<tripId>` for postgres_changes on a specific trip.
+    public func watchCaptain(captainId: String) -> AsyncStream<PhoenixRealtimeEvent> {
+        stopInternal()
+        eventContinuation?.finish()
+        eventContinuation = nil
+
+        streamGeneration &+= 1
+        let gen = streamGeneration
+        isStopped = false
+        activeTopic = "captain:\(captainId)"
+        activeCaptainId = captainId
+        activeTripId = nil
+        reconnectAttempt = 0
+        authRejectionCount = 0
+        unansweredHeartbeats = 0
+        pendingHeartbeatRefs.removeAll()
+
+        let stream = AsyncStream<PhoenixRealtimeEvent> { continuation in
+            self.eventContinuation = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.stopIfCurrent(generation: gen) }
+            }
+        }
+
+        Task { await connect() }
+        return stream
+    }
+
     private func buildJoinMessage(
         topic: String,
         tripId: String,
@@ -392,11 +453,16 @@ public actor PhoenixWebSocketClient {
         accessToken: String,
         ref: String
     ) -> String {
-        var changes: [[String: String]] = [
-            ["event": "UPDATE", "schema": "public", "table": "trips", "filter": "id=eq.\(tripId)"],
-            ["event": "INSERT", "schema": "public", "table": "trip_events", "filter": "trip_id=eq.\(tripId)"],
-            ["event": "*", "schema": "public", "table": "trip_destination_changes", "filter": "trip_id=eq.\(tripId)"]
-        ]
+        // For captain broadcast topics (e.g. captain:<cid>), tripId may be empty.
+        // postgres_changes bindings are omitted; broadcast is still enabled.
+        var changes: [[String: String]] = []
+        if !tripId.isEmpty {
+            changes = [
+                ["event": "UPDATE", "schema": "public", "table": "trips", "filter": "id=eq.\(tripId)"],
+                ["event": "INSERT", "schema": "public", "table": "trip_events", "filter": "trip_id=eq.\(tripId)"],
+                ["event": "*", "schema": "public", "table": "trip_destination_changes", "filter": "trip_id=eq.\(tripId)"]
+            ]
+        }
         if let captainId, !captainId.isEmpty {
             changes.append([
                 "event": "*",
@@ -524,18 +590,17 @@ public actor TripChatRealtimeClient {
     private func connect() async {
         guard !isStopped,
               let topic = activeTopic,
-              let tripId = activeTripId,
               let wsURL = config.realtimeWebSocketURL else {
             return
         }
+        let tripId = activeTripId ?? ""
         guard let accessToken = await authInterceptor.validAccessToken() else {
             guard !isStopped else { return }
             scheduleReconnect()
             return
         }
         guard !isStopped,
-              activeTopic == topic,
-              activeTripId == tripId else {
+              activeTopic == topic else {
             return
         }
 
