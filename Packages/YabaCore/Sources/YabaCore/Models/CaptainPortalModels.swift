@@ -819,7 +819,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         paymentMethod: String = "cash",
         requestedAtIso: String? = nil,
         expiresAtIso: String? = nil,
-        tripMode: TripBookingMode = .standard,
+        tripMode: TripBookingMode = .oneWay,
         stopAreas: [String] = [],
         passengerDisplayName: String = "راكب يابه",
         pickupGateLabel: String? = nil,
