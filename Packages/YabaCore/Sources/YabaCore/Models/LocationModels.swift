@@ -280,12 +280,14 @@ public struct GeoResolveResponse: Decodable, Sendable, Equatable {
     public let serviceAvailable: Bool
     public let outsideIraq: Bool
     public let messageAr: String?
+    public let messageEn: String?
 
     enum CodingKeys: String, CodingKey {
         case governorate
         case serviceAvailable = "service_available"
         case outsideIraq = "outside_iraq"
         case messageAr = "message_ar"
+        case messageEn = "message_en"
     }
 
     public init(from decoder: Decoder) throws {
@@ -294,5 +296,6 @@ public struct GeoResolveResponse: Decodable, Sendable, Equatable {
         self.serviceAvailable = c.decodeFlexibleBoolIfPresent(forKey: .serviceAvailable) ?? false
         self.outsideIraq = c.decodeFlexibleBoolIfPresent(forKey: .outsideIraq) ?? false
         self.messageAr = c.decodeNonBlankStringIfPresent(forKey: .messageAr)
+        self.messageEn = c.decodeNonBlankStringIfPresent(forKey: .messageEn)
     }
 }

@@ -970,11 +970,19 @@ struct PassengerHomeView: View {
             }
             return language.tr("خارج نطاق الخدمة", "Outside service area")
         }()
-        let subtitleText = resolvedGeoStatus?.messageAr
-            ?? outsideServiceAreaMessage(
-                govNameAr: govName,
-                outsideIraq: resolvedGeoStatus?.outsideIraq ?? (govName == nil)
-            )
+        let subtitleText: String = {
+            if language == .english {
+                if let en = resolvedGeoStatus?.messageEn, !en.isEmpty {
+                    return en
+                }
+                return "YABA service is not currently available in your governorate. We look forward to serving you soon."
+            }
+            return resolvedGeoStatus?.messageAr
+                ?? outsideServiceAreaMessage(
+                    govNameAr: govName,
+                    outsideIraq: resolvedGeoStatus?.outsideIraq ?? (govName == nil)
+                )
+        }()
 
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "location.slash.fill")
