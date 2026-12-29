@@ -71,13 +71,15 @@ public struct YabaConfig: Sendable {
         components.scheme = "https"
         if let plistURL = configuredInfoPlistHTTPSURL(forKey: "YABA_API_BASE_URL"),
            let host = plistURL.host?.lowercased(),
-           !host.contains("api-dev."),
+           (environment == .dev || !host.contains("api-dev.")),
            !host.contains("localhost"),
            !host.contains("127.0.0.1") {
             return plistURL
         }
         switch environment {
-        case .dev, .prod:
+        case .dev:
+            components.host = "api-dev.yaba.taxi"
+        case .prod:
             components.host = "api.yaba.taxi"
         }
         return components.url ?? URL(fileURLWithPath: "/")

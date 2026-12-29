@@ -340,9 +340,6 @@ public final class ApiClient: Sendable {
         contentType: String = "image/jpeg",
         upsert: Bool = true
     ) async throws -> String {
-        guard !config.publishableKey.isEmpty else {
-            throw ApiError.invalidConfiguration
-        }
         guard let cleanBucket = Self.sanitizedStoragePath(bucket, allowSlashes: false),
               let cleanObject = Self.sanitizedStoragePath(objectPath, allowSlashes: true) else {
             throw ApiError.invalidURL
@@ -400,10 +397,6 @@ public final class ApiClient: Sendable {
         requireUserToken: Bool = true,
         includeTrustedDeviceHeaders: Bool = true
     ) async throws -> ResponseBody {
-        guard !config.publishableKey.isEmpty else {
-            throw ApiError.invalidConfiguration
-        }
-
         let cleanPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: cleanPath, relativeTo: config.baseURL)?.absoluteURL else {
             throw ApiError.invalidURL
