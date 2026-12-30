@@ -878,6 +878,28 @@ private struct MedalInteractivePreviewSheet: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 8)
 
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(
+                                medal.isMaxed
+                                    ? language.tr("مكتمل 100% — أعلى مستوى", "100% Completed — Max Tier")
+                                    : language.tr("التقدم نحو المرحلة التالية", "Progress to Next Tier")
+                            )
+                            .font(YabaTypography.labelMediumBold)
+                            .foregroundColor(palette.onSurface)
+                            Spacer()
+                            Text("\(medal.currentValue) / \(medal.nextThreshold)")
+                                .font(YabaTypography.labelMediumBold)
+                                .yabaTabularNumerals()
+                                .foregroundColor(isDark ? YabaColors.sandBeige : Color(hex: 0x0E5F47))
+                        }
+                        ProgressView(value: min(1.0, max(0.0, medal.progressPct / 100.0)))
+                            .tint(Color(hex: 0x0E5F47))
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
+
                     if soundsEnabled {
                         Button {
                             YabaMedalSoundController.shared.playChime(for: medal.assetSlug, enabled: true)

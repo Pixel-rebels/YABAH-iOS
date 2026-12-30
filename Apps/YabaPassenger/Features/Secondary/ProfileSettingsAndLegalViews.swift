@@ -110,12 +110,8 @@ struct ProfileSettingsAndLegalView: View {
                     .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).fill(palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button).stroke(palette.outline, lineWidth: 1))
 
-                    // 3-Tile Quick Action Grid
+                    // Consolidated 2-Tile Quick Action Grid (Notifications · Rules)
                     HStack(spacing: 10) {
-                        quickTile(icon: "headphones", title: language.tr("الدعم", "Support")) {
-                            dismiss()
-                            onOpenSupport()
-                        }
                         quickTile(icon: "bell.fill", title: language.tr("الإشعارات", "Notifications")) {
                             dismiss()
                             onOpenNotifications()
@@ -330,11 +326,6 @@ struct ProfileSettingsAndLegalView: View {
                         Divider()
                         menuRow(title: language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
                             showRulesDialog = true
-                        }
-                        Divider()
-                        menuRow(title: language.tr("الدعم والتذاكر", "Support & Tickets")) {
-                            dismiss()
-                            onOpenSupport()
                         }
                         Divider()
                         menuRow(title: language.tr("حذف حسابي", "Delete my account"), tint: YabaColors.dangerRed) {

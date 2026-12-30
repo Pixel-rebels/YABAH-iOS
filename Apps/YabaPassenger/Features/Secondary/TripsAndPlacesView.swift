@@ -729,7 +729,9 @@ struct TripsAndPlacesView: View {
         scheduledRides = (try? await sched) ?? []
         savedPlaces = (try? await p) ?? []
         savedCommutes = (try? await c) ?? []
-        notifications = (try? await n) ?? []
+        let fetchedNotifs = (try? await n) ?? []
+        var seenNotifIds = Set<String>()
+        notifications = fetchedNotifs.filter { seenNotifIds.insert($0.id).inserted }
         tickets = (try? await s) ?? []
     }
 }

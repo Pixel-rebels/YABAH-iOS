@@ -2557,6 +2557,9 @@ struct PassengerHomeView: View {
             .buttonStyle(.plain)
         }
 
+        Divider()
+            .padding(.vertical, 2)
+
         // Bottom 2-Button Bar (`54pt`: "تعديل الموقع" + "تأكيد المسار", `YabaJourneyStepCards.kt:966-1004`)
         HStack(spacing: 10) {
             Button {

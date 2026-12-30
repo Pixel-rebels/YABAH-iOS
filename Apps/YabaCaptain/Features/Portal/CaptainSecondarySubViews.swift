@@ -211,9 +211,17 @@ struct CaptainNotificationsView: View {
                                 .foregroundColor(CaptainColors.textPrimary)
                         }
                     } else {
-                        ForEach(store.notifications) { item in
+                        let dedupedNotifs: [UserNotificationItem] = {
+                            var seen = Set<String>()
+                            return store.notifications.filter { seen.insert($0.id).inserted }
+                        }()
+                        ForEach(dedupedNotifs) { item in
+                            let isSupport = item.notificationType.contains("support")
+                            let isTrip = item.notificationType.contains("trip") || item.notificationType.contains("ride")
                             CaptainDarkCard(borderColor: item.isRead ? CaptainColors.cardBorder : CaptainColors.cream.opacity(0.6)) {
-                                HStack {
+                                HStack(spacing: 8) {
+                                    Image(systemName: isSupport ? "headphones.circle.fill" : (isTrip ? "car.fill" : "bell.fill"))
+                                        .foregroundColor(isSupport ? CaptainColors.cream : (isTrip ? CaptainColors.greenBright : YabaColors.historicGold))
                                     Text(item.titleAr)
                                         .font(YabaTypography.titleSmallExtraBold)
                                         .foregroundColor(CaptainColors.textPrimary)
