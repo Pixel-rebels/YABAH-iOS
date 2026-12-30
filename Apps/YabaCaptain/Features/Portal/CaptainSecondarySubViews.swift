@@ -211,7 +211,7 @@ struct CaptainNotificationsView: View {
                                 .foregroundColor(CaptainColors.textPrimary)
                         }
                     } else {
-                        let dedupedNotifs: [UserNotificationItem] = {
+                        let dedupedNotifs: [CaptainNotificationItem] = {
                             var seen = Set<String>()
                             return store.notifications.filter { seen.insert($0.id).inserted }
                         }()
