@@ -1,4 +1,5 @@
 import AudioToolbox
+import PhotosUI
 import SwiftUI
 import UIKit
 import YabaCore
@@ -26,6 +27,11 @@ struct ProfileSettingsAndLegalView: View {
     @State private var showDeleteDialog = false
     @State private var showLogoutConfirmation = false
 
+    @State private var selectedAvatarItem: PhotosPickerItem?
+    @State private var isAvatarBusy = false
+    @State private var avatarStatusMessage: String?
+    @State private var avatarStatusIsError = false
+
     var body: some View {
         let session = sessionStore.currentSession
 
@@ -43,14 +49,59 @@ struct ProfileSettingsAndLegalView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
-                            Circle()
-                                .fill(palette.accentBg)
-                                .frame(width: 54, height: 54)
-                                .overlay(
-                                    Text(avatarInitial)
-                                        .font(YabaTypography.titleLargeExtraBold)
-                                        .foregroundColor(YabaColors.turquoiseDeep)
-                                )
+                            PhotosPicker(selection: $selectedAvatarItem, matching: .images) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    Group {
+                                        if let urlStr = sessionStore.passengerAvatarUrl,
+                                           let url = URL(string: urlStr) {
+                                            AsyncImage(url: url) { phase in
+                                                switch phase {
+                                                case .success(let img):
+                                                    img.resizable().scaledToFill()
+                                                default:
+                                                    Circle()
+                                                        .fill(palette.accentBg)
+                                                        .overlay(
+                                                            Text(avatarInitial)
+                                                                .font(YabaTypography.titleLargeExtraBold)
+                                                                .foregroundColor(YabaColors.turquoiseDeep)
+                                                        )
+                                                }
+                                            }
+                                        } else {
+                                            Circle()
+                                                .fill(palette.accentBg)
+                                                .overlay(
+                                                    Text(avatarInitial)
+                                                        .font(YabaTypography.titleLargeExtraBold)
+                                                        .foregroundColor(YabaColors.turquoiseDeep)
+                                                )
+                                        }
+                                    }
+                                    .frame(width: 58, height: 58)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(palette.accentBorder.opacity(0.45), lineWidth: 1.5))
+                                    .overlay {
+                                        if isAvatarBusy {
+                                            ZStack {
+                                                Circle().fill(Color.black.opacity(0.45))
+                                                ProgressView().tint(.white)
+                                            }
+                                        }
+                                    }
+
+                                    Circle()
+                                        .fill(YabaColors.baghdadGreen)
+                                        .frame(width: 22, height: 22)
+                                        .overlay(
+                                            Image(systemName: "camera.fill")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundColor(.white)
+                                        )
+                                        .overlay(Circle().stroke(palette.surface, lineWidth: 1.5))
+                                }
+                            }
+                            .disabled(isAvatarBusy)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(safeName)
@@ -70,6 +121,53 @@ struct ProfileSettingsAndLegalView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
                                 .background(Capsule().fill(isActive ? YabaColors.successSurface : YabaColors.dangerSurface))
+                        }
+
+                        // Optional Avatar Upload / Change / Remove Row (Cloudflare + Local 18+ Check)
+                        HStack(spacing: 8) {
+                            PhotosPicker(selection: $selectedAvatarItem, matching: .images) {
+                                Text(
+                                    sessionStore.passengerAvatarUrl == nil
+                                        ? language.tr("إضافة صورة شخصية", "Add profile photo")
+                                        : language.tr("تغيير الصورة الشخصية", "Change photo")
+                                )
+                                .font(YabaTypography.labelMediumBold)
+                                .foregroundColor(palette.accentText)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(palette.accentBg))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.accentBorder.opacity(0.4), lineWidth: 1))
+                            }
+                            .disabled(isAvatarBusy)
+
+                            if sessionStore.passengerAvatarUrl != nil {
+                                Button {
+                                    Task { await removeAvatar() }
+                                } label: {
+                                    Text(language.tr("حذف الصورة", "Remove"))
+                                        .font(YabaTypography.labelMediumBold)
+                                        .foregroundColor(YabaColors.dangerRed)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.dangerSurface))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isAvatarBusy)
+                            }
+                        }
+
+                        if let avatarStatusMessage, !avatarStatusMessage.isEmpty {
+                            Text(avatarStatusMessage)
+                                .font(YabaTypography.bodySmallBold)
+                                .foregroundColor(avatarStatusIsError ? YabaColors.dangerRed : YabaColors.baghdadGreenDeep)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(avatarStatusIsError ? YabaColors.dangerSurface : YabaColors.successSurface)
+                                )
                         }
 
                         let verified = phoneStatus?.phoneVerified ?? (session?.isPhoneVerified ?? false)
@@ -358,11 +456,16 @@ struct ProfileSettingsAndLegalView: View {
                 }
             }
             .task {
+                await sessionStore.refreshMyAvatar()
                 phoneStatus = try? await sessionStore.apiClient.fetchPhoneVerificationStatus()
                 linkPhoneInput = session?.phoneE164 ?? ""
                 if let uid = session?.userId {
                     favoriteCaptains = (try? await sessionStore.apiClient.fetchFavoriteCaptains(passengerId: uid)) ?? []
                 }
+            }
+            .onChange(of: selectedAvatarItem) { newItem in
+                guard let newItem else { return }
+                Task { await uploadPickedAvatar(newItem) }
             }
             .sheet(isPresented: $showPrivacyDialog) {
                 PrivacyAndTermsSheet()
@@ -481,6 +584,66 @@ struct ProfileSettingsAndLegalView: View {
             linkError = apiError.localizedMessage(for: language)
         } catch {
             linkError = ApiError.networkUnavailable.localizedMessage(for: language)
+        }
+    }
+
+    private static func normalizeAvatarJpeg(from rawData: Data) -> Data? {
+        guard let image = UIImage(data: rawData) else { return nil }
+        let maxSide: CGFloat = 1200
+        let size = image.size
+        let ratio = min(1.0, maxSide / max(size.width, size.height))
+        let targetSize = CGSize(width: floor(size.width * ratio), height: floor(size.height * ratio))
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        return resized.jpegData(compressionQuality: 0.88)
+    }
+
+    @MainActor
+    private func uploadPickedAvatar(_ item: PhotosPickerItem) async {
+        defer { selectedAvatarItem = nil }
+        isAvatarBusy = true
+        avatarStatusMessage = language.tr("جاري رفع وفحص الصورة عبر بوابة الأمان...", "Uploading & scanning photo securely...")
+        avatarStatusIsError = false
+        defer { isAvatarBusy = false }
+
+        guard let rawData = try? await item.loadTransferable(type: Data.self),
+              let jpegData = Self.normalizeAvatarJpeg(from: rawData),
+              !jpegData.isEmpty else {
+            avatarStatusMessage = language.tr("تعذر قراءة ملف الصورة. اختر صورة JPG أو PNG واضحة.", "Could not read photo. Please select a valid image.")
+            avatarStatusIsError = true
+            return
+        }
+
+        let outcome = await sessionStore.apiClient.uploadMyAvatar(jpegData: jpegData)
+        if outcome.ok {
+            sessionStore.passengerAvatarPath = outcome.avatarPath
+            sessionStore.passengerAvatarUrl = outcome.avatarUrl
+            avatarStatusMessage = outcome.messageAr
+            avatarStatusIsError = false
+        } else {
+            avatarStatusMessage = outcome.messageAr
+            avatarStatusIsError = true
+        }
+    }
+
+    @MainActor
+    private func removeAvatar() async {
+        isAvatarBusy = true
+        avatarStatusMessage = nil
+        avatarStatusIsError = false
+        defer { isAvatarBusy = false }
+
+        let outcome = await sessionStore.apiClient.deleteMyAvatar()
+        if outcome.ok {
+            sessionStore.passengerAvatarPath = nil
+            sessionStore.passengerAvatarUrl = nil
+            avatarStatusMessage = outcome.messageAr
+            avatarStatusIsError = false
+        } else {
+            avatarStatusMessage = outcome.messageAr
+            avatarStatusIsError = true
         }
     }
 }

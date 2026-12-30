@@ -30,6 +30,7 @@ struct YabaNavigationDrawerView: View {
     let followedTripsCount: Int
     let unreadNotificationsCount: Int
     let activeCityLabel: String?
+    var avatarUrl: String? = nil
     var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig()
     let onSelectRoute: (PassengerDestinationRoute) -> Void
     let onSignOut: () -> Void
@@ -75,17 +76,35 @@ struct YabaNavigationDrawerView: View {
                 }
 
                 HStack(spacing: 12) {
-                    Circle()
-                        .fill(YabaColors.sandBeige)
-                        .frame(width: YabaMetrics.Size.avatarRing, height: YabaMetrics.Size.avatarRing)
-                        .overlay(
-                            Circle().stroke(YabaColors.sandBeigeLight, lineWidth: 2)
-                        )
-                        .overlay(
-                            Text(initials)
-                                .font(YabaTypography.titleMediumExtraBold)
-                                .foregroundColor(YabaColors.baghdadGreenDeep)
-                        )
+                    Group {
+                        if let avatarUrl, let url = URL(string: avatarUrl) {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case .success(let img):
+                                    img.resizable().scaledToFill()
+                                default:
+                                    Circle()
+                                        .fill(YabaColors.sandBeige)
+                                        .overlay(
+                                            Text(initials)
+                                                .font(YabaTypography.titleMediumExtraBold)
+                                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                        )
+                                }
+                            }
+                        } else {
+                            Circle()
+                                .fill(YabaColors.sandBeige)
+                                .overlay(
+                                    Text(initials)
+                                        .font(YabaTypography.titleMediumExtraBold)
+                                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                                )
+                        }
+                    }
+                    .frame(width: YabaMetrics.Size.avatarRing, height: YabaMetrics.Size.avatarRing)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(YabaColors.sandBeigeLight, lineWidth: 2))
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)

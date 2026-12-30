@@ -463,6 +463,7 @@ struct PassengerHomeView: View {
                         followedTripsCount: followedFamilyTrips.count,
                         unreadNotificationsCount: unreadNotificationsCount,
                         activeCityLabel: displayedGovernorateNameAr,
+                        avatarUrl: sessionStore.passengerAvatarUrl,
                         uiFeatures: uiFeatures,
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -491,6 +492,7 @@ struct PassengerHomeView: View {
             locationManager.requestPermissionAndStart()
             snapToFirstGpsIfNeeded()
             await refreshMobileUiFeatures()
+            await sessionStore.refreshMyAvatar()
             await bootstrapInitialData()
         }
         .onChange(of: isDrawerOpen) { opened in

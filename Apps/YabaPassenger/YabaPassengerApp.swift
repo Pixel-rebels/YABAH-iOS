@@ -309,6 +309,8 @@ final class PassengerSessionStore: ObservableObject {
     @Published var broadcastBannerDismissed: Bool = false
     @Published var smartUpdatePolicy: SmartUpdatePolicyState?
     @Published var showCompleteProfileSheet: Bool = false
+    @Published var passengerAvatarPath: String? = nil
+    @Published var passengerAvatarUrl: String? = nil
 
     @Published var interactiveSoundsEnabled: Bool {
         didSet { UserDefaults.standard.set(interactiveSoundsEnabled, forKey: "yaba_interactive_sounds") }
@@ -341,6 +343,18 @@ final class PassengerSessionStore: ObservableObject {
     var shouldShowInTripMaintenanceBanner: Bool {
         guard gateState != .restoring, let maint = maintenanceStatus else { return false }
         return maint.isActive && hasProtectedActiveTrip && !dismissedInTripMaintenanceBanner
+    }
+
+    func refreshMyAvatar() async {
+        guard currentSession != nil else {
+            passengerAvatarPath = nil
+            passengerAvatarUrl = nil
+            return
+        }
+        if let snap = await apiClient.fetchMyAvatar() {
+            passengerAvatarPath = snap.avatarPath
+            passengerAvatarUrl = snap.avatarUrl
+        }
     }
 
     init() {
