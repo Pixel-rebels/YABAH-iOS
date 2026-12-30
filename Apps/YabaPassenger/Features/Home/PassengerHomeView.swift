@@ -144,6 +144,7 @@ struct PassengerHomeView: View {
     @State private var enforcement: EnforcementStatusSnapshot = EnforcementStatusSnapshot()
     @State private var vipStatus: UserVipStatus = UserVipStatus(role: "passenger")
     @State private var copiedVipReferralToast: String? = nil
+    @State private var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig.loadCached(role: "passenger")
 
     // Route & Fare Quote State
     @State private var routePayload: VerifiedRoutePayload? = nil
@@ -319,10 +320,10 @@ struct PassengerHomeView: View {
                             banner: sessionStore.broadcastBanner,
                             onAction: { route in
                                 let r = route.lowercased()
-                                if r.contains("vip") { presentedRoute = .vipHub }
-                                else if r.contains("wallet") { presentedRoute = .wallet }
-                                else if r.contains("promo") { presentedRoute = .promos }
-                                else if r.contains("support") { presentedRoute = .support }
+                                if r.contains("vip") { openSheetRoute(.vipHub) }
+                                else if r.contains("wallet") { openSheetRoute(.wallet) }
+                                else if r.contains("promo") { openSheetRoute(.promos) }
+                                else if r.contains("support") { openSheetRoute(.support) }
                             },
                             onDismiss: { sessionStore.dismissBroadcastBanner() }
                         )
@@ -462,6 +463,7 @@ struct PassengerHomeView: View {
                         followedTripsCount: followedFamilyTrips.count,
                         unreadNotificationsCount: unreadNotificationsCount,
                         activeCityLabel: displayedGovernorateNameAr,
+                        uiFeatures: uiFeatures,
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -488,7 +490,13 @@ struct PassengerHomeView: View {
         .task {
             locationManager.requestPermissionAndStart()
             snapToFirstGpsIfNeeded()
+            await refreshMobileUiFeatures()
             await bootstrapInitialData()
+        }
+        .onChange(of: isDrawerOpen) { opened in
+            if opened {
+                Task { await refreshMobileUiFeatures() }
+            }
         }
         .onChange(of: locationManager.locationRevision) { _ in
             snapToFirstGpsIfNeeded()
@@ -529,7 +537,10 @@ struct PassengerHomeView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 syncRealtimeSubscription()
-                Task { await periodicRefreshTick() }
+                Task {
+                    await refreshMobileUiFeatures()
+                    await periodicRefreshTick()
+                }
             }
         }
         .task {
@@ -3046,6 +3057,7 @@ struct PassengerHomeView: View {
         .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
 
         // VIP Level Upgrade Hint & Captain Recruitment CTA (`VIP 1–10`)
+        if uiFeatures.vipCenterEnabled {
         VStack(alignment: .leading, spacing: 8) {
             let effectiveVipLevel = fareQuote?.vipLevel ?? vipStatus.currentLevel
             let nextLevelNum = min(10, effectiveVipLevel + 1)
@@ -3109,6 +3121,7 @@ struct PassengerHomeView: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14).fill(YabaColors.mintSoft))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(YabaColors.baghdadGreen.opacity(0.20), lineWidth: 1))
+        }
 
         YabaPrimaryButton(
             language.tr("متابعة للدفع", "Continue to payment"),
@@ -3241,22 +3254,24 @@ struct PassengerHomeView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button {
-                        selectedPayment = .wallet
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "wallet.pass.fill")
-                                .font(.system(size: 12, weight: .bold))
-                            Text(language.tr("المحفظة", "Wallet"))
-                                .font(YabaTypography.labelSmallExtraBold)
+                    if uiFeatures.walletEnabled {
+                        Button {
+                            selectedPayment = .wallet
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "wallet.pass.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(language.tr("المحفظة", "Wallet"))
+                                    .font(YabaTypography.labelSmallExtraBold)
+                            }
+                            .foregroundColor(selectedPayment == .wallet ? YabaColors.pureWhite : palette.onSurface)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.surfaceElevated))
+                            .overlay(Capsule().stroke(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
                         }
-                        .foregroundColor(selectedPayment == .wallet ? YabaColors.pureWhite : palette.onSurface)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.surfaceElevated))
-                        .overlay(Capsule().stroke(selectedPayment == .wallet ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -3335,42 +3350,44 @@ struct PassengerHomeView: View {
         )
 
         // Promo Code Row (`WarmIvory` 14pt card matching `YabaJourneyStepCards.kt:1674-1711`)
-        Button {
-            openSheetRoute(.promos)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "tag.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(YabaColors.historicGold)
-                Text(
-                    activePromoCode.isEmpty
-                        ? language.tr("لديك رمز خصم؟ أضفه هنا", "Have a promo code? Add it")
-                        : language.tr(
-                            "كود الخصم: \(activePromoCode) (- \(promoDiscountIqd) د.ع)",
-                            "Promo: \(activePromoCode) (-\(promoDiscountIqd) IQD)",
-                            "کۆدی داشکاندن: \(activePromoCode) (- \(promoDiscountIqd) د.ع)"
-                        )
+        if uiFeatures.offersEnabled {
+            Button {
+                openSheetRoute(.promos)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "tag.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(YabaColors.historicGold)
+                    Text(
+                        activePromoCode.isEmpty
+                            ? language.tr("لديك رمز خصم؟ أضفه هنا", "Have a promo code? Add it")
+                            : language.tr(
+                                "كود الخصم: \(activePromoCode) (- \(promoDiscountIqd) د.ع)",
+                                "Promo: \(activePromoCode) (-\(promoDiscountIqd) IQD)",
+                                "کۆدی داشکاندن: \(activePromoCode) (- \(promoDiscountIqd) د.ع)"
+                            )
+                    )
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(activePromoCode.isEmpty ? palette.onSurface : palette.accentText)
+                    .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(palette.onSurfaceVariant)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                        .fill(palette.subtleBg)
                 )
-                .font(YabaTypography.labelLargeBold)
-                .foregroundColor(activePromoCode.isEmpty ? palette.onSurface : palette.accentText)
-                .lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(palette.onSurfaceVariant)
+                .overlay(
+                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                        .stroke(palette.outline, lineWidth: 1)
+                )
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .fill(palette.subtleBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .stroke(palette.outline, lineWidth: 1)
-            )
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
 
         if let bookingError {
             Text(bookingError)
@@ -5178,7 +5195,36 @@ struct PassengerHomeView: View {
         passengerNote = ""
     }
 
+    @MainActor
+    private func refreshMobileUiFeatures() async {
+        guard let remote = await sessionStore.apiClient.fetchMobileUiFeatures(role: "passenger") else {
+            return
+        }
+        uiFeatures = remote
+        if !remote.walletEnabled {
+            if selectedPayment == .wallet {
+                selectedPayment = .cash
+            }
+            if presentedRoute == .wallet {
+                presentedRoute = nil
+            }
+        }
+        if !remote.vipCenterEnabled && presentedRoute == .vipHub {
+            presentedRoute = nil
+        }
+        if !remote.offersEnabled {
+            activePromoCode = ""
+            promoDiscountIqd = 0
+            if presentedRoute == .promos {
+                presentedRoute = nil
+            }
+        }
+    }
+
     private func openSheetRoute(_ route: PassengerDestinationRoute) {
+        if route == .wallet && !uiFeatures.walletEnabled { return }
+        if route == .vipHub && !uiFeatures.vipCenterEnabled { return }
+        if route == .promos && !uiFeatures.offersEnabled { return }
         activeSearchSheet = nil
         showScheduleRideSheet = false
         showAppealSheet = false

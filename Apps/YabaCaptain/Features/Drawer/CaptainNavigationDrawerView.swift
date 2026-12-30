@@ -15,16 +15,23 @@ struct CaptainNavigationDrawerView: View {
         var id: String { destination.rawValue }
     }
 
-    private let items: [DrawerItem] = [
-        DrawerItem(destination: .homeRadar, titleAr: "رادار القيادة المباشر", titleEn: "Live Captain Radar", icon: "dot.radiowaves.left.and.right"),
-        DrawerItem(destination: .earnings, titleAr: "الأرباح والمحفظة", titleEn: "Earnings & Wallet", icon: "wallet.pass.fill"),
-        DrawerItem(destination: .tripHistory, titleAr: "سجل الرحلات", titleEn: "Trip History", icon: "clock.arrow.circlepath"),
-        DrawerItem(destination: .portalAndDocs, titleAr: "بوابة الكابتن والوثائق والاشتراك", titleEn: "Captain Portal, Docs & Plan", icon: "doc.text.fill"),
-        DrawerItem(destination: .subscriptions, titleAr: "الاشتراك الشهري", titleEn: "Monthly Subscription", icon: "creditcard.fill"),
-        DrawerItem(destination: .challengesAndDemand, titleAr: "التحديات ومناطق الطلب", titleEn: "Challenges & Demand Zones", icon: "chart.line.uptrend.xyaxis"),
-        DrawerItem(destination: .medals, titleAr: "ميداليات وأوسمة يابه", titleEn: "YABA Medals", icon: "medal.fill"),
-        DrawerItem(destination: .profileAndSettings, titleAr: "ملفي والإعدادات", titleEn: "Profile & Settings", icon: "gearshape.fill")
-    ]
+    private var items: [DrawerItem] {
+        [
+            DrawerItem(destination: .homeRadar, titleAr: "رادار القيادة المباشر", titleEn: "Live Captain Radar", icon: "dot.radiowaves.left.and.right"),
+            DrawerItem(
+                destination: .earnings,
+                titleAr: store.uiFeatures.walletEnabled ? "الأرباح والمحفظة" : "الأرباح والإحصائيات",
+                titleEn: store.uiFeatures.walletEnabled ? "Earnings & Wallet" : "Earnings & Stats",
+                icon: store.uiFeatures.walletEnabled ? "wallet.pass.fill" : "chart.bar.fill"
+            ),
+            DrawerItem(destination: .tripHistory, titleAr: "سجل الرحلات", titleEn: "Trip History", icon: "clock.arrow.circlepath"),
+            DrawerItem(destination: .portalAndDocs, titleAr: "بوابة الكابتن والوثائق والاشتراك", titleEn: "Captain Portal, Docs & Plan", icon: "doc.text.fill"),
+            DrawerItem(destination: .subscriptions, titleAr: "الاشتراك الشهري", titleEn: "Monthly Subscription", icon: "creditcard.fill"),
+            DrawerItem(destination: .challengesAndDemand, titleAr: "التحديات ومناطق الطلب", titleEn: "Challenges & Demand Zones", icon: "chart.line.uptrend.xyaxis"),
+            DrawerItem(destination: .medals, titleAr: "ميداليات وأوسمة يابه", titleEn: "YABA Medals", icon: "medal.fill"),
+            DrawerItem(destination: .profileAndSettings, titleAr: "ملفي والإعدادات", titleEn: "Profile & Settings", icon: "gearshape.fill")
+        ]
+    }
 
     var body: some View {
         let captainName = store.profileStatus?.fullName
@@ -130,23 +137,28 @@ struct CaptainNavigationDrawerView: View {
                     border: CaptainColors.cardBorder
                 )
                 Spacer()
-                Button {
-                    store.isDrawerOpen = false
-                    store.showVipHubSheet = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "crown.fill")
-                            .foregroundColor(Color(hex: 0xF5D061))
-                        Text(language.tr("VIP والأوسمة", "VIP & Medals"))
-                            .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(CaptainColors.textPrimary)
+                if store.uiFeatures.vipCenterEnabled {
+                    Button {
+                        store.isDrawerOpen = false
+                        store.showVipHubSheet = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "crown.fill")
+                                .foregroundColor(Color(hex: 0xF5D061))
+                            Text(language.tr("VIP والأوسمة", "VIP & Medals"))
+                                .font(YabaTypography.labelSmallBold)
+                                .foregroundColor(CaptainColors.textPrimary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(CaptainColors.surfaceElevated))
+                        .overlay(Capsule().stroke(Color(hex: 0xF5D061).opacity(0.45), lineWidth: 1))
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(CaptainColors.surfaceElevated))
-                    .overlay(Capsule().stroke(Color(hex: 0xF5D061).opacity(0.45), lineWidth: 1))
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+            }
+            .task {
+                await store.refreshMobileUiFeatures()
             }
 
             // Bottom Actions (Red-bordered Sign Out + Close Menu)

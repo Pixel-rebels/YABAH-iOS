@@ -191,6 +191,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var activePickerDocType: String?
     @Published var showOnboardingWizardSheet: Bool = false
     @Published var showVipHubSheet: Bool = false
+    @Published var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig.loadCached(role: "captain")
     @Published var pendingNewCaptainOnboarding: Bool = false
     @Published var isLoadingDocuments: Bool = false
     @Published var isSavingProfile: Bool = false
@@ -511,9 +512,10 @@ final class CaptainStore: NSObject, ObservableObject {
         async let notifCountTask: () = refreshUnreadNotificationsCount()
         async let tierTask: () = refreshTierStatus()
         async let vipTask: () = refreshVipStatus()
+        async let uiFeatTask: () = refreshMobileUiFeatures()
         async let summaryTask: () = loadFinancialSummary()
         async let enforcementTask: () = loadEnforcementAndViolations()
-        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, vipTask, summaryTask, enforcementTask)
+        _ = await (statusTask, classesTask, tripTask, notifCountTask, tierTask, vipTask, uiFeatTask, summaryTask, enforcementTask)
         if isOnline {
             await loadDemandHotspots()
         }
@@ -522,6 +524,19 @@ final class CaptainStore: NSObject, ObservableObject {
     func refreshVipStatus() async {
         if let fetched = try? await apiClient.fetchVipStatus(role: "captain") {
             vipStatus = fetched
+        }
+    }
+
+    func refreshMobileUiFeatures() async {
+        guard let remote = await apiClient.fetchMobileUiFeatures(role: "captain") else {
+            return
+        }
+        uiFeatures = remote
+        if !remote.vipCenterEnabled && showVipHubSheet {
+            showVipHubSheet = false
+        }
+        if !remote.walletEnabled && activeDestination == .wallet {
+            activeDestination = .homeRadar
         }
     }
 
@@ -2015,7 +2030,9 @@ final class CaptainStore: NSObject, ObservableObject {
     func handleBroadcastRoute(_ route: String) {
         let normalized = route.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if normalized.contains("vip") {
-            showVipHubSheet = true
+            if uiFeatures.vipCenterEnabled {
+                showVipHubSheet = true
+            }
         } else if normalized.contains("sub") {
             activeDestination = .subscriptions
         } else if normalized.contains("earn") {
@@ -2026,6 +2043,7 @@ final class CaptainStore: NSObject, ObservableObject {
     }
 
     func refreshWebsiteParityConfigs(captainId: String) async {
+        await refreshMobileUiFeatures()
         if let banner = await apiClient.fetchInAppBroadcastBanner(),
            banner.enabled,
            banner.matches(appTarget: "captain") {
@@ -2088,11 +2106,13 @@ final class CaptainStore: NSObject, ObservableObject {
         if type.contains("sub") {
             activeDestination = .subscriptions
         } else if type.contains("vip") {
-            showVipHubSheet = true
+            if uiFeatures.vipCenterEnabled {
+                showVipHubSheet = true
+            }
         } else if type.contains("earn") || type.contains("payout") {
             activeDestination = .earnings
         } else if type.contains("wallet") {
-            activeDestination = .wallet
+            activeDestination = uiFeatures.walletEnabled ? .wallet : .earnings
         } else if type.contains("violat") || type.contains("enforce") {
             activeDestination = .violations
         } else if type.contains("support") || type.contains("doc") {

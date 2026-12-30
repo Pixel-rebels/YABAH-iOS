@@ -30,6 +30,7 @@ struct YabaNavigationDrawerView: View {
     let followedTripsCount: Int
     let unreadNotificationsCount: Int
     let activeCityLabel: String?
+    var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig()
     let onSelectRoute: (PassengerDestinationRoute) -> Void
     let onSignOut: () -> Void
 
@@ -180,25 +181,31 @@ struct YabaNavigationDrawerView: View {
                         onSelectRoute(.tripsAndPlaces)
                     }
 
-                    drawerItem(
-                        icon: "wallet.pass.fill",
-                        label: language.tr("المحفظة والرصيد", "Wallet & Balance")
-                    ) {
-                        onSelectRoute(.wallet)
+                    if uiFeatures.walletEnabled {
+                        drawerItem(
+                            icon: "wallet.pass.fill",
+                            label: language.tr("المحفظة والرصيد", "Wallet & Balance")
+                        ) {
+                            onSelectRoute(.wallet)
+                        }
                     }
 
-                    drawerItem(
-                        icon: "tag.fill",
-                        label: language.tr("العروض وأكواد الخصم", "Promos & VIP Discounts")
-                    ) {
-                        onSelectRoute(.promos)
+                    if uiFeatures.offersEnabled {
+                        drawerItem(
+                            icon: "tag.fill",
+                            label: language.tr("العروض وأكواد الخصم", "Promos & VIP Discounts")
+                        ) {
+                            onSelectRoute(.promos)
+                        }
                     }
 
-                    drawerItem(
-                        icon: "crown.fill",
-                        label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
-                    ) {
-                        onSelectRoute(.vipHub)
+                    if uiFeatures.vipCenterEnabled {
+                        drawerItem(
+                            icon: "crown.fill",
+                            label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
+                        ) {
+                            onSelectRoute(.vipHub)
+                        }
                     }
 
                     drawerItem(

@@ -264,7 +264,11 @@ struct YabaCaptainApp: App {
         case .profileAndSettings:
             CaptainProfileSettingsView()
         case .wallet:
-            CaptainWalletView()
+            if store.uiFeatures.walletEnabled {
+                CaptainWalletView()
+            } else {
+                CaptainHomeView()
+            }
         case .challengesAndDemand:
             CaptainChallengesAndDemandView()
         case .medals:

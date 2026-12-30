@@ -266,28 +266,30 @@ struct CaptainHomeView: View {
             .disabled(store.isTogglingOnline)
 
             // Balance Capsule (Left side in RTL)
-            Button {
-                store.activeDestination = .wallet
-            } label: {
-                Text(BaghdadPeriodClock.formatIqd(balanceIqd, language: language))
-                    .font(YabaTypography.titleSmallBold)
-                    .foregroundColor(CaptainColors.textPrimary)
-                    .yabaTabularNumerals()
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .background(
-                        ZStack {
-                            Capsule().fill(.ultraThinMaterial)
-                            Capsule().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
-                        }
-                    )
-                    .overlay(
-                        Capsule().stroke(
-                            LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
-                            lineWidth: 1.1
+            if store.uiFeatures.walletEnabled {
+                Button {
+                    store.activeDestination = .wallet
+                } label: {
+                    Text(BaghdadPeriodClock.formatIqd(balanceIqd, language: language))
+                        .font(YabaTypography.titleSmallBold)
+                        .foregroundColor(CaptainColors.textPrimary)
+                        .yabaTabularNumerals()
+                        .padding(.horizontal, 14)
+                        .frame(height: 46)
+                        .background(
+                            ZStack {
+                                Capsule().fill(.ultraThinMaterial)
+                                Capsule().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
+                            }
                         )
-                    )
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
+                        .overlay(
+                            Capsule().stroke(
+                                LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                lineWidth: 1.1
+                            )
+                        )
+                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
+                }
             }
         }
     }
@@ -996,20 +998,22 @@ struct CaptainHomeView: View {
                     .foregroundColor(CaptainColors.textPrimary)
                     .yabaTabularNumerals()
                     Spacer()
-                    Button {
-                        store.showVipHubSheet = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "crown.fill")
-                            Text("VIP \(store.vipStatus.currentLevel)")
+                    if store.uiFeatures.vipCenterEnabled {
+                        Button {
+                            store.showVipHubSheet = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "crown.fill")
+                                Text("VIP \(store.vipStatus.currentLevel)")
+                            }
+                            .font(YabaTypography.labelSmallExtraBold)
+                            .foregroundColor(Color(hex: 0x111111))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color(hex: 0xF5D061)))
                         }
-                        .font(YabaTypography.labelSmallExtraBold)
-                        .foregroundColor(Color(hex: 0x111111))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color(hex: 0xF5D061)))
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

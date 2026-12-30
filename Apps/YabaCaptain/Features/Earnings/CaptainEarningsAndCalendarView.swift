@@ -409,14 +409,16 @@ struct CaptainEarningsAndCalendarView: View {
                     Text(store.profileStatus?.subscriptionPlanNameAr ?? language.tr("الاشتراك الشهري لكابتن يابه", "YABA Captain Monthly Subscription"))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(CaptainColors.textPrimary)
-                    Text(
-                        language.tr(
-                            "رصيد المحفظة: \(BaghdadPeriodClock.formatIqd(s.wallet.balanceIqd, language: language))",
-                            "Wallet balance: \(BaghdadPeriodClock.formatIqd(s.wallet.balanceIqd, language: language))"
+                    if store.uiFeatures.walletEnabled {
+                        Text(
+                            language.tr(
+                                "رصيد المحفظة: \(BaghdadPeriodClock.formatIqd(s.wallet.balanceIqd, language: language))",
+                                "Wallet balance: \(BaghdadPeriodClock.formatIqd(s.wallet.balanceIqd, language: language))"
+                            )
                         )
-                    )
-                    .font(YabaTypography.bodyMedium)
-                    .foregroundColor(CaptainColors.textMuted)
+                        .font(YabaTypography.bodyMedium)
+                        .foregroundColor(CaptainColors.textMuted)
+                    }
                 }
                 Spacer()
                 Text(statusPillText)

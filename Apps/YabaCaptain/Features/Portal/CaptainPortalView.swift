@@ -437,24 +437,21 @@ struct CaptainPortalView: View {
                         .foregroundColor(CaptainColors.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    let serviceRows: [[(dest: CaptainHubDestination, icon: String, color: Color, ar: String, en: String, sub: String)]] = [
-                        [
-                            (.earnings, "chart.bar.fill", CaptainColors.greenBright, "الأرباح والإحصائيات", "Earnings & Stats", language.tr("الملخص والتقويم المالي", "Summary & Calendar")),
-                            (.tripHistory, "clock.arrow.circlepath", CaptainColors.cream, "سجل الرحلات", "Trip History", language.tr("تصفية وبحث كامل", "Filtered & full log"))
-                        ],
-                        [
-                            (.notifications, "bell.fill", CaptainColors.amberGold, "سجل الإشعارات", "Notifications", language.tr("كل التنبيهات والرسائل", "All alerts & updates")),
-                            (.wallet, "wallet.pass.fill", CaptainColors.cream, "المحفظة", "Wallet", BaghdadPeriodClock.formatIqd(profile.walletBalanceIqd, language: language))
-                        ],
-                        [
-                            (.subscriptions, "creditcard.fill", CaptainColors.cream, "الاشتراك", "Subscription", profile.subscriptionPlanNameAr),
-                            (.vehicleAndProfile, "car.fill", CaptainColors.cream, "المركبة وملفي", "Vehicle & Info", vehicle?.plateNumber ?? "—")
-                        ],
-                        [
-                            (.violations, "hammer.fill", CaptainColors.amberGold, "المخالفات", "Violations", language.tr("الانضباط والاعتراض", "Compliance & appeals")),
-                            (.support, "headphones", CaptainColors.greenBright, "الدعم الفني", "Support", language.tr("التذاكر والردود المباشرة", "Tickets & replies"))
-                        ]
-                    ]
+                    let allTiles: [(dest: CaptainHubDestination, icon: String, color: Color, ar: String, en: String, sub: String)] = [
+                        (.earnings, "chart.bar.fill", CaptainColors.greenBright, "الأرباح والإحصائيات", "Earnings & Stats", language.tr("الملخص والتقويم المالي", "Summary & Calendar")),
+                        (.tripHistory, "clock.arrow.circlepath", CaptainColors.cream, "سجل الرحلات", "Trip History", language.tr("تصفية وبحث كامل", "Filtered & full log")),
+                        (.notifications, "bell.fill", CaptainColors.amberGold, "سجل الإشعارات", "Notifications", language.tr("كل التنبيهات والرسائل", "All alerts & updates")),
+                        (.wallet, "wallet.pass.fill", CaptainColors.cream, "المحفظة", "Wallet", BaghdadPeriodClock.formatIqd(profile.walletBalanceIqd, language: language)),
+                        (.subscriptions, "creditcard.fill", CaptainColors.cream, "الاشتراك", "Subscription", profile.subscriptionPlanNameAr),
+                        (.vehicleAndProfile, "car.fill", CaptainColors.cream, "المركبة وملفي", "Vehicle & Info", vehicle?.plateNumber ?? "—"),
+                        (.violations, "hammer.fill", CaptainColors.amberGold, "المخالفات", "Violations", language.tr("الانضباط والاعتراض", "Compliance & appeals")),
+                        (.support, "headphones", CaptainColors.greenBright, "الدعم الفني", "Support", language.tr("التذاكر والردود المباشرة", "Tickets & replies"))
+                    ].filter { tile in
+                        tile.dest != .wallet || store.uiFeatures.walletEnabled
+                    }
+                    let serviceRows: [[(dest: CaptainHubDestination, icon: String, color: Color, ar: String, en: String, sub: String)]] = stride(from: 0, to: allTiles.count, by: 2).map {
+                        Array(allTiles[$0..<min($0 + 2, allTiles.count)])
+                    }
 
                     ForEach(0..<serviceRows.count, id: \.self) { rowIndex in
                         HStack(spacing: 10) {
