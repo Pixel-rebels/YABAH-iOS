@@ -1090,7 +1090,7 @@ struct CaptainOnboardingWizardView: View {
         case .notUploaded: return language.tr("بانتظار الرفع", "Not uploaded")
         case .validating: return language.tr("جارٍ التحقق…", "Checking…")
         case .uploadingStorage: return language.tr("جارٍ رفع الملف…", "Uploading…")
-        case .registeringDatabase: return language.tr("جارٍ تسجيل المستند…", "Registering…")
+        case .registeringDatabase: return language.tr("جارٍ الفحص الأمني…", "Scanning…")
         case .verifying: return language.tr("جارٍ التأكيد…", "Confirming…")
         case .pendingReview: return language.tr("بانتظار المراجعة", "Pending review")
         case .approved: return language.tr("تم الاعتماد ✓", "Approved ✓")

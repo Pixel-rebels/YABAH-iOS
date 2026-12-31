@@ -85,6 +85,20 @@ public struct YabaConfig: Sendable {
         return components.url ?? URL(fileURLWithPath: "/")
     }
 
+    /// Cloudflare Worker secure document upload gateway (`uploads-dev.yaba.taxi` / `uploads.yaba.taxi`).
+    public var uploadGatewayBaseURL: URL {
+        if let plistURL = Self.configuredInfoPlistHTTPSURL(forKey: "YABA_UPLOAD_GATEWAY_URL"),
+           let host = plistURL.host?.lowercased(),
+           !host.contains("localhost"),
+           !host.contains("127.0.0.1") {
+            return plistURL
+        }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = environment == .dev ? "uploads-dev.yaba.taxi" : "uploads.yaba.taxi"
+        return components.url ?? URL(string: "https://uploads.yaba.taxi")!
+    }
+
     public static func defaultPublishableKey(for environment: YabaEnvironment) -> String {
         switch environment {
         case .dev, .prod:

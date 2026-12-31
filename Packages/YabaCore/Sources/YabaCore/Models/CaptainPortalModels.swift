@@ -2212,11 +2212,72 @@ public struct CaptainDocumentRequirement: Sendable, Equatable, Identifiable {
     public static let baghdadSchema: [CaptainDocumentRequirement] = CaptainDocumentContract.types
 }
 
-/// Native upload contract matching Android `CaptainDocumentContract.kt`, private Supabase `captain-documents` bucket & RLS policies.
+/// Native upload contract matching Android `CaptainDocumentContract.kt`, Migration 062 (7 official docs + 1 car photo),
+/// and the Cloudflare Worker secure upload pipeline (`uploads-dev.yaba.taxi` / `uploads.yaba.taxi`).
 public enum CaptainDocumentContract {
     public static let maxBytes: Int = 10 * 1024 * 1024
 
     public static let types: [CaptainDocumentRequirement] = [
+        CaptainDocumentRequirement(
+            docType: "national_id_front",
+            titleAr: "البطاقة الموحدة - الوجه",
+            titleEn: "Unified National ID (front)",
+            titleKu: "کارتی نیشتمانی - پێشەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: true
+        ),
+        CaptainDocumentRequirement(
+            docType: "national_id_back",
+            titleAr: "البطاقة الموحدة - الظهر",
+            titleEn: "Unified National ID (back)",
+            titleKu: "کارتی نیشتمانی - پشتەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "driver_license_front",
+            titleAr: "إجازة السوق - الوجه",
+            titleEn: "Driving licence (front)",
+            titleKu: "مۆڵەتی شۆفێری - پێشەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: true
+        ),
+        CaptainDocumentRequirement(
+            docType: "driver_license_back",
+            titleAr: "إجازة السوق - الظهر",
+            titleEn: "Driving licence (back)",
+            titleKu: "مۆڵەتی شۆفێری - پشتەوە",
+            isVehicle: false,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_registration",
+            titleAr: "سنوية السيارة - الوجه",
+            titleEn: "Vehicle registration (front)",
+            titleKu: "ساڵیانەی ئۆتۆمبێل - پێشەوە",
+            isVehicle: true,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: true
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_registration_back",
+            titleAr: "سنوية السيارة - الظهر",
+            titleEn: "Vehicle registration (back)",
+            titleKu: "ساڵیانەی ئۆتۆمبێل - پشتەوە",
+            isVehicle: true,
+            isRequired: true,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
         CaptainDocumentRequirement(
             docType: "captain_photo",
             titleAr: "الصورة الشخصية للكابتن",
@@ -2228,80 +2289,10 @@ public enum CaptainDocumentContract {
             showInPortalSummary: false
         ),
         CaptainDocumentRequirement(
-            docType: "national_id_front",
-            titleAr: "البطاقة الوطنية - الوجه",
-            titleEn: "National ID front",
-            titleKu: "کارتی نیشتمانی - پێشەوە",
-            isVehicle: false,
-            isRequired: true,
-            needsExpiry: true,
-            showInPortalSummary: true
-        ),
-        CaptainDocumentRequirement(
-            docType: "national_id_back",
-            titleAr: "البطاقة الوطنية - الظهر",
-            titleEn: "National ID back",
-            titleKu: "کارتی نیشتمانی - پشتەوە",
-            isVehicle: false,
-            isRequired: true,
-            needsExpiry: false,
-            showInPortalSummary: false
-        ),
-        CaptainDocumentRequirement(
-            docType: "driver_license_front",
-            titleAr: "إجازة السوق - الوجه",
-            titleEn: "Driving licence front",
-            titleKu: "مۆڵەتی شۆفێری - پێشەوە",
-            isVehicle: false,
-            isRequired: true,
-            needsExpiry: true,
-            showInPortalSummary: true
-        ),
-        CaptainDocumentRequirement(
-            docType: "driver_license_back",
-            titleAr: "إجازة السوق - الظهر",
-            titleEn: "Driving licence back",
-            titleKu: "مۆڵەتی شۆفێری - پشتەوە",
-            isVehicle: false,
-            isRequired: true,
-            needsExpiry: false,
-            showInPortalSummary: false
-        ),
-        CaptainDocumentRequirement(
-            docType: "vehicle_registration",
-            titleAr: "سنوية السيارة",
-            titleEn: "Vehicle registration",
-            titleKu: "ساڵیانەی ئۆتۆمبێل",
-            isVehicle: true,
-            isRequired: true,
-            needsExpiry: true,
-            showInPortalSummary: true
-        ),
-        CaptainDocumentRequirement(
-            docType: "vehicle_front",
-            titleAr: "صورة السيارة من الأمام",
-            titleEn: "Vehicle front photo",
-            titleKu: "وێنەی ئۆتۆمبێل لە پێشەوە",
-            isVehicle: true,
-            isRequired: true,
-            needsExpiry: false,
-            showInPortalSummary: false
-        ),
-        CaptainDocumentRequirement(
-            docType: "vehicle_back",
-            titleAr: "صورة السيارة من الخلف",
-            titleEn: "Vehicle rear photo",
-            titleKu: "وێنەی ئۆتۆمبێل لە پشتەوە",
-            isVehicle: true,
-            isRequired: true,
-            needsExpiry: false,
-            showInPortalSummary: false
-        ),
-        CaptainDocumentRequirement(
-            docType: "vehicle_side",
-            titleAr: "صورة السيارة من الجانب",
-            titleEn: "Vehicle side photo",
-            titleKu: "وێنەی ئۆتۆمبێل لە لاوە",
+            docType: "vehicle_photo_1",
+            titleAr: "صورة السيارة (صورة واضحة واحدة)",
+            titleEn: "Vehicle photo (1 clear photo)",
+            titleKu: "وێنەی ئۆتۆمبێل (یەک وێنەی ڕوون)",
             isVehicle: true,
             isRequired: true,
             needsExpiry: false,
@@ -2319,8 +2310,82 @@ public enum CaptainDocumentContract {
         )
     ]
 
+    /// Legacy and extra car-photo slots kept strictly for reading/re-uploading older records without breaking UI.
+    public static let legacyTypes: [CaptainDocumentRequirement] = [
+        CaptainDocumentRequirement(
+            docType: "vehicle_photo_2",
+            titleAr: "صورة شكل السيارة (2)",
+            titleEn: "Vehicle appearance photo (2)",
+            titleKu: "وێنەی ئۆتۆمبێل (2)",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_photo_3",
+            titleAr: "صورة شكل السيارة (3)",
+            titleEn: "Vehicle appearance photo (3)",
+            titleKu: "وێنەی ئۆتۆمبێل (3)",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_photo_4",
+            titleAr: "صورة شكل السيارة (4)",
+            titleEn: "Vehicle appearance photo (4)",
+            titleKu: "وێنەی ئۆتۆمبێل (4)",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_photo_5",
+            titleAr: "صورة شكل السيارة (5)",
+            titleEn: "Vehicle appearance photo (5)",
+            titleKu: "وێنەی ئۆتۆمبێل (5)",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_front",
+            titleAr: "صورة السيارة من الأمام",
+            titleEn: "Vehicle front photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە پێشەوە",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_back",
+            titleAr: "صورة السيارة من الخلف",
+            titleEn: "Vehicle rear photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە پشتەوە",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        ),
+        CaptainDocumentRequirement(
+            docType: "vehicle_side",
+            titleAr: "صورة السيارة من الجانب",
+            titleEn: "Vehicle side photo",
+            titleKu: "وێنەی ئۆتۆمبێل لە لاوە",
+            isVehicle: true,
+            isRequired: false,
+            needsExpiry: false,
+            showInPortalSummary: false
+        )
+    ]
+
     public static func definition(code: String) -> CaptainDocumentRequirement? {
-        types.first(where: { $0.codeMatches(code) })
+        types.first(where: { $0.codeMatches(code) }) ?? legacyTypes.first(where: { $0.codeMatches(code) })
     }
 
     public static func validExpiry(docType: String, expiresAt: String?, referenceDate: Date = Date()) -> Bool {

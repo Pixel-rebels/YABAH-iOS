@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -1070,81 +1071,173 @@ public extension ApiClient {
             vehicleId = nil
         }
 
-        let resolvedPath: String
-        if let retry = retryObjectPath,
-           CaptainDocumentContract.pathMatches(retry, captainId: session.userId, documentType: docType, vehicleId: vehicleId) {
-            resolvedPath = retry
-        } else if let fmt = detectedFormat,
-                  let builtPath = CaptainDocumentContract.objectPath(
-                      captainId: session.userId,
-                      documentType: docType,
-                      vehicleId: vehicleId,
-                      key: UUID().uuidString.lowercased(),
-                      ext: fmt.ext
-                  ) {
-            onStage?(.uploadingStorage)
-            resolvedPath = try await uploadStorageObject(
-                bucket: "captain-documents",
-                objectPath: builtPath,
-                data: data,
-                contentType: fmt.mime,
-                upsert: false
-            )
-            onStorageUploaded?(resolvedPath)
+        let gatewayBase = config.uploadGatewayBaseURL
+        let cleanExpires = expiresAt?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Secure upload pipeline via Cloudflare Worker + R2 quarantine + isolated ClamAV scanner
+        // (mirrors Android `uploadCaptainDocumentViaSecureGateway` 1:1).
+        struct GatewayInitBody: Encodable {
+            let document_type: String
+            let vehicle_id: String?
+            let expires_at: String?
+            let filename: String
+            let `extension`: String
+            let content_type: String
+            let size_bytes: Int
+            let sha256_hex: String
+            let idempotency_key: String
+        }
+        struct GatewayResponse: Decodable {
+            let upload_id: String?
+            let status: String?
+            let upload_url: String?
+            let message_ar: String?
+            let error: String?
+            let can_retry: Bool?
+            let review_status: String?
+            let rejection_reason: String?
+            let expires_at: String?
+            let uploaded_at: String?
+        }
+
+        let fmt: (mime: String, ext: String)
+        if let f = detectedFormat {
+            fmt = f
+        } else if let f = CaptainDocumentContract.detectFileFormat(data) {
+            fmt = f
         } else {
             throw ApiError.backendCode(
                 statusCode: 400,
-                code: "RETRY_PATH_MISMATCH",
-                messageAr: "تعذر تحديد مسار الملف للرفع.",
-                messageEn: "Could not resolve document storage path."
+                code: "UNSUPPORTED_DOCUMENT_FORMAT",
+                messageAr: "صيغة الملف غير مدعومة. اختر JPG أو PNG أو WEBP أو PDF.",
+                messageEn: "Unsupported format. Choose JPG, PNG, WEBP, or PDF."
             )
         }
 
-        // Database registration: NEVER send review fields; RLS checks captain_id, object_path & vehicle_id.
-        onStage?(.registeringDatabase)
-        struct DocInsertRow: Encodable {
-            let captainId: String
-            let documentType: String
-            let objectPath: String
-            let vehicleId: String?
-            let expiresAt: String?
+        let shaHex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let initURL = gatewayBase.appendingPathComponent("v1/uploads/init")
+        var initReq = URLRequest(url: initURL)
+        initReq.httpMethod = "POST"
+        initReq.timeoutInterval = 20
+        initReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        initReq.httpBody = try JSONEncoder().encode(
+            GatewayInitBody(
+                document_type: docType,
+                vehicle_id: vehicleId,
+                expires_at: (cleanExpires?.isEmpty == false) ? cleanExpires : nil,
+                filename: "\(docType).\(fmt.ext)",
+                extension: fmt.ext,
+                content_type: fmt.mime,
+                size_bytes: data.count,
+                sha256_hex: shaHex,
+                idempotency_key: "ios-cap-\(UUID().uuidString.lowercased())"
+            )
+        )
+        try await authInterceptor.authorize(&initReq, requireUserToken: true)
+        let (initData, initHttp) = try await perform(initReq)
+        let initDecoded = try? JSONDecoder().decode(GatewayResponse.self, from: initData)
+        guard (200..<300).contains(initHttp.statusCode),
+              let uploadId = initDecoded?.upload_id,
+              !uploadId.isEmpty else {
+            let errCode = initDecoded?.error ?? "INIT_FAILED"
+            throw ApiError.backendCode(
+                statusCode: initHttp.statusCode,
+                code: errCode,
+                messageAr: initDecoded?.message_ar ?? "تعذر تهيئة رفع المستند عبر بوابة الأمان.",
+                messageEn: "Could not initialize secure document upload."
+            )
+        }
 
-            enum CodingKeys: String, CodingKey {
-                case captainId = "captain_id"
-                case documentType = "document_type"
-                case objectPath = "object_path"
-                case vehicleId = "vehicle_id"
-                case expiresAt = "expires_at"
+        var currentStatus = (initDecoded?.status ?? "pending_upload").lowercased()
+        if currentStatus == "pending_upload",
+           let uploadUrlStr = initDecoded?.upload_url,
+           uploadUrlStr.lowercased().hasPrefix("https://"),
+           let putUrl = URL(string: uploadUrlStr) {
+            onStage?(.uploadingStorage)
+            var putReq = URLRequest(url: putUrl)
+            putReq.httpMethod = "PUT"
+            putReq.timeoutInterval = 90
+            putReq.setValue(fmt.mime, forHTTPHeaderField: "Content-Type")
+            putReq.setValue(String(data.count), forHTTPHeaderField: "Content-Length")
+            let (putData, putResp) = try await URLSession.shared.upload(for: putReq, from: data)
+            guard let putHttp = putResp as? HTTPURLResponse, (200..<300).contains(putHttp.statusCode) else {
+                let putDecoded = try? JSONDecoder().decode(GatewayResponse.self, from: putData)
+                let putCode = (putResp as? HTTPURLResponse)?.statusCode ?? 400
+                throw ApiError.backendCode(
+                    statusCode: putCode,
+                    code: putDecoded?.error ?? "UPLOAD_PUT_FAILED",
+                    messageAr: putDecoded?.message_ar ?? "فشل رفع الملف عبر بوابة الأمان.",
+                    messageEn: "Failed to upload file through secure gateway."
+                )
             }
+            currentStatus = (putDecodedStatus(putData) ?? "quarantined").lowercased()
         }
-        let cleanExpiry = expiresAt?.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            let _: EmptyCodable = try await send(
-                path: YabaEndpoints.Captain.documentsUpsert,
-                method: "POST",
-                body: DocInsertRow(
-                    captainId: session.userId,
-                    documentType: docType,
-                    objectPath: resolvedPath,
-                    vehicleId: vehicleId,
-                    expiresAt: (cleanExpiry?.isEmpty == false) ? cleanExpiry : nil
-                ),
-                extraHeaders: ["Prefer": "return=minimal"],
-                requireUserToken: true
-            )
-        } catch let apiError as ApiError {
-            // 409 Conflict means the object was already registered on an earlier attempt whose reply dropped.
-            if apiError.statusCode != 409 {
-                captainApiLogger.error("Document metadata registration failed type=\(docType, privacy: .public): \(apiError.localizedDescription, privacy: .public)")
-                throw apiError
+
+        // Poll scanning status (bounded 120s window to cover cold-start ephemeral ClamAV scanner)
+        if currentStatus != "clean" {
+            onStage?(.registeringDatabase)
+            let deadline = Date().addingTimeInterval(120)
+            var delayNs: UInt64 = 1_500_000_000
+            var reachedClean = false
+            while Date() < deadline {
+                try await Task.sleep(nanoseconds: delayNs)
+                if delayNs < 2_500_000_000 {
+                    delayNs = 2_500_000_000
+                } else if delayNs < 4_000_000_000 {
+                    delayNs = 4_000_000_000
+                } else {
+                    delayNs = 5_000_000_000
+                }
+                let statusURL = gatewayBase.appendingPathComponent("v1/uploads/\(uploadId)/status")
+                var statusReq = URLRequest(url: statusURL)
+                statusReq.httpMethod = "GET"
+                statusReq.timeoutInterval = 20
+                try await authInterceptor.authorize(&statusReq, requireUserToken: true)
+                guard let (stData, stHttp) = try? await perform(statusReq) else { continue }
+                if stHttp.statusCode == 401 { throw ApiError.invalidSession }
+                guard (200..<300).contains(stHttp.statusCode),
+                      let stDecoded = try? JSONDecoder().decode(GatewayResponse.self, from: stData) else {
+                    continue
+                }
+                let stVal = (stDecoded.status ?? "").lowercased()
+                switch stVal {
+                case "pending_upload", "quarantined", "scanning":
+                    continue
+                case "clean":
+                    reachedClean = true
+                case "rejected":
+                    throw ApiError.backendCode(
+                        statusCode: 422,
+                        code: stDecoded.error ?? "DOCUMENT_UNSAFE_REJECTED",
+                        messageAr: stDecoded.message_ar ?? "الملف غير آمن وتم رفضه.",
+                        messageEn: "File was rejected during security scan."
+                    )
+                case "failed", "expired":
+                    throw ApiError.backendCode(
+                        statusCode: 502,
+                        code: stDecoded.error ?? "DOCUMENT_SCAN_FAILED",
+                        messageAr: stDecoded.message_ar ?? "تعذر فحص الملف، يرجى المحاولة لاحقاً.",
+                        messageEn: "Document security scan failed. Please retry."
+                    )
+                default:
+                    continue
+                }
+                if reachedClean { break }
+            }
+            guard reachedClean else {
+                throw ApiError.backendCode(
+                    statusCode: 504,
+                    code: "DOCUMENT_SCAN_TIMEOUT",
+                    messageAr: "استغرق فحص الملف وقتاً أطول من المعتاد. يرجى المحاولة بعد قليل.",
+                    messageEn: "Document scan timed out. Please retry shortly."
+                )
             }
         }
 
         // Verify read-back from DB so UI never fakes registration.
         onStage?(.verifying)
-        let encodedPath = resolvedPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? resolvedPath
         let safeCaptainId = YabaEndpoints.sanitizedUUID(session.userId)
-        let verifyPath = "\(YabaEndpoints.Captain.documentsUpsert)?object_path=eq.\(encodedPath)&captain_id=eq.\(safeCaptainId)&select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&limit=1"
+        let verifyPath = "\(YabaEndpoints.Captain.documentsUpsert)?captain_id=eq.\(safeCaptainId)&document_type=eq.\(docType)&select=document_type,object_path,review_status,uploaded_at,rejection_reason,expires_at,vehicle_id&order=uploaded_at.desc&limit=1"
         let rows: [CaptainDocumentRecord] = try await send(
             path: verifyPath,
             method: "GET",
@@ -1152,8 +1245,7 @@ public extension ApiClient {
             requireUserToken: true
         )
         guard let confirmed = rows.first,
-              confirmed.docType == docType,
-              confirmed.vehicleId == vehicleId else {
+              confirmed.docType == docType else {
             throw ApiError.backendCode(
                 statusCode: 400,
                 code: "METADATA_NOT_CONFIRMED",
@@ -1161,7 +1253,13 @@ public extension ApiClient {
                 messageEn: "File uploaded, but server registration was not confirmed. Tap Retry."
             )
         }
-        return CaptainDocumentUploadOutcome(record: confirmed, objectPath: resolvedPath, storageDone: true)
+        onStorageUploaded?(confirmed.objectPath)
+        return CaptainDocumentUploadOutcome(record: confirmed, objectPath: confirmed.objectPath, storageDone: true)
+    }
+
+    private func putDecodedStatus(_ data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return obj["status"] as? String
     }
 
     func uploadCaptainDocument(
