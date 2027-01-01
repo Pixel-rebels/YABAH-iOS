@@ -286,7 +286,7 @@ struct CaptainAuthView: View {
                 } label: {
                     Text(
                         language.tr(
-                            "أوافق على شروط الكباتن وسياسة الخصوصية لـ يابه",
+                            "أوافق على شروط الكباتن وسياسة الخصوصية لـ يابة",
                             "I agree to YABA Captain Terms & Privacy Policy",
                             "ڕازیم بە مەرجەکانی شۆفێر و سیاسەتی تایبەتمەندی یابە"
                         )
@@ -839,7 +839,7 @@ struct CaptainAuthView: View {
         let ban = try? await store.apiClient.checkPhoneBanStatus(rawPhone: normalized)
         isLoading = false
         if let ban, ban.isBanned {
-            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
             return
         }
         showPhoneConfirmAlert = true
@@ -871,7 +871,7 @@ struct CaptainAuthView: View {
 
         do {
             if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
-                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
                 return
             }
             let caps = try await resolveVerifiedCapabilities()
@@ -956,7 +956,7 @@ struct CaptainAuthView: View {
 
         do {
             if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
-                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
                 return
             }
             let caps = try await resolveVerifiedCapabilities()
@@ -994,7 +994,7 @@ struct CaptainAuthView: View {
             let session = try await withAuthTimeout(seconds: 15) {
                 try await client.signInWithDevAuth(
                     rawPhone: normalizedPhone,
-                    fullName: nameToSend.isEmpty ? "كابتن يابه" : nameToSend
+                    fullName: nameToSend.isEmpty ? "كابتن يابة" : nameToSend
                 )
             }
             if isNewCaptain {
@@ -1022,7 +1022,7 @@ struct CaptainAuthView: View {
 
         do {
             if let ban = try? await client.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
-                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
                 return
             }
             let caps = try await resolveVerifiedCapabilities()
@@ -1164,7 +1164,7 @@ private struct CaptainWelcomeIntroView: View {
         [
             (
                 "steeringwheel",
-                "مرحباً بك في كابتن يابه",
+                "مرحباً بك في كابتن يابة",
                 "Welcome to YABA Captain",
                 "اربح أكثر مع رادار طلبات ذكي وتسعيرة شفافة في بغداد ومحافظات العراق.",
                 "Earn more with a smart trip radar and transparent pricing across Baghdad & Iraq."
@@ -1294,7 +1294,7 @@ private struct CaptainTermsAndPrivacySheet: View {
                             """
                             1. تطابق الهوية والمركبة: يتعهد الكابتن بأن تكون الصورة الشخصية وبيانات الهوية وإجازة السوق وسنوية المركبة ولوحة السيارة مطابقة 100% للواقع عند استلام كل رحلة.
                             2. الموقع الجغرافي: يتم إرسال موقع الكابتن المباشر فقط أثناء تفعيل حالة الاتصال (متصل) ويتوقف تلقائياً عند إيقاف الاتصال أو تسجيل الخروج.
-                            3. حماية الوثائق: تُحفظ جميع المستندات المرفوعة في مخزن خاص ومشفّر للمراجعة الإدارية من قِبل فريق يابه حصراً.
+                            3. حماية الوثائق: تُحفظ جميع المستندات المرفوعة في مخزن خاص ومشفّر للمراجعة الإدارية من قِبل فريق يابة حصراً.
                             4. التصنيف: يُحدد تصنيف الكابتن (رجالي / نسائي) حصراً بعد تدقيق المستمسكات من الإدارة.
                             """,
                             """

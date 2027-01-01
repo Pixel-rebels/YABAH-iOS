@@ -45,7 +45,7 @@ struct CaptainPortalView: View {
                     // Hero Row with YABA Wordmark (Screen 16)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(language.tr("بوابة كابتن يابه", "YABA Captain Portal"))
+                            Text(language.tr("بوابة كابتن يابة", "YABA Captain Portal"))
                                 .font(YabaTypography.headlineSmall)
                                 .foregroundColor(CaptainColors.textPrimary)
                             Text(language.tr("قمرة قيادة ذكية بأرباح يومية واضحة", "Smart cockpit with clear daily earnings"))
@@ -70,10 +70,10 @@ struct CaptainPortalView: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 8) {
-                                    Text(language.isRTL ? "يابه" : "YABA")
+                                    Text(language.isRTL ? "يابة" : "YABA")
                                         .font(YabaTypography.font(size: 22, weight: .bold))
                                         .foregroundColor(CaptainColors.cream)
-                                    Text(language.tr("كابتن يابه • شريك القيادة", "YABA Captain • Partner"))
+                                    Text(language.tr("كابتن يابة • شريك القيادة", "YABA Captain • Partner"))
                                         .font(YabaTypography.labelSmallBold)
                                         .foregroundColor(CaptainColors.textSecondary)
                                         .padding(.horizontal, 10)

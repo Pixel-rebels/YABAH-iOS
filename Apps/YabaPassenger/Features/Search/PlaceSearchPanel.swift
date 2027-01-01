@@ -692,7 +692,7 @@ private struct SubmitMissingPlaceSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(
                         language.tr(
-                            "ساعدنا نضيف المعالم والمناطق الناقصة في خرائط يابه:",
+                            "ساعدنا نضيف المعالم والمناطق الناقصة في خرائط يابة:",
                             "Help us add missing landmarks and areas to YABA maps:"
                         )
                     )

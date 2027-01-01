@@ -24,6 +24,10 @@ struct ProfileSettingsAndLegalView: View {
 
     @State private var showPrivacyDialog = false
     @State private var showRulesDialog = false
+    @State private var showPhoneChangeSheet = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var avatarPreviewImage: UIImage?
+    @State private var avatarUploadMessage: String?
     @State private var showDeleteDialog = false
     @State private var showLogoutConfirmation = false
 
@@ -41,7 +45,7 @@ struct ProfileSettingsAndLegalView: View {
                     // Account Hero Card
                     let safeName = (session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                         ? (session?.fullName ?? "")
-                        : language.tr("مستخدم يابه", "YABA Passenger")
+                        : language.tr("مستخدم يابة", "YABA Passenger")
                     let safePhone = (session?.phoneE164.isEmpty == false)
                         ? (session?.phoneE164 ?? "")
                         : language.tr("بدون رقم هاتف", "No phone number")
@@ -106,10 +110,29 @@ struct ProfileSettingsAndLegalView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(safeName)
                                     .font(YabaTypography.titleMediumExtraBold)
-                                Text(safePhone)
-                                    .font(YabaTypography.bodySmall)
-                                    .foregroundColor(palette.onSurfaceVariant)
-                                    .yabaTabularNumerals()
+                                HStack(spacing: 8) {
+                                    Text(safePhone)
+                                        .font(YabaTypography.bodySmall)
+                                        .foregroundColor(palette.onSurfaceVariant)
+                                        .yabaTabularNumerals()
+                                        .environment(\.layoutDirection, .leftToRight)
+                                    Button {
+                                        showPhoneChangeSheet = true
+                                    } label: {
+                                        Text(language.tr("تغيير الرقم", "Change", "گۆڕینی ژمارە"))
+                                            .font(YabaTypography.labelSmallBold)
+                                            .foregroundColor(palette.accentText)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Capsule().fill(palette.accentBg))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if let avatarUploadMessage, !avatarUploadMessage.isEmpty {
+                                    Text(avatarUploadMessage)
+                                        .font(YabaTypography.labelSmall)
+                                        .foregroundColor(palette.accentText)
+                                }
                             }
 
                             Spacer()
@@ -422,7 +445,7 @@ struct ProfileSettingsAndLegalView: View {
                             showPrivacyDialog = true
                         }
                         Divider()
-                        menuRow(title: language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
+                        menuRow(title: language.tr("قواعد يابة وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
                             showRulesDialog = true
                         }
                         Divider()
@@ -466,6 +489,15 @@ struct ProfileSettingsAndLegalView: View {
             .onChange(of: selectedAvatarItem) { newItem in
                 guard let newItem else { return }
                 Task { await uploadPickedAvatar(newItem) }
+            }
+            .sheet(isPresented: $showPhoneChangeSheet) {
+                PhoneChangeOtpSheet(apiClient: sessionStore.apiClient) { _ in
+                    Task {
+                        phoneStatus = try? await sessionStore.apiClient.fetchPhoneVerificationStatus()
+                        await sessionStore.restoreSession()
+                    }
+                }
+            }
             }
             .sheet(isPresented: $showPrivacyDialog) {
                 PrivacyAndTermsSheet()
@@ -662,7 +694,7 @@ struct PrivacyAndTermsSheet: View {
                     section(
                         language.tr("١. بيانات الموقع والتتبع المباشر", "1. Location & Live Tracking Data"),
                         language.tr(
-                            "يستخدم تطبيق يابه موقعك الجغرافي أثناء طلب الرحلة وتتبع الكابتن لتحديد نقطة الانطلاق بدقة وحساب المسار.",
+                            "يستخدم تطبيق يابة موقعك الجغرافي أثناء طلب الرحلة وتتبع الكابتن لتحديد نقطة الانطلاق بدقة وحساب المسار.",
                             "YABA uses your location during ride requests and live tracking to pinpoint pickup and compute routes."
                         )
                     )
@@ -759,7 +791,7 @@ private struct CommunityRulesSheet: View {
                 .padding(YabaMetrics.Spacing.lg)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines"))
+            .navigationTitle(language.tr("قواعد يابة وإرشادات المجتمع", "YABA Rules & Community Guidelines"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

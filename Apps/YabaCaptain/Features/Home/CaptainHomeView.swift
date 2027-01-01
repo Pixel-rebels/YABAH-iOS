@@ -107,7 +107,8 @@ struct CaptainHomeView: View {
             VipHubView(
                 apiClient: store.apiClient,
                 role: .captain,
-                holderName: store.profileStatus?.fullName ?? store.currentSession?.fullName ?? ""
+                holderName: store.profileStatus?.fullName ?? store.currentSession?.fullName ?? "",
+                bootstrap: store.phase4Bootstrap
             )
         }
         .sheet(isPresented: $showTripChatSheet) {
@@ -608,7 +609,7 @@ struct CaptainHomeView: View {
     // MARK: - Collapsible Bottom Cockpit Sheet (Screens 01-03, 29-32)
 
     private var bottomCockpitSheet: some View {
-        let captainName = store.profileStatus?.fullName ?? store.currentSession?.fullName ?? language.tr("كابتن يابه", "YABA Captain")
+        let captainName = store.profileStatus?.fullName ?? store.currentSession?.fullName ?? language.tr("كابتن يابة", "YABA Captain")
         let todayTrips = store.financialSummary?.today.completedTrips ?? 0
         let todayNet = store.financialSummary?.today.netAfterRecordedFeesIqd ?? store.financialSummary?.today.grossTripRevenueIqd ?? 0
         let acceptPct = store.profileStatus?.acceptanceRatePct ?? 100

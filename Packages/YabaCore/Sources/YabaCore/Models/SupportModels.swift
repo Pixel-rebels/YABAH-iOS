@@ -316,7 +316,7 @@ public struct LostItemRecoveryResponse: Codable, Sendable, Equatable {
             ?? ""
         self.status = c.decodeNonBlankStringIfPresent(forKey: .status) ?? "reported"
         self.messageAr = c.decodeNonBlankStringIfPresent(forKey: .messageAr)
-            ?? "تم استلام بلاغك بنجاح. سيتواصل معك فريق دعم يابه على الرقم البديل بعد التحقق."
+            ?? "تم استلام بلاغك بنجاح. سيتواصل معك فريق دعم يابة على الرقم البديل بعد التحقق."
     }
 
     public func encode(to encoder: Encoder) throws {

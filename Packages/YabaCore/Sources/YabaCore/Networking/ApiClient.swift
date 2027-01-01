@@ -155,7 +155,7 @@ public final class ApiClient: Sendable {
                 let status = (statusInfo.accountStatus ?? "").lowercased()
                 if status == "banned" || status == "suspended" || statusInfo.isBanned {
                     let reason = (statusInfo.banReasonAr?.isEmpty == false ? statusInfo.banReasonAr : nil)
-                        ?? "مخالفة سياسات وشروط استخدام تطبيق يابه."
+                        ?? "مخالفة سياسات وشروط استخدام تطبيق يابة."
                     try? await authInterceptor.clearSession()
                     return .accountBanned(phone: enriched.phoneE164, reasonAr: reason)
                 }
@@ -171,7 +171,7 @@ public final class ApiClient: Sendable {
 
             if enriched.accountStatus.lowercased() == "banned" || enriched.accountStatus.lowercased() == "suspended" {
                 try? await authInterceptor.clearSession()
-                return .accountBanned(phone: enriched.phoneE164, reasonAr: "مخالفة سياسات وشروط استخدام تطبيق يابه.")
+                return .accountBanned(phone: enriched.phoneE164, reasonAr: "مخالفة سياسات وشروط استخدام تطبيق يابة.")
             }
 
             return .authenticated(enriched)
@@ -537,7 +537,7 @@ public final class ApiClient: Sendable {
         let remSeconds = parsedEnvelope?.remainingSeconds ?? parsedEnvelope?.details?.remainingSeconds
 
         if lower.contains("banned") || code == "PHONE_BANNED" || code == "ACCOUNT_BANNED" {
-            return .phoneBanned(reasonAr: serverMessageAr ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.")
+            return .phoneBanned(reasonAr: serverMessageAr ?? "تم حظر رقمك من الدخول إلى يابة من قبل الإدارة.")
         }
         if code == "ARRIVAL_TOO_FAR_FROM_PICKUP" || lower.contains("arrival_too_far_from_pickup") {
             let msgAr: String

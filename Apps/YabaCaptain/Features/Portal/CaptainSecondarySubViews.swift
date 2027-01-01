@@ -415,7 +415,7 @@ struct CaptainViolationsView: View {
                                     Text(language.tr("حسابك خالٍ من أي إيقاف مؤقت", "No active restrictions"))
                                         .font(YabaTypography.titleSmallExtraBold)
                                         .foregroundColor(CaptainColors.textPrimary)
-                                    Text(language.tr("شكراً لالتزامك بقواعد الرحلات في يابه.", "Thank you for following YABA rules."))
+                                    Text(language.tr("شكراً لالتزامك بقواعد الرحلات في يابة.", "Thank you for following YABA rules."))
                                         .font(YabaTypography.bodySmall)
                                         .foregroundColor(CaptainColors.textMuted)
                                 }
@@ -500,7 +500,7 @@ struct CaptainSupportView: View {
         VStack(spacing: 0) {
             CaptainTopSubBar(
                 title: language.tr("الدعم الفني", "Technical Support"),
-                subtitle: language.tr("تواصل مباشر مع فريق دعم كباتن يابه", "Direct support for YABA Captains"),
+                subtitle: language.tr("تواصل مباشر مع فريق دعم كباتن يابة", "Direct support for YABA Captains"),
                 onBack: { store.activeDestination = .portalAndDocs },
                 onRefresh: { Task { await store.loadSupportTickets() } },
                 onOpenMenu: {

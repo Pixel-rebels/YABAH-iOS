@@ -62,9 +62,9 @@ public extension ApiClient {
         let rawReasons = (root["blocking_reasons"] as? [String]) ?? (obj["blocking_reasons"] as? [String]) ?? []
         let fullNameRaw = (root["full_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let legalName = (appObj?["legal_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedName = [fullNameRaw, legalName, session?.fullName, "كابتن يابه"]
+        let resolvedName = [fullNameRaw, legalName, session?.fullName, "كابتن يابة"]
             .compactMap { $0 }
-            .first(where: { !$0.isEmpty && $0.lowercased() != "null" }) ?? "كابتن يابه"
+            .first(where: { !$0.isEmpty && $0.lowercased() != "null" }) ?? "كابتن يابة"
 
         let ratingCount = max(0, (ratingObj?["count"] as? NSNumber)?.intValue ?? 0)
         let ratingAvg: Double? = ratingCount > 0 ? (ratingObj?["avg"] as? NSNumber)?.doubleValue : nil
@@ -92,7 +92,7 @@ public extension ApiClient {
             subscriptionStatus: (subObj?["status"] as? String) ?? (root["subscription_status"] as? String) ?? "none",
             subscriptionPlanNameAr: (subObj?["plan_name_ar"] as? String)
                 ?? (root["subscription_plan"] as? String)
-                ?? "الاشتراك الشهري لكابتن يابه",
+                ?? "الاشتراك الشهري لكابتن يابة",
             subscriptionExpiresAtAr: cleanEnds,
             walletBalanceIqd: (root["wallet_balance_iqd"] as? NSNumber)?.intValue ?? 0,
             isOnline: isOnlineValue ?? false,

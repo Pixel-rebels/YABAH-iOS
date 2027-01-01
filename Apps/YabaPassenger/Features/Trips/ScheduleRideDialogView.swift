@@ -19,7 +19,7 @@ struct CreateScheduledRideDialog: View {
     @State private var dayOffset: Int = 0
     @State private var selectedHour: Int = 9
     @State private var selectedMinute: Int = 0
-    @State private var vehicleClass: String = "taxi"
+    @State private var vehicleClass: String = "economy"
     @State private var notes: String = ""
     @State private var isSubmitting = false
     @State private var isLoadingQuote = false
@@ -155,11 +155,12 @@ struct CreateScheduledRideDialog: View {
                         }
                     }
 
-                    // Vehicle Tiers (`ScheduleRideDialog.kt`: taxi / comfort / prime)
-                    HStack(spacing: 8) {
-                        tierPill("taxi", title: language.tr("تكسي", "Taxi"), mult: "1.0x")
-                        tierPill("comfort", title: language.tr("كومفورت", "Comfort"), mult: "1.25x")
-                        tierPill("prime", title: language.tr("برايم", "Prime"), mult: "1.5x")
+                    // Official Vehicle Categories from bootstrap (fallback to 4 official categories)
+                    let categories = effectiveVehicleCategories
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        ForEach(categories, id: \.code) { item in
+                            tierPill(item.code, title: item.localizedName(for: language))
+                        }
                     }
 
                     if isLoadingQuote {
@@ -232,6 +233,19 @@ struct CreateScheduledRideDialog: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     YabaBackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(palette.surfaceVariant))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .task(id: "\(dropoffPoint?.lat ?? 0):\(dropoffPoint?.lng ?? 0):\(vehicleClass)") {
@@ -320,22 +334,34 @@ struct CreateScheduledRideDialog: View {
         .buttonStyle(.plain)
     }
 
-    private func tierPill(_ code: String, title: String, mult: String) -> some View {
+    private var effectiveVehicleCategories: [Phase4VehicleClassItem] {
+        let live = sessionStore.phase4Bootstrap.vehicleClasses
+        if !live.isEmpty {
+            return live
+        }
+        return [
+            Phase4VehicleClassItem(code: "economy", nameAr: "أوفر", nameKu: "ئابووری", nameEn: "Economy", iconUrl: nil),
+            Phase4VehicleClassItem(code: "taxi", nameAr: "تكسي", nameKu: "تاکسی", nameEn: "Taxi", iconUrl: nil),
+            Phase4VehicleClassItem(code: "comfort", nameAr: "مريح", nameKu: "ئاسوودە", nameEn: "Comfort", iconUrl: nil),
+            Phase4VehicleClassItem(code: "family", nameAr: "عائلي", nameKu: "خێزانی", nameEn: "Family", iconUrl: nil)
+        ]
+    }
+
+    private func tierPill(_ code: String, title: String) -> some View {
         let selected = (vehicleClass == code)
         return Button {
             vehicleClass = code
         } label: {
-            VStack(spacing: 2) {
-                Text(title)
-                    .font(YabaTypography.titleSmallBold)
-                Text(mult)
-                    .font(YabaTypography.labelSmall)
-                    .yabaTabularNumerals()
-            }
-            .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurface)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? YabaColors.baghdadGreen : palette.surfaceVariant))
+            Text(title)
+                .font(YabaTypography.titleSmallBold)
+                .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurface)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12).fill(selected ? YabaColors.baghdadGreen : palette.surfaceVariant))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(selected ? YabaColors.baghdadGreen : palette.outline, lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
     }

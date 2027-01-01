@@ -49,7 +49,7 @@ public struct YabaBrandWordmark: View {
             }
         }
         .frame(width: width, height: height)
-        .accessibilityLabel(isEnglish ? "YABA" : "يابه")
+        .accessibilityLabel(isEnglish ? "YABA" : "يابة")
     }
 
     private var wordmarkShape: AnyShape {

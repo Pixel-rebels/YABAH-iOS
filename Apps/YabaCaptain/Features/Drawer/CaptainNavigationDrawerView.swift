@@ -36,7 +36,7 @@ struct CaptainNavigationDrawerView: View {
     var body: some View {
         let captainName = store.profileStatus?.fullName
             ?? (store.currentSession?.fullName.isEmpty == false ? store.currentSession?.fullName : nil)
-            ?? language.tr("كابتن يابه", "YABA Captain")
+            ?? language.tr("كابتن يابة", "YABA Captain")
         let vehicle = store.profileStatus?.activeVehicle
         let vehicleSummary: String = {
             guard let v = vehicle else {
@@ -137,7 +137,7 @@ struct CaptainNavigationDrawerView: View {
                     border: CaptainColors.cardBorder
                 )
                 Spacer()
-                if store.uiFeatures.vipCenterEnabled {
+                if store.uiFeatures.vipCenterEnabled && store.phase4Bootstrap.vipEnabled {
                     Button {
                         store.isDrawerOpen = false
                         store.showVipHubSheet = true
@@ -159,6 +159,7 @@ struct CaptainNavigationDrawerView: View {
             }
             .task {
                 await store.refreshMobileUiFeatures()
+            }
             }
 
             // Bottom Actions (Red-bordered Sign Out + Close Menu)

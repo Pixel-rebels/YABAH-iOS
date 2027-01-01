@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 import YabaCore
@@ -15,12 +16,16 @@ struct CaptainProfileSettingsView: View {
     @State private var showContactSheet = false
     @State private var showDeleteConfirm = false
     @State private var showSignOutConfirm = false
+    @State private var showPhoneChangeSheet = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var avatarPreviewImage: UIImage?
+    @State private var avatarUploadMessage: String?
     @State private var deleteReason = ""
 
     var body: some View {
         let profile = store.profileStatus ?? CaptainProfileStatus()
         let session = store.currentSession
-        let displayName = profile.fullName.isEmpty ? (session?.fullName ?? language.tr("كابتن يابه", "YABA Captain")) : profile.fullName
+        let displayName = profile.fullName.isEmpty ? (session?.fullName ?? language.tr("كابتن يابة", "YABA Captain")) : profile.fullName
         let phone = profile.phone.isEmpty ? (session?.phoneE164 ?? "—") : profile.phone
         let isVerified = profile.isPhoneVerified || (session?.isPhoneVerified ?? false)
         let isSuspended = (session?.accountStatus.lowercased() == "suspended")
@@ -44,23 +49,60 @@ struct CaptainProfileSettingsView: View {
                     // Account Identity Card (Screen 23)
                     CaptainDarkCard {
                         HStack(spacing: 12) {
-                            ZStack {
-                                Circle()
-                                    .fill(CaptainColors.card)
-                                    .frame(width: 48, height: 48)
-                                Image(systemName: "person.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(CaptainColors.cream)
+                            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    if let avatarPreviewImage {
+                                        Image(uiImage: avatarPreviewImage)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 48, height: 48)
+                                            .clipShape(Circle())
+                                    } else {
+                                        Circle()
+                                            .fill(CaptainColors.card)
+                                            .frame(width: 48, height: 48)
+                                            .overlay(
+                                                Image(systemName: "person.fill")
+                                                    .font(.system(size: 20))
+                                                    .foregroundColor(CaptainColors.cream)
+                                            )
+                                    }
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(4)
+                                        .background(Circle().fill(Color(hex: 0x0E5F47)))
+                                }
                             }
+                            .buttonStyle(.plain)
+
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(displayName)
                                     .font(YabaTypography.titleLargeExtraBold)
                                     .foregroundColor(CaptainColors.textPrimary)
-                                Text(phone)
-                                    .font(YabaTypography.bodyMedium)
-                                    .foregroundColor(CaptainColors.textMuted)
-                                    .environment(\.layoutDirection, .leftToRight)
-                                    .yabaTabularNumerals()
+                                HStack(spacing: 8) {
+                                    Text(phone)
+                                        .font(YabaTypography.bodyMedium)
+                                        .foregroundColor(CaptainColors.textMuted)
+                                        .environment(\.layoutDirection, .leftToRight)
+                                        .yabaTabularNumerals()
+                                    Button {
+                                        showPhoneChangeSheet = true
+                                    } label: {
+                                        Text(language.tr("تغيير الرقم", "Change", "گۆڕینی ژمارە"))
+                                            .font(YabaTypography.labelSmallBold)
+                                            .foregroundColor(CaptainColors.cream)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Capsule().fill(CaptainColors.card))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if let avatarUploadMessage, !avatarUploadMessage.isEmpty {
+                                    Text(avatarUploadMessage)
+                                        .font(YabaTypography.labelSmall)
+                                        .foregroundColor(CaptainColors.greenBright)
+                                }
                             }
                             Spacer()
                         }
@@ -132,7 +174,7 @@ struct CaptainProfileSettingsView: View {
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
-                                        Text(language.tr("VIP \(vip.currentLevel) • كابتن يابه", "VIP \(vip.currentLevel) • YABA Captain"))
+                                        Text(language.tr("VIP \(vip.currentLevel) • كابتن يابة", "VIP \(vip.currentLevel) • YABA Captain"))
                                             .font(YabaTypography.titleMediumExtraBold)
                                             .foregroundColor(CaptainColors.textPrimary)
                                         if vip.currentLevel == 10 {
@@ -410,7 +452,7 @@ struct CaptainProfileSettingsView: View {
                             showPrivacySheet = true
                         }
                         Divider().background(CaptainColors.cardBorder)
-                        legalMenuRow(icon: "hammer.fill", iconColor: CaptainColors.cream, title: language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
+                        legalMenuRow(icon: "hammer.fill", iconColor: CaptainColors.cream, title: language.tr("قواعد يابة وإرشادات المجتمع", "YABA Rules & Community Guidelines")) {
                             showRulesSheet = true
                         }
                         Divider().background(CaptainColors.cardBorder)
@@ -461,6 +503,28 @@ struct CaptainProfileSettingsView: View {
             tierDetailsSheetView
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showPhoneChangeSheet) {
+            PhoneChangeOtpSheet(apiClient: store.apiClient) { _ in
+                Task { await store.refreshCaptainStatus() }
+            }
+        }
+        .onChange(of: selectedPhotoItem) { newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self),
+                   let img = UIImage(data: data),
+                   let jpeg = img.jpegData(compressionQuality: 0.85) {
+                    avatarPreviewImage = img
+                    avatarUploadMessage = language.tr("جاري رفع الصورة...", "Uploading photo...")
+                    do {
+                        _ = try await store.apiClient.uploadAvatarPresigned(imageData: jpeg, mimeType: "image/jpeg")
+                        avatarUploadMessage = language.tr("تم تحديث الصورة ✓", "Photo updated ✓")
+                    } catch {
+                        avatarUploadMessage = language.tr("تعذر رفع الصورة", "Failed to upload photo")
+                    }
+                }
+            }
+        }
         .alert(language.tr("تأكيد تسجيل الخروج", "Confirm Sign Out"), isPresented: $showSignOutConfirm) {
             Button(language.tr("إلغاء", "Cancel"), role: .cancel) {}
             Button(language.tr("تسجيل الخروج", "Sign out"), role: .destructive) {
@@ -477,7 +541,7 @@ struct CaptainProfileSettingsView: View {
                 Task { await store.requestAccountDeletion(reason: reason) }
             }
         } message: {
-            Text(language.tr("سيتم جدولة حسابك للحذف وإزالة بياناتك الشخصية وفق سياسة يابه.", "Your account will be scheduled for deletion per YABA policy."))
+            Text(language.tr("سيتم جدولة حسابك للحذف وإزالة بياناتك الشخصية وفق سياسة يابة.", "Your account will be scheduled for deletion per YABA policy."))
         }
     }
 
@@ -548,7 +612,7 @@ struct CaptainProfileSettingsView: View {
                 legalSection(
                     title: language.tr("1. بيانات الموقع والتتبع المباشر", "1. Location Data & Live Tracking"),
                     body: language.tr(
-                        "يستخدم تطبيق كابتن يابه موقعك الجغرافي عبر خدمة أمامية ظاهرة أثناء تفعيل وضع «متصل» لاستقبال طلبات الركاب القريبين وأثناء الرحلات النشطة لتوجيه المسار ومشاركة موقعك المباشر مع الراكب. يتوقف التتبع تلقائياً فور التحويل إلى «غير متصل» وانتهاء الرحلة النشطة.",
+                        "يستخدم تطبيق كابتن يابة موقعك الجغرافي عبر خدمة أمامية ظاهرة أثناء تفعيل وضع «متصل» لاستقبال طلبات الركاب القريبين وأثناء الرحلات النشطة لتوجيه المسار ومشاركة موقعك المباشر مع الراكب. يتوقف التتبع تلقائياً فور التحويل إلى «غير متصل» وانتهاء الرحلة النشطة.",
                         "YABA Captain uses your location while Online to receive nearby rider requests and during active trips for route guidance. Live tracking stops immediately when you switch Offline and when the trip completes."
                     )
                 )
@@ -596,7 +660,7 @@ struct CaptainProfileSettingsView: View {
     private var rulesSheetView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(language.tr("قواعد يابه وإرشادات المجتمع", "YABA Rules & Community Guidelines"))
+                Text(language.tr("قواعد يابة وإرشادات المجتمع", "YABA Rules & Community Guidelines"))
                     .font(YabaTypography.headlineMedium)
                     .foregroundColor(CaptainColors.textPrimary)
 
@@ -619,7 +683,7 @@ struct CaptainProfileSettingsView: View {
                 legalSection(
                     title: language.tr("3. الإلغاء والنزاعات والشكاوى", "3. Cancellations & Disputes"),
                     body: language.tr(
-                        "عند وجود خلاف حول الأجرة النقدية أو الخدمة، يمكنك فتح نزاع من بطاقة الرحلة أو إنشاء تذكرة دعم فني ليراجعها فريق يابه.",
+                        "عند وجود خلاف حول الأجرة النقدية أو الخدمة، يمكنك فتح نزاع من بطاقة الرحلة أو إنشاء تذكرة دعم فني ليراجعها فريق يابة.",
                         "Open a cash dispute on the trip card or create a support ticket for review by the YABA team."
                     )
                 )
@@ -656,7 +720,7 @@ struct CaptainProfileSettingsView: View {
 
             Text(
                 language.tr(
-                    "يمكنك التواصل مع فريق دعم يابه مباشرة عبر نظام تذاكر الدعم داخل التطبيق ومتابعة الردود الفورية من الإدارة.",
+                    "يمكنك التواصل مع فريق دعم يابة مباشرة عبر نظام تذاكر الدعم داخل التطبيق ومتابعة الردود الفورية من الإدارة.",
                     "Contact the YABA support team directly via the in-app support ticket system for fast admin responses."
                 )
             )
@@ -752,7 +816,7 @@ struct CaptainProfileSettingsView: View {
                 .padding(16)
             }
             .background(CaptainColors.bgDeep.ignoresSafeArea())
-            .navigationTitle(language.tr("تفاصيل مستويات يابه", "YABA Captain Tiers"))
+            .navigationTitle(language.tr("تفاصيل مستويات يابة", "YABA Captain Tiers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

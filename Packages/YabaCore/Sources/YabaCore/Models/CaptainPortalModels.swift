@@ -725,14 +725,14 @@ public struct CaptainProfileStatus: Sendable, Equatable {
 
     public init(
         userId: String = "",
-        fullName: String = "كابتن يابه",
+        fullName: String = "كابتن يابة",
         phone: String = "",
         isPhoneVerified: Bool = false,
         approvalStatus: String = "pending_review",
         operationalEligible: Bool = false,
         activeVehicle: CaptainVehicleInfo? = nil,
         subscriptionStatus: String = "none",
-        subscriptionPlanNameAr: String = "الاشتراك الشهري لكابتن يابه",
+        subscriptionPlanNameAr: String = "الاشتراك الشهري لكابتن يابة",
         subscriptionExpiresAtAr: String = "-",
         walletBalanceIqd: Int = 0,
         isOnline: Bool = false,
@@ -957,7 +957,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         self.stopAreas = (try? c.decodeIfPresent([String].self, forKey: .stopAreas)) ?? []
         self.passengerDisplayName = c.decodeNonBlankStringIfPresent(forKey: .passengerDisplayName)
             ?? c.decodeNonBlankStringIfPresent(forKey: .passengerName)
-            ?? "راكب يابه"
+            ?? "راكب يابة"
         self.pickupGateLabel = c.decodeNonBlankStringIfPresent(forKey: .pickupGateLabel)
         self.pickupLandmarkNote = c.decodeNonBlankStringIfPresent(forKey: .pickupLandmarkNote)
         self.familyRide = c.decodeFlexibleBoolIfPresent(forKey: .familyRide) ?? false
@@ -2867,7 +2867,7 @@ public struct CaptainNotificationItem: Codable, Sendable, Equatable, Identifiabl
         self.tripId = c.decodeNonBlankStringIfPresent(forKey: .tripId)
         self.notificationType = c.decodeNonBlankStringIfPresent(forKey: .notificationType) ?? ""
         self.category = c.decodeNonBlankStringIfPresent(forKey: .category) ?? "announcements"
-        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "إشعار يابه"
+        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "إشعار يابة"
         self.bodyAr = c.decodeNonBlankStringIfPresent(forKey: .bodyAr) ?? ""
         let readAtVal = c.decodeNonBlankStringIfPresent(forKey: .readAt)
         self.isRead = c.decodeFlexibleBoolIfPresent(forKey: .isRead) ?? (readAtVal != nil)

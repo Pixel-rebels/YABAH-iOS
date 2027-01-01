@@ -1036,7 +1036,7 @@ struct PassengerAuthView: View {
         let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized)
         isLoading = false
         if let ban, ban.isBanned {
-            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+            errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
             return
         }
 
@@ -1065,7 +1065,7 @@ struct PassengerAuthView: View {
 
         do {
             if let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
-                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
                 return
             }
             let caps = try await resolveVerifiedCapabilities()
@@ -1143,7 +1143,7 @@ struct PassengerAuthView: View {
 
         do {
             if let ban = try? await sessionStore.apiClient.checkPhoneBanStatus(rawPhone: normalized), ban.isBanned {
-                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابه.", "This phone number is banned from YABA.")
+                errorMessage = ban.reasonAr ?? language.tr("هذا الرقم محظور من استخدام تطبيق يابة.", "This phone number is banned from YABA.")
                 return
             }
             let caps = try await resolveVerifiedCapabilities()
@@ -1452,7 +1452,7 @@ private struct AlternateDeviceLostItemSheet: View {
                     } else {
                         Text(
                             language.tr(
-                                "حتى لو شريحة تلفونك داخل الهاتف الضائع، أرسل هذا البلاغ وسيتواصل معك دعم يابه على الرقم البديل بعد التحقق.",
+                                "حتى لو شريحة تلفونك داخل الهاتف الضائع، أرسل هذا البلاغ وسيتواصل معك دعم يابة على الرقم البديل بعد التحقق.",
                                 "Even if your SIM card is inside the lost phone, send this report and YABA Support will contact you on the alternate number after verification."
                             )
                         )
@@ -1460,7 +1460,7 @@ private struct AlternateDeviceLostItemSheet: View {
                             .foregroundColor(palette.onSurfaceVariant)
 
                         YabaTextField(
-                            title: language.tr("رقم حسابك في يابه (الرقم الضائع)", "Your YABA account number (lost phone)"),
+                            title: language.tr("رقم حسابك في يابة (الرقم الضائع)", "Your YABA account number (lost phone)"),
                             placeholder: "077X XXX XXXX",
                             text: $accountPhone,
                             keyboardType: .phonePad,

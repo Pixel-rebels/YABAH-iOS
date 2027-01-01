@@ -360,7 +360,7 @@ struct ActiveTripPanelView: View {
             }
             Button(language.tr("إغلاق", "Close"), role: .cancel) {}
         } message: {
-            let capLabel = trip.captain?.fullName ?? language.tr("كابتن يابه", "Yaba Captain")
+            let capLabel = trip.captain?.fullName ?? language.tr("كابتن يابة", "Yaba Captain")
             let plateLabel = trip.captain?.plateNumber ?? "—"
             Text(
                 language.tr(
@@ -424,7 +424,7 @@ struct ActiveTripPanelView: View {
                     Text(language.tr("مشاركة الرحلة مع العائلة", "Share Trip with Family", "هاوبەشکردنی گەشت لەگەڵ خێزان"))
                         .font(YabaTypography.labelLargeExtraBold)
                         .foregroundColor(palette.onSurface)
-                    Text(language.tr("أضف رقم عائلتك لمتابعة الرحلة داخل يابه بدون روابط خارجية", "Invite family by phone to track live inside YABA", "ژمارەی خێزانەکەت زیاد بکە بۆ بەدواداچوونی ڕاستەوخۆ"))
+                    Text(language.tr("أضف رقم عائلتك لمتابعة الرحلة داخل يابة بدون روابط خارجية", "Invite family by phone to track live inside YABA", "ژمارەی خێزانەکەت زیاد بکە بۆ بەدواداچوونی ڕاستەوخۆ"))
                         .font(YabaTypography.labelSmall)
                         .foregroundColor(palette.onSurfaceVariant)
                         .lineLimit(2)
@@ -754,7 +754,7 @@ struct ActiveTripPanelView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(captain?.fullName ?? language.tr("كابتن يابه", "Yaba Captain"))
+                        Text(captain?.fullName ?? language.tr("كابتن يابة", "Yaba Captain"))
                             .font(YabaTypography.titleSmallExtraBold)
                             .foregroundColor(palette.onSurface)
                             .lineLimit(1)
@@ -852,7 +852,7 @@ struct ActiveTripPanelView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(captain?.fullName ?? language.tr("كابتن يابه", "Yaba Captain"))
+                        Text(captain?.fullName ?? language.tr("كابتن يابة", "Yaba Captain"))
                             .font(YabaTypography.titleMediumExtraBold)
                             .foregroundColor(YabaColors.pureWhite)
                             .lineLimit(1)
@@ -1279,7 +1279,7 @@ struct ActiveTripPanelView: View {
                         .foregroundColor(YabaColors.baghdadGreenDeep)
                 )
 
-            Text(language.tr("وصلت بالسلامة مع يابه!", "Arrived safely with YABA!"))
+            Text(language.tr("وصلت بالسلامة مع يابة!", "Arrived safely with YABA!"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
                 .multilineTextAlignment(.center)
@@ -1291,7 +1291,7 @@ struct ActiveTripPanelView: View {
 
             Text(
                 trip.paymentMethod.lowercased() == "wallet"
-                    ? language.tr("محفظة يابه", "YABA Wallet")
+                    ? language.tr("محفظة يابة", "YABA Wallet")
                     : language.tr("الدفع نقداً", "Cash payment")
             )
             .font(YabaTypography.labelSmallExtraBold)
@@ -1529,7 +1529,7 @@ struct ActiveTripPanelView: View {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         let summary = language.tr(
-            "تفاصيل رحلتي في تكسي يابه:\nمن: \(trip.pickup.addressAr)\nإلى: \(trip.dropoff.addressAr)\nالكابتن: \(capName)\nالسيارة: \(carDesc)",
+            "تفاصيل رحلتي في تكسي يابة:\nمن: \(trip.pickup.addressAr)\nإلى: \(trip.dropoff.addressAr)\nالكابتن: \(capName)\nالسيارة: \(carDesc)",
             "My Taxi Yaba ride:\nFrom: \(trip.pickup.addressAr)\nTo: \(trip.dropoff.addressAr)\nCaptain: \(capName)\nVehicle: \(carDesc)",
             "وردەکاری گەشتەکەم لە تەکسی یابە:\nلە: \(trip.pickup.addressAr)\nبۆ: \(trip.dropoff.addressAr)\nکاپتن: \(capName)\nئۆتۆمبێل: \(carDesc)"
         )

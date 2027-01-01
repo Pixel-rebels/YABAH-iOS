@@ -68,7 +68,7 @@ public enum ApiError: Error, LocalizedError, Sendable, Equatable {
         case .phoneBanned(let reasonAr):
             return reasonAr.isEmpty
                 ? language.tr(
-                    "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة.",
+                    "تم حظر رقمك من الدخول إلى يابة من قبل الإدارة.",
                     "Your number has been suspended."
                 )
                 : (language == .kurdish ? YabaLocalization.kurdish(forArabic: reasonAr, fallbackEnglish: reasonAr) : reasonAr)

@@ -338,6 +338,15 @@ public enum YabaEndpoints {
         public static func captainDestinationMode(captainId: String) -> String {
             "captains/\(YabaEndpoints.sanitizedUUID(captainId))/destination-mode"
         }
+
+        public static func appBootstrap(appScope: String) -> String {
+            "api/v1/app/bootstrap?app_scope=\(YabaEndpoints.sanitizedQueryValue(appScope))"
+        }
+        public static let wheelSpin = "api/v1/wheel/spin"
+        public static let phoneChangeRequest = "api/v1/profile/phone-change/request"
+        public static let phoneChangeVerify = "api/v1/profile/phone-change/verify"
+        public static let presignAvatar = "api/v1/media/presign-avatar"
+        public static let confirmAvatar = "api/v1/media/confirm-avatar"
     }
 }
 

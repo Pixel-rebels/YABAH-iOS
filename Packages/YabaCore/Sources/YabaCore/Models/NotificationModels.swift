@@ -149,7 +149,7 @@ public struct UserNotificationItem: Codable, Sendable, Equatable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let extra = try decoder.container(keyedBy: ExtraCodingKeys.self)
         self.id = c.decodeNonBlankStringIfPresent(forKey: .id) ?? UUID().uuidString
-        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "إشعار يابه"
+        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "إشعار يابة"
         self.bodyAr = c.decodeNonBlankStringIfPresent(forKey: .bodyAr) ?? ""
         self.createdAt = c.decodeNonBlankStringIfPresent(forKey: .createdAt) ?? ""
         let explicitReadAt = c.decodeNonBlankStringIfPresent(forKey: .readAt)

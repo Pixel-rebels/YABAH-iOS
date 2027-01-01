@@ -208,7 +208,7 @@ struct YabaCaptainApp: App {
             CaptainGateActionScreen(
                 icon: "hand.raised.fill",
                 iconColor: CaptainColors.redDanger,
-                title: store.language.tr("تم حظر رقمك من الدخول إلى يابه", "Account Banned"),
+                title: store.language.tr("تم حظر رقمك من الدخول إلى يابة", "Account Banned"),
                 message: phone,
                 detail: reasonAr,
                 primaryTitle: store.language.tr("العودة لتسجيل الدخول برقم آخر", "Sign in with another number")

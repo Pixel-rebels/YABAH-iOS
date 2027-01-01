@@ -254,7 +254,7 @@ public struct AssignedCaptainSummary: Codable, Sendable, Equatable {
         self.captainId = c.decodeNonBlankStringIfPresent(forKey: .captainId)
             ?? c.decodeNonBlankStringIfPresent(forKey: .id)
             ?? ""
-        self.fullName = c.decodeNonBlankStringIfPresent(forKey: .fullName) ?? "كابتن يابه"
+        self.fullName = c.decodeNonBlankStringIfPresent(forKey: .fullName) ?? "كابتن يابة"
         self.phoneMasked = c.decodeNonBlankStringIfPresent(forKey: .phoneE164)
             ?? c.decodeNonBlankStringIfPresent(forKey: .phone)
             ?? ""

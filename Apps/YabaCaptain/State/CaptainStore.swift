@@ -72,6 +72,7 @@ final class CaptainStore: NSObject, ObservableObject {
     @Published var broadcastBanner: InAppBroadcastBanner?
     @Published var broadcastBannerDismissed: Bool = false
     @Published var smartUpdatePolicy: SmartUpdatePolicyState?
+    @Published var phase4Bootstrap: Phase4BootstrapState = Phase4BootstrapState(appScope: "captain")
     @Published var serverDestinationMode: CaptainDestinationModeState = CaptainDestinationModeState()
     @Published var mapPublicToken: String? = nil
     @Published var showMapAppearanceCard: Bool = false
@@ -289,7 +290,7 @@ final class CaptainStore: NSObject, ObservableObject {
         await signOut()
         rootGate = .banned(
             phone: phone,
-            reasonAr: reasonAr ?? language.tr("تم حظر حسابك من استخدام تطبيق يابه.", "Your account has been suspended.")
+            reasonAr: reasonAr ?? language.tr("تم حظر حسابك من استخدام تطبيق يابة.", "Your account has been suspended.")
         )
     }
 
@@ -326,7 +327,7 @@ final class CaptainStore: NSObject, ObservableObject {
                     ? (maint.messageEn.isEmpty ? "We are performing maintenance and updates for YABA Captain." : maint.messageEn)
                     : (maint.messageAr.isEmpty ? "نعود إليكم خلال دقائق قليلة." : maint.messageAr)
                 rootGate = .maintenance(
-                    titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
+                    titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابة", "System maintenance in progress"),
                     messageAr: localizedMsg
                 )
                 return
@@ -334,7 +335,7 @@ final class CaptainStore: NSObject, ObservableObject {
             if maint.updateRequired {
                 let localizedMsg = language == .english
                     ? (maint.messageEn.isEmpty ? "A mandatory update is available for YABA Captain." : maint.messageEn)
-                    : (maint.messageAr.isEmpty ? "يتوفر إصدار جديد إلزامي من تطبيق كابتن يابه." : maint.messageAr)
+                    : (maint.messageAr.isEmpty ? "يتوفر إصدار جديد إلزامي من تطبيق كابتن يابة." : maint.messageAr)
                 rootGate = .forceUpdate(
                     messageAr: localizedMsg,
                     storeUrl: maint.updateUrl
@@ -375,7 +376,7 @@ final class CaptainStore: NSObject, ObservableObject {
             pendingNewCaptainOnboarding = false
             rootGate = .banned(
                 phone: session.phoneE164,
-                reasonAr: language.tr("مخالفة سياسات وشروط استخدام تطبيق يابه.", "Violation of YABA terms and policies.")
+                reasonAr: language.tr("مخالفة سياسات وشروط استخدام تطبيق يابة.", "Violation of YABA terms and policies.")
             )
             return
         }
@@ -1807,7 +1808,7 @@ final class CaptainStore: NSObject, ObservableObject {
                     if outcome.banned {
                         self.rootGate = .banned(
                             phone: phone,
-                            reasonAr: outcome.banReason ?? self.language.tr("تم حظر حسابك من استخدام تطبيق يابه.", "Your account has been suspended.")
+                            reasonAr: outcome.banReason ?? self.language.tr("تم حظر حسابك من استخدام تطبيق يابة.", "Your account has been suspended.")
                         )
                     }
                     return
@@ -2044,6 +2045,11 @@ final class CaptainStore: NSObject, ObservableObject {
 
     func refreshWebsiteParityConfigs(captainId: String) async {
         await refreshMobileUiFeatures()
+        Task {
+            if let boot = await apiClient.fetchPhase4Bootstrap(appScope: "captain") {
+                await MainActor.run { self.phase4Bootstrap = boot }
+            }
+        }
         if let banner = await apiClient.fetchInAppBroadcastBanner(),
            banner.enabled,
            banner.matches(appTarget: "captain") {
@@ -2143,7 +2149,7 @@ final class CaptainStore: NSObject, ObservableObject {
                     )
                 } else {
                     rootGate = .maintenance(
-                        titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابه", "System maintenance in progress"),
+                        titleAr: language.tr("نعمل على صيانة وتحديث نظام كباتن يابة", "System maintenance in progress"),
                         messageAr: language == .english ? maint.messageEn : maint.messageAr
                     )
                 }

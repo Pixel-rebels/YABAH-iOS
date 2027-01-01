@@ -165,7 +165,7 @@ public struct YabaBadgeDefinition: Identifiable, Sendable {
             titleAr: "التاج الملكي (VIP)",
             titleCkb: "تاجی شاهانە (VIP)",
             titleEn: "Royal Crown (VIP)",
-            criteriaAr: "عدد رحلات عالي ومستمر مع يابه",
+            criteriaAr: "عدد رحلات عالي ومستمر مع يابة",
             criteriaCkb: "ژمارەی بەرزی گەشتە بەردەوامەکان لەگەڵ یابە",
             criteriaEn: "High and consistent ride count",
             perkAr: "إطار ذهبي + أولوية ربط مع أعلى الكباتن تقييماً",
@@ -240,7 +240,7 @@ public struct YabaBadgeDefinition: Identifiable, Sendable {
             titleAr: "الضلع الوفي",
             titleCkb: "هاوڕێی دڵسۆز",
             titleEn: "Loyal Companion",
-            criteriaAr: "إتمام سنة كاملة مع يابه",
+            criteriaAr: "إتمام سنة كاملة مع يابة",
             criteriaCkb: "تەواوکردنی یەک ساڵی تەواو لەگەڵ یابە",
             criteriaEn: "1 full year riding with YABA",
             perkAr: "شارة دائمة + أولوية استجابة الدعم الفني",
@@ -447,15 +447,15 @@ public struct YabaBadgeShareCardView: View {
                 .font(.system(size: 42, weight: .bold))
                 .foregroundColor(Color(hex: 0xF5D061))
 
-            Text(holderName.isEmpty ? language.tr("بطل يابه", "YABA Champion") : holderName)
+            Text(holderName.isEmpty ? language.tr("بطل يابة", "YABA Champion") : holderName)
                 .font(YabaTypography.headlineSmall)
                 .foregroundColor(.white)
                 .lineLimit(1)
 
             Text(
                 role == .captain
-                    ? language.tr("أوسمة الثقة والتميز • كابتن يابه", "Trust & Excellence Medals • YABA Captain")
-                    : language.tr("أوسمة التميز والأولوية • راكب يابه", "Priority & Prestige Medals • YABA Rider")
+                    ? language.tr("أوسمة الثقة والتميز • كابتن يابة", "Trust & Excellence Medals • YABA Captain")
+                    : language.tr("أوسمة التميز والأولوية • راكب يابة", "Priority & Prestige Medals • YABA Rider")
             )
             .font(YabaTypography.labelMedium)
             .foregroundColor(Color(hex: 0xCBD5E1))

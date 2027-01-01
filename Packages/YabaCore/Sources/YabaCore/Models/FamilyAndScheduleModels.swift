@@ -389,7 +389,7 @@ public struct FollowedTripSummary: Decodable, Sendable, Equatable, Identifiable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.sessionId = c.decodeNonBlankStringIfPresent(forKey: .sessionId) ?? ""
-        self.ownerFirstName = c.decodeNonBlankStringIfPresent(forKey: .ownerFirstName) ?? "راكب يابه"
+        self.ownerFirstName = c.decodeNonBlankStringIfPresent(forKey: .ownerFirstName) ?? "راكب يابة"
         self.ownerPhoneMasked = c.decodeNonBlankStringIfPresent(forKey: .ownerPhoneMasked) ?? ""
         let rawStage = c.decodeNonBlankStringIfPresent(forKey: .stageCode)?.lowercased() ?? "requested"
         self.stage = FamilyTrackingStage(rawValue: rawStage) ?? .requested
@@ -531,7 +531,7 @@ public struct FavoriteCaptainItem: Decodable, Sendable, Equatable, Identifiable 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.captainId = c.decodeNonBlankStringIfPresent(forKey: .captainId) ?? ""
-        self.captainName = c.decodeNonBlankStringIfPresent(forKey: .captainName) ?? "كابتن يابه"
+        self.captainName = c.decodeNonBlankStringIfPresent(forKey: .captainName) ?? "كابتن يابة"
         self.ratingAvg = c.decodeFlexibleDoubleIfPresent(forKey: .ratingAvg)
         self.ratingCount = c.decodeFlexibleIntIfPresent(forKey: .ratingCount)
         self.vehicleModel = c.decodeNonBlankStringIfPresent(forKey: .vehicleModel)

@@ -49,7 +49,7 @@ struct CaptainSplashScreen: View {
                         Circle()
                             .fill(CaptainColors.greenBright)
                             .frame(width: 6, height: 6)
-                        Text(language.tr("كابتن يابه • TACTICAL COCKPIT", "YABA CAPTAIN • TACTICAL COCKPIT", "شۆفێری یابە • TACTICAL COCKPIT"))
+                        Text(language.tr("كابتن يابة • TACTICAL COCKPIT", "YABA CAPTAIN • TACTICAL COCKPIT", "شۆفێری یابە • TACTICAL COCKPIT"))
                             .font(YabaTypography.labelSmallExtraBold)
                             .foregroundColor(CaptainColors.textSecondary)
                     }
@@ -77,7 +77,7 @@ struct CaptainSplashScreen: View {
                 .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.08), radius: 26, y: 10)
 
                 VStack(spacing: 6) {
-                    Text(language.tr("كابتن يابه", "YABA Captain", "شۆفێری یابە"))
+                    Text(language.tr("كابتن يابة", "YABA Captain", "شۆفێری یابە"))
                         .font(YabaTypography.headlineMediumExtraBold)
                         .foregroundColor(CaptainColors.textPrimary)
                     Text(language.tr("شريك القيادة الذكي • صفر عمولة رحلات", "Smart Captain Cockpit • Zero Ride Commission", "شۆفێری زیرەک • بێ عمولە"))

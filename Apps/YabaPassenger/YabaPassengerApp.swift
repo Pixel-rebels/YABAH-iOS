@@ -308,6 +308,7 @@ final class PassengerSessionStore: ObservableObject {
     @Published var broadcastBanner: InAppBroadcastBanner?
     @Published var broadcastBannerDismissed: Bool = false
     @Published var smartUpdatePolicy: SmartUpdatePolicyState?
+    @Published var phase4Bootstrap: Phase4BootstrapState = Phase4BootstrapState(appScope: "passenger")
     @Published var showCompleteProfileSheet: Bool = false
     @Published var passengerAvatarPath: String? = nil
     @Published var passengerAvatarUrl: String? = nil
@@ -404,7 +405,7 @@ final class PassengerSessionStore: ObservableObject {
         await signOut()
         gateState = .accountBanned(
             phone: bannedPhone,
-            reasonAr: reasonAr ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة."
+            reasonAr: reasonAr ?? "تم حظر رقمك من الدخول إلى يابة من قبل الإدارة."
         )
     }
 
@@ -426,6 +427,11 @@ final class PassengerSessionStore: ObservableObject {
         Task { await placesSearchService.preload() }
         Task { await refreshRemoteMapTokenIfMissing() }
         Task { await refreshWebsiteParityConfigs() }
+        Task {
+            if let boot = await apiClient.fetchPhase4Bootstrap(appScope: "passenger") {
+                self.phase4Bootstrap = boot
+            }
+        }
         startMaintenanceMonitor()
         await restoreSession()
     }
@@ -492,7 +498,7 @@ final class PassengerSessionStore: ObservableObject {
             currentSession = nil
             gateState = .accountBanned(
                 phone: session.phoneE164,
-                reasonAr: "مخالفة سياسات وشروط استخدام تطبيق يابه."
+                reasonAr: "مخالفة سياسات وشروط استخدام تطبيق يابة."
             )
             return
         }
@@ -731,7 +737,7 @@ final class PassengerSessionStore: ObservableObject {
                     if outcome.banned {
                         self.gateState = .accountBanned(
                             phone: bannedPhone,
-                            reasonAr: outcome.banReason ?? "تم حظر رقمك من الدخول إلى يابه من قبل الإدارة."
+                            reasonAr: outcome.banReason ?? "تم حظر رقمك من الدخول إلى يابة من قبل الإدارة."
                         )
                     }
                     break

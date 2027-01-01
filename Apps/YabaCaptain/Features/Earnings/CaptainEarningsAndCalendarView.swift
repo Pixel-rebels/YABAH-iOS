@@ -406,7 +406,7 @@ struct CaptainEarningsAndCalendarView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(store.profileStatus?.subscriptionPlanNameAr ?? language.tr("الاشتراك الشهري لكابتن يابه", "YABA Captain Monthly Subscription"))
+                    Text(store.profileStatus?.subscriptionPlanNameAr ?? language.tr("الاشتراك الشهري لكابتن يابة", "YABA Captain Monthly Subscription"))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(CaptainColors.textPrimary)
                     if store.uiFeatures.walletEnabled {

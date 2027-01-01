@@ -465,6 +465,7 @@ struct PassengerHomeView: View {
                         activeCityLabel: displayedGovernorateNameAr,
                         avatarUrl: sessionStore.passengerAvatarUrl,
                         uiFeatures: uiFeatures,
+                        vipEnabled: sessionStore.phase4Bootstrap.vipEnabled,
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -3574,7 +3575,8 @@ struct PassengerHomeView: View {
             VipHubView(
                 apiClient: sessionStore.apiClient,
                 role: .passenger,
-                holderName: sessionStore.currentSession?.fullName ?? ""
+                holderName: sessionStore.currentSession?.fullName ?? "",
+                bootstrap: sessionStore.phase4Bootstrap
             )
 
         case .medals:

@@ -92,9 +92,9 @@ struct ZeroAiSupportChatView: View {
                             } else {
                                 if localEntries.isEmpty {
                                     bubble(
-                                        sender: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
+                                        sender: language.tr("رد تلقائي من يابة", "YABA Auto Reply"),
                                         text: language.tr(
-                                            "أهلاً بك في دعم تكسي يابه والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
+                                            "أهلاً بك في دعم تكسي يابة والمفقودات. اختر سؤالاً من القائمة أو اكتب مشكلتك وسنساعدك فوراً.",
                                             "Welcome to YABA Support & Lost Items. Pick a question below or describe your issue."
                                         ),
                                         timestamp: nil,
@@ -147,7 +147,7 @@ struct ZeroAiSupportChatView: View {
                                             suggestsEscalation: false
                                         ))
                                         localEntries.append(LocalSupportEntry(
-                                            senderLabel: language.tr("رد تلقائي من يابه", "YABA Auto Reply"),
+                                            senderLabel: language.tr("رد تلقائي من يابة", "YABA Auto Reply"),
                                             body: qr.answerAr,
                                             isFromUser: false,
                                             suggestsEscalation: qr.suggestsTicket
@@ -166,7 +166,7 @@ struct ZeroAiSupportChatView: View {
                                 Button {
                                     Task {
                                         await escalateToAdmin(
-                                            subject: language.tr("تواصل مع إدارة يابه", "Contact YABA Support"),
+                                            subject: language.tr("تواصل مع إدارة يابة", "Contact YABA Support"),
                                             initialMessage: language.tr("أريد التحدث مع فريق الإدارة والدعم.", "I want to speak with the support team.")
                                         )
                                     }
@@ -227,7 +227,7 @@ struct ZeroAiSupportChatView: View {
                 .background(palette.surface)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(language.tr("دعم يابه والمفقودات", "YABA Support & Lost Items"))
+            .navigationTitle(language.tr("دعم يابة والمفقودات", "YABA Support & Lost Items"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -323,7 +323,7 @@ struct ZeroAiSupportChatView: View {
         } else {
             localEntries.append(LocalSupportEntry(senderLabel: language.tr("أنت", "You"), body: text, isFromUser: true, suggestsEscalation: false))
             localEntries.append(LocalSupportEntry(
-                senderLabel: language.tr("دعم يابه", "YABA Support"),
+                senderLabel: language.tr("دعم يابة", "YABA Support"),
                 body: language.tr(
                     "تم تسجيل استفسارك. إذا أردت فتح تذكرة مباشرة مع الإدارة اضغط على «أريد أحچي ويا الإدارة».",
                     "Your inquiry was recorded. To open a direct ticket with support, tap Talk to support team."

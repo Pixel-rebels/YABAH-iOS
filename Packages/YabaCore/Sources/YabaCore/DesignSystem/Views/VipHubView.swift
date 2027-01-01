@@ -14,6 +14,7 @@ public struct VipHubView: View {
     private let holderName: String
 
     @State private var vipStatus: UserVipStatus
+    @State private var bootstrap: Phase4BootstrapState
     @State private var serverBadges: [YabaBadgeItem] = []
     @State private var districtKings: [DistrictKingEntry] = []
     @State private var isLoading: Bool = true
@@ -25,11 +26,17 @@ public struct VipHubView: View {
     @State private var shareImage: UIImage?
     @State private var showShareSheet: Bool = false
 
-    public init(apiClient: ApiClient, role: YabaBadgeRole, holderName: String = "") {
+    public init(
+        apiClient: ApiClient,
+        role: YabaBadgeRole,
+        holderName: String = "",
+        bootstrap: Phase4BootstrapState? = nil
+    ) {
         self.apiClient = apiClient
         self.role = role
         self.holderName = holderName
         self._vipStatus = State(initialValue: UserVipStatus(role: role.rawValue))
+        self._bootstrap = State(initialValue: bootstrap ?? Phase4BootstrapState(appScope: role.rawValue))
     }
 
     private var definitions: [YabaBadgeDefinition] {
@@ -47,7 +54,16 @@ public struct VipHubView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     vipHeroCard(isDark: isDark)
-                    spinAndWinCard(isDark: isDark)
+                    if bootstrap.vipEnabled && bootstrap.wheel.isEnabled {
+                        spinAndWinCard(isDark: isDark)
+                    } else {
+                        Text(language.tr("عجلة الحظ متوقفة مؤقتاً من الإدارة", "Lucky Wheel is temporarily disabled", "چەرخی بەخت بە شێوەی کاتی ڕاگیراوە"))
+                            .font(YabaTypography.bodySmall)
+                            .foregroundColor(palette.onSurfaceVariant)
+                            .frame(maxWidth: .infinity)
+                            .padding(16)
+                            .yabaGlassCard(cornerRadius: 20)
+                    }
                     medalsSection(isDark: isDark)
                     districtKingsSection(isDark: isDark)
                 }
@@ -100,7 +116,7 @@ public struct VipHubView: View {
                     Text(language.tr("المستوى الدائم VIP \(vipStatus.currentLevel)", "Permanent VIP \(vipStatus.currentLevel)", "ئاستی هەمیشەیی VIP \(vipStatus.currentLevel)"))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(palette.onSurface)
-                    Text("\(vipStatus.currentXp) / \(vipStatus.nextLevelRequiredXp) XP")
+                    Text(bootstrap.vipGoalLabel ?? "\(vipStatus.currentXp) / \(vipStatus.nextLevelRequiredXp) XP • \(vipStatus.currentLevel)/\(bootstrap.vipGoalTrips)")
                         .font(YabaTypography.labelMediumBold)
                         .foregroundColor(palette.onSurfaceVariant)
                         .yabaTabularNumerals()
@@ -250,17 +266,42 @@ public struct VipHubView: View {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity).padding(12)
             } else {
+                let remoteIconByCode = Dictionary(
+                    uniqueKeysWithValues: bootstrap.medals.compactMap { medal -> (String, String)? in
+                        guard let iconUrl = medal.iconUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+                              !iconUrl.isEmpty,
+                              iconUrl.lowercased().hasPrefix("https://") else { return nil }
+                        return (medal.code.lowercased(), iconUrl)
+                    }
+                )
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(definitions) { def in
                         let state = statusById[def.id.lowercased()]
                         let earned = state?.earned ?? false
                         let accent = Color(hex: def.tier.accentHex)
+                        let remoteUrl = remoteIconByCode[def.id.lowercased()].flatMap { URL(string: $0) }
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                Image(systemName: def.icon)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(earned ? accent : palette.onSurfaceVariant)
+                                if let remoteUrl {
+                                    AsyncImage(url: remoteUrl) { phase in
+                                        switch phase {
+                                        case .success(let image):
+                                            image
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(width: 22, height: 22)
+                                        default:
+                                            Image(systemName: def.icon)
+                                                .font(.system(size: 16, weight: .bold))
+                                                .foregroundColor(earned ? accent : palette.onSurfaceVariant)
+                                        }
+                                    }
+                                } else {
+                                    Image(systemName: def.icon)
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundColor(earned ? accent : palette.onSurfaceVariant)
+                                }
                                 Spacer()
                                 Text(earned ? language.tr("مكتسبة ✓", "Earned ✓") : language.tr("مغلقة", "Locked"))
                                     .font(YabaTypography.labelSmallBold)
@@ -350,35 +391,65 @@ public struct VipHubView: View {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-        do {
-            vipStatus = try await apiClient.fetchVipStatus(role: role.rawValue)
-        } catch {
-            errorMessage = language.tr("تعذر تحديث مستوى VIP حالياً. اسحب للتحديث.", "Unable to refresh VIP rank right now. Pull to refresh.")
-        }
-        if let b = try? await apiClient.fetchBadges(role: role.rawValue) {
-            serverBadges = b
-        }
-        if let k = try? await apiClient.fetchDistrictKings(role: role.rawValue) {
-            districtKings = k
-        }
+        let scope = role == .captain ? "captain" : "passenger"
+        async let bootTask = apiClient.fetchPhase4Bootstrap(appScope: scope)
+        async let vipTask: VipStatus? = {
+            do {
+                return try await apiClient.fetchVipStatus(role: role.rawValue)
+            } catch {
+                await MainActor.run {
+                    errorMessage = language.tr("تعذر تحديث مستوى VIP حالياً. اسحب للتحديث.", "Unable to refresh VIP rank right now. Pull to refresh.")
+                }
+                return nil
+            }
+        }()
+        async let badgesTask = try? apiClient.fetchBadges(role: role.rawValue)
+        async let kingsTask = try? apiClient.fetchDistrictKings(role: role.rawValue)
+        let (boot, v, b, k) = await (bootTask, vipTask, badgesTask, kingsTask)
+        if let boot { bootstrap = boot }
+        if let v { vipStatus = v }
+        if let b { serverBadges = b }
+        if let k { districtKings = k }
     }
 
     private func performSpin() async {
-        guard !isSpinning, vipStatus.unredeemedSpins > 0 else { return }
+        guard !isSpinning, bootstrap.vipEnabled, bootstrap.wheel.isEnabled, vipStatus.unredeemedSpins > 0 else { return }
         isSpinning = true
-        withAnimation(.spring(response: 1.1, dampingFraction: 0.65)) {
-            wheelRotation += 720
-        }
         defer { isSpinning = false }
+        let scope = role == .captain ? "captain" : "passenger"
         do {
-            if let reward = try await apiClient.spinVipWheel(role: role.rawValue) {
+            let result = try await apiClient.spinWheelV1(appScope: scope)
+            let segments = bootstrap.wheel.segments
+            let count = max(2, segments.count)
+            let targetIdx = result.segmentIndex.flatMap { (0..<count).contains($0) ? $0 : nil }
+                ?? segments.firstIndex(where: { seg in
+                    (result.winningSegmentId != nil && seg.id == result.winningSegmentId) ||
+                    (!result.rewardKey.isEmpty && seg.rewardKey.caseInsensitiveCompare(result.rewardKey) == .orderedSame)
+                })
+                ?? 0
+            let sweep = 360.0 / Double(count)
+            let desiredMod = ((360.0 - (Double(targetIdx) + 0.5) * sweep).truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0)
+            let currentMod = ((wheelRotation.truncatingRemainder(dividingBy: 360.0)) + 360.0).truncatingRemainder(dividingBy: 360.0)
+            let delta = ((desiredMod - currentMod) + 360.0).truncatingRemainder(dividingBy: 360.0)
+            withAnimation(.spring(response: 1.4, dampingFraction: 0.72)) {
+                wheelRotation += (4.0 * 360.0) + delta
+            }
+            spinResultText = language.tr(result.titleAr, result.titleEn ?? result.titleAr, result.titleKu ?? result.titleAr)
+            if let refreshed = try? await apiClient.fetchVipStatus(role: role.rawValue) {
+                vipStatus = refreshed
+            }
+        } catch {
+            if let reward = try? await apiClient.spinVipWheel(role: role.rawValue) {
+                withAnimation(.spring(response: 1.1, dampingFraction: 0.65)) {
+                    wheelRotation += 1080
+                }
                 spinResultText = language.tr(reward.titleAr, reward.titleEn)
                 if let refreshed = try? await apiClient.fetchVipStatus(role: role.rawValue) {
                     vipStatus = refreshed
                 }
+            } else {
+                errorMessage = language.tr("تعذر تدوير العجلة حالياً.", "Could not spin right now.")
             }
-        } catch {
-            errorMessage = language.tr("تعذر تدوير العجلة حالياً.", "Could not spin right now.")
         }
     }
 

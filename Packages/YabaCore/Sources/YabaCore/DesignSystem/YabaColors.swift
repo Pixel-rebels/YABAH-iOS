@@ -3,43 +3,43 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Official YABA | يابه Brand Palette (`vc23` — `#03 Baghdad Green on Sand Beige` + Warm Ivory)
+/// Official YABA | يابة Brand Palette (`V2 Zero-Beige` — Emerald & Crisp Off-White / Deep Charcoal)
 /// with full Dual-Theme (Light & Dark) semantic adaptation.
 public enum YabaColors {
-    // MARK: - Official #03 Baghdad Green on Sand Beige Palette
-    public static let baghdadGreen = Color(hex: 0x0F4D3F)
-    public static let baghdadGreenBright = Color(hex: 0x166552)
-    public static let baghdadGreenLight = Color(hex: 0x1B6C59)
+    // MARK: - Official V2 Zero-Beige Palette
+    public static let baghdadGreen = Color(hex: 0x0E5F47)
+    public static let baghdadGreenBright = Color(hex: 0x16A37A)
+    public static let baghdadGreenLight = Color(hex: 0x16A37A)
     public static let baghdadGreenDeep = Color(hex: 0x072B23)
-    public static let historicGold = Color(hex: 0xB88A4B)
+    public static let historicGold = Color(hex: 0xC99A2E)
     public static let vipGoldBright = Color(hex: 0xF5D061)
-    public static let vipGoldDeep = Color(hex: 0xC89B3C)
+    public static let vipGoldDeep = Color(hex: 0xC99A2E)
     public static let antiqueBrown = Color(hex: 0x4A3728)
-    public static let sandBeige = Color(hex: 0xE7D7B1)
-    public static let sandBeigeLight = Color(hex: 0xF4EAD1)
-    public static let sandBeigeSoft = Color(hex: 0xF3ECE0)
-    public static let warmIvoryBg = Color(hex: 0xFAF8F4)
-    public static let iraqiCharcoal = Color(hex: 0x13221D)
-    public static let warmIvory = Color(hex: 0xF6F2E8)
-    public static let ivoryElevated = Color(hex: 0xEFE7D4)
-    public static let mintSoft = Color(hex: 0xE7F1EC)
+    public static let sandBeige = Color(hex: 0x16A37A)
+    public static let sandBeigeLight = Color(hex: 0xF6F8F7)
+    public static let sandBeigeSoft = Color(hex: 0xEDF1EF)
+    public static let warmIvoryBg = Color(hex: 0xF6F8F7)
+    public static let iraqiCharcoal = Color(hex: 0x0B1F17)
+    public static let warmIvory = Color(hex: 0xF6F8F7)
+    public static let ivoryElevated = Color(hex: 0xEDF1EF)
+    public static let mintSoft = Color(hex: 0xE6F4EE)
 
-    // MARK: - Dark Theme Surfaces (`Theme.kt` + Obsidian Emerald Depth)
-    public static let midnightNavy = Color(hex: 0x0D3B30)
-    public static let deepNavySurface = Color(hex: 0x0A241E)
-    public static let darkCanvasDeep = Color(hex: 0x071915)
-    public static let navyCard = Color(hex: 0x11352C)
-    public static let navyElevated = Color(hex: 0x164237)
+    // MARK: - Dark Theme Surfaces (`#0A100D` / `#111915` / `#18231E`)
+    public static let midnightNavy = Color(hex: 0x111915)
+    public static let deepNavySurface = Color(hex: 0x111915)
+    public static let darkCanvasDeep = Color(hex: 0x0A100D)
+    public static let navyCard = Color(hex: 0x18231E)
+    public static let navyElevated = Color(hex: 0x18231E)
     public static let pureWhite = Color(hex: 0xFFFFFF)
 
     // MARK: - Accent & Typography Neutrals
-    public static let softGold = Color(hex: 0xB88A4B)
+    public static let softGold = Color(hex: 0xC99A2E)
     public static let softGoldDark = Color(hex: 0x8C642E)
-    public static let softGoldSurface = Color(hex: 0xF4EAD1)
-    public static let mutedSlate = Color(hex: 0x52615C)
+    public static let softGoldSurface = Color(hex: 0xFFFBEB)
+    public static let mutedSlate = Color(hex: 0x4A5D55)
     public static let mutedGrey = Color(hex: 0x6B7B74)
-    public static let borderLight = Color(hex: 0xE5DAC2)
-    public static let borderDark = Color(hex: 0x1E5245)
+    public static let borderLight = Color(hex: 0xDCE5E0)
+    public static let borderDark = Color(hex: 0x26352E)
 
     // MARK: - Semantic Status Tokens
     public static let dangerRed = Color(hex: 0xDC2626)
@@ -67,15 +67,15 @@ public enum YabaColors {
     public static let smartUpdateDarkText = Color(hex: 0xF6F2E8)
 
     // MARK: - Sheet Warning & Accent Overrides
-    public static let darkSheetAccentBg = Color(hex: 0x144236)
-    public static let darkWarnBg = Color(hex: 0x3B2809)
-    public static let darkWarnBorder = Color(hex: 0xE7B85B)
+    public static let darkSheetAccentBg = Color(hex: 0x14382B)
+    public static let darkWarnBg = Color(hex: 0x261E10)
+    public static let darkWarnBorder = Color(hex: 0xF5D061)
     public static let darkWarnFg = Color(hex: 0xFDE68A)
     public static let lightWarnBg = Color(hex: 0xFFFBEB)
     public static let lightWarnFg = Color(hex: 0x8C642E)
 
     // MARK: - Map, Route & Marker Colors
-    public static let mapLightBg = Color(hex: 0xF4F1EA)
+    public static let mapLightBg = Color(hex: 0xF6F8F7)
     public static let mapDarkBg = Color(hex: 0x141E1C)
     public static let routeCasingDark = Color(hex: 0x0A1412)
     public static let trafficNormalLight = Color(hex: 0x16A34A)
@@ -177,24 +177,24 @@ public struct YabaSemanticPalette: Sendable, Equatable {
 
     public static let dark = YabaSemanticPalette(
         isDark: true,
-        primary: YabaColors.sandBeige,
-        onPrimary: YabaColors.baghdadGreenDeep,
-        primaryContainer: YabaColors.baghdadGreen,
-        onPrimaryContainer: YabaColors.pureWhite,
-        secondary: YabaColors.historicGold,
-        tertiary: YabaColors.sandBeigeLight,
+        primary: YabaColors.baghdadGreenBright,
+        onPrimary: YabaColors.pureWhite,
+        primaryContainer: YabaColors.darkSheetAccentBg,
+        onPrimaryContainer: Color(hex: 0xF4F7F5),
+        secondary: YabaColors.vipGoldBright,
+        tertiary: YabaColors.vipGoldBright,
         background: YabaColors.darkCanvasDeep,
         surface: YabaColors.deepNavySurface,
         surfaceElevated: YabaColors.navyCard,
         surfaceVariant: YabaColors.navyCard,
         subtleBg: YabaColors.navyCard,
         accentBg: YabaColors.darkSheetAccentBg,
-        accentBorder: YabaColors.sandBeige,
-        accentText: YabaColors.sandBeige,
-        onSurface: YabaColors.pureWhite,
-        onSurfaceVariant: YabaColors.sandBeige.opacity(0.86),
-        outline: YabaColors.borderDark,
-        border: YabaColors.borderDark,
+        accentBorder: YabaColors.baghdadGreenBright,
+        accentText: YabaColors.baghdadGreenBright,
+        onSurface: Color(hex: 0xF4F7F5),
+        onSurfaceVariant: Color(hex: 0x9AA8A1),
+        outline: Color.white.opacity(0.10),
+        border: Color.white.opacity(0.10),
         error: YabaColors.dangerRedDark,
         errorSurface: Color(hex: 0x2E1417),
         success: Color(hex: 0x34D399),

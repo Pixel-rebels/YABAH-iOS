@@ -182,6 +182,19 @@ struct WalletAndPaymentsSheetView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     YabaBackButton { dismiss() }
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(palette.surfaceVariant))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .task {
                 await refreshWallet()
@@ -320,6 +333,19 @@ private struct TopupRequestSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     YabaBackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(palette.surfaceVariant))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .onChange(of: selectedPhoto) { item in
@@ -529,6 +555,19 @@ struct PromoCodesSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     YabaBackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(palette.surfaceVariant))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .onAppear {

@@ -590,7 +590,7 @@ struct TripsAndPlacesView: View {
                 Text(language.tr("الدعم والتذاكر", "Support & Tickets"))
                     .font(YabaTypography.titleSmallExtraBold)
                 Spacer()
-                Button(language.tr("دعم يابه وتذكرة", "YABA Support & Ticket")) {
+                Button(language.tr("دعم يابة وتذكرة", "YABA Support & Ticket")) {
                     onOpenZeroAiSupport()
                 }
                 .font(YabaTypography.labelLargeBold)

@@ -32,6 +32,7 @@ struct YabaNavigationDrawerView: View {
     let activeCityLabel: String?
     var avatarUrl: String? = nil
     var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig()
+    var vipEnabled: Bool = true
     let onSelectRoute: (PassengerDestinationRoute) -> Void
     let onSignOut: () -> Void
 
@@ -39,11 +40,11 @@ struct YabaNavigationDrawerView: View {
         let isRTL = language.isRTL
         let rawName = session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let displayName = rawName.isEmpty
-            ? language.tr("مستخدم يابه", "YABA Passenger")
+            ? language.tr("مستخدم يابة", "YABA Passenger")
             : rawName
         let rawPhone = session?.phoneE164 ?? ""
         let displayPhone = rawPhone.isEmpty
-            ? language.tr("حساب يابه الرسمي", "Official YABA Account")
+            ? language.tr("حساب يابة الرسمي", "Official YABA Account")
             : rawPhone
         let initials = Self.makeInitials(displayName, isRTL: isRTL)
 
@@ -232,6 +233,15 @@ struct YabaNavigationDrawerView: View {
                         label: language.tr("ميداليات وأوسمة يابه", "YABA Medals", "مەدالیاکانی یابە")
                     ) {
                         onSelectRoute(.medals)
+                    }
+
+                    if vipEnabled && uiFeatures.vipCenterEnabled {
+                        drawerItem(
+                            icon: "crown.fill",
+                            label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
+                        ) {
+                            onSelectRoute(.vipHub)
+                        }
                     }
 
                     drawerItem(

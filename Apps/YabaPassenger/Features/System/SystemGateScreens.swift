@@ -80,7 +80,7 @@ struct YabaSplashLoadingView: View {
 
                     HStack(spacing: 10) {
                         Circle().fill(YabaColors.historicGold).frame(width: 5, height: 5)
-                        Text(language.tr("يابه تاكسي • العراق", "YABA TAXI • IRAQ", "یابە تاکسی • عێراق"))
+                        Text(language.tr("يابة تاكسي • العراق", "YABA TAXI • IRAQ", "یابە تاکسی • عێراق"))
                             .font(YabaTypography.labelMediumExtraBold)
                             .tracking(language == .english ? 3 : 0.5)
                             .foregroundColor(isDark ? YabaColors.sandBeige : YabaColors.baghdadGreenDeep)
@@ -256,12 +256,12 @@ struct YabaAccountBannedView: View {
                             .foregroundColor(YabaColors.dangerRed)
                     )
 
-                Text(language.tr("تم حظر رقمك من الدخول إلى يابه", "Your number has been banned"))
+                Text(language.tr("تم حظر رقمك من الدخول إلى يابة", "Your number has been banned"))
                     .font(YabaTypography.headlineSmallExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
 
-                Text(language.tr("لا يمكنك الدخول أو استخدام التطبيق لأن إدارة يابه قامت بحظر رقم هاتفك.", "You cannot sign in or use the app because your phone number has been suspended by YABA."))
+                Text(language.tr("لا يمكنك الدخول أو استخدام التطبيق لأن إدارة يابة قامت بحظر رقم هاتفك.", "You cannot sign in or use the app because your phone number has been suspended by YABA."))
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
@@ -285,7 +285,7 @@ struct YabaAccountBannedView: View {
 
                     Text(
                         reasonAr.isEmpty
-                            ? language.tr("مخالفة سياسات وشروط استخدام تطبيق يابه.", "Violation of YABA terms and policies.")
+                            ? language.tr("مخالفة سياسات وشروط استخدام تطبيق يابة.", "Violation of YABA terms and policies.")
                             : (language == .kurdish ? YabaLocalization.kurdish(forArabic: reasonAr, fallbackEnglish: reasonAr) : reasonAr)
                     )
                         .font(YabaTypography.bodyMedium)
@@ -392,7 +392,7 @@ struct YabaPendingDeletionView: View {
 
                 Text(
                     language.tr(
-                        "حسابك متوقف حالياً ولا يمكن طلب الرحلات أو استقبال الإشعارات. يمكنك استرجاع حسابك بالكامل الآن والعودة لاستخدام يابه فوراً، أو إبقاءه محذوفاً وتسجيل الخروج.",
+                        "حسابك متوقف حالياً ولا يمكن طلب الرحلات أو استقبال الإشعارات. يمكنك استرجاع حسابك بالكامل الآن والعودة لاستخدام يابة فوراً، أو إبقاءه محذوفاً وتسجيل الخروج.",
                         "Your account is currently paused and cannot request rides or receive notifications. You can restore it immediately or sign out."
                     )
                 )
@@ -559,8 +559,8 @@ struct YabaMaintenanceBlockingView: View {
                             .frame(width: 7, height: 7)
                         Text(
                             status.updateRequired
-                                ? language.tr("تحديث مطلوب لتطبيق يابه", "YABA App Update Required")
-                                : language.tr("صيانة تطبيق يابه جارية حالياً", "YABA App Maintenance in Progress")
+                                ? language.tr("تحديث مطلوب لتطبيق يابة", "YABA App Update Required")
+                                : language.tr("صيانة تطبيق يابة جارية حالياً", "YABA App Maintenance in Progress")
                         )
                         .font(YabaTypography.labelMediumExtraBold)
                         .foregroundColor(YabaColors.maintSand)
@@ -587,7 +587,7 @@ struct YabaMaintenanceBlockingView: View {
                         Text(
                             status.updateRequired
                                 ? language.tr("تحديث مطلوب للتطبيق", "App update required")
-                                : language.tr("نعمل على تحديث وتحسين يابه", "Updating and improving YABA")
+                                : language.tr("نعمل على تحديث وتحسين يابة", "Updating and improving YABA")
                         )
                         .font(YabaTypography.headlineSmallExtraBold)
                         .foregroundColor(YabaColors.iraqiCharcoal)
@@ -597,7 +597,7 @@ struct YabaMaintenanceBlockingView: View {
                             !status.messageAr.isEmpty
                                 ? (language == .kurdish ? YabaLocalization.kurdish(forArabic: status.messageAr, fallbackEnglish: status.messageAr) : status.messageAr)
                                 : (status.updateRequired
-                                    ? language.tr("يتوفر إصدار أحدث من تطبيق يابه. يرجى التحديث للمتابعة.", "A newer version of YABA is available. Please update to continue.")
+                                    ? language.tr("يتوفر إصدار أحدث من تطبيق يابة. يرجى التحديث للمتابعة.", "A newer version of YABA is available. Please update to continue.")
                                     : language.tr("نقوم الآن بأعمال صيانة سريعة لنقدم لك تجربة أفضل.", "We are performing quick maintenance to give you a better experience."))
                         )
                         .font(YabaTypography.bodyMedium)

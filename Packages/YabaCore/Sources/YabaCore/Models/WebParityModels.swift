@@ -213,7 +213,7 @@ public struct CampaignConfigResponse: Decodable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = c.decodeFlexibleBoolIfPresent(forKey: .enabled) ?? false
         self.campaignId = c.decodeNonBlankStringIfPresent(forKey: .campaignId) ?? "newyear_2027"
-        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "احتفالية يابه"
+        self.titleAr = c.decodeNonBlankStringIfPresent(forKey: .titleAr) ?? "احتفالية يابة"
         self.titleEn = c.decodeNonBlankStringIfPresent(forKey: .titleEn) ?? "YABA Campaign"
         self.subtitleAr = c.decodeNonBlankStringIfPresent(forKey: .subtitleAr)
         self.subtitleEn = c.decodeNonBlankStringIfPresent(forKey: .subtitleEn)

@@ -247,7 +247,7 @@ struct CaptainSubscriptionView: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(CaptainColors.cardBorder, lineWidth: 1))
 
                         let planLabel = selectedPlan.map { language.tr($0.nameAr, $0.nameEn) }
-                            ?? language.tr("الاشتراك الشهري لكابتن يابه", "Captain Monthly Subscription")
+                            ?? language.tr("الاشتراك الشهري لكابتن يابة", "Captain Monthly Subscription")
                         let netPrice = effectiveSubPrice(base: fallbackPrice)
                         let canSubmit = (netPrice == 0 || store.selectedReceiptData != nil) && !store.isSubmittingSubscription
 
@@ -284,7 +284,7 @@ struct CaptainSubscriptionView: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "headphones")
-                            Text(language.tr("تحتاج مساعدة؟ دعم يابه", "Need help? Yaba Support"))
+                            Text(language.tr("تحتاج مساعدة؟ دعم يابة", "Need help? Yaba Support"))
                         }
                         .font(YabaTypography.titleSmallBold)
                         .foregroundColor(CaptainColors.textPrimary)

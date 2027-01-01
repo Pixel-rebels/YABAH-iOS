@@ -37,7 +37,7 @@ struct TripChatView: View {
     }
 
     var body: some View {
-        let counterpartyName = trip.captain?.fullName ?? language.tr("كابتن يابه", "Yaba Captain")
+        let counterpartyName = trip.captain?.fullName ?? language.tr("كابتن يابة", "Yaba Captain")
 
         NavigationStack {
             VStack(spacing: 0) {

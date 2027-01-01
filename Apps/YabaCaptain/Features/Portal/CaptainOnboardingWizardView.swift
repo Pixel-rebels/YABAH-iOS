@@ -788,7 +788,7 @@ struct CaptainOnboardingWizardView: View {
 
                 Text(
                     language.tr(
-                        "يُرسل طلبك إلى إدارة يابه لمراجعة المستندات والمركبة. لا يُعتمد أي مستند تلقائياً.",
+                        "يُرسل طلبك إلى إدارة يابة لمراجعة المستندات والمركبة. لا يُعتمد أي مستند تلقائياً.",
                         "Your application goes to YABA administration for review of documents and vehicle."
                     )
                 )
