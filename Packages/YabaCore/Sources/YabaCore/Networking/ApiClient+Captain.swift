@@ -1253,7 +1253,9 @@ public extension ApiClient {
                 messageEn: "File uploaded, but server registration was not confirmed. Tap Retry."
             )
         }
-        onStorageUploaded?(confirmed.objectPath)
+        if let confirmedPath = confirmed.objectPath, !confirmedPath.isEmpty {
+            onStorageUploaded?(confirmedPath)
+        }
         return CaptainDocumentUploadOutcome(record: confirmed, objectPath: confirmed.objectPath, storageDone: true)
     }
 
