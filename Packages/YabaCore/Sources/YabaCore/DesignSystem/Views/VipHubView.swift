@@ -393,7 +393,7 @@ public struct VipHubView: View {
         defer { isLoading = false }
         let scope = role == .captain ? "captain" : "passenger"
         async let bootTask = apiClient.fetchPhase4Bootstrap(appScope: scope)
-        async let vipTask: VipStatus? = {
+        async let vipTask: UserVipStatus? = {
             do {
                 return try await apiClient.fetchVipStatus(role: role.rawValue)
             } catch {
