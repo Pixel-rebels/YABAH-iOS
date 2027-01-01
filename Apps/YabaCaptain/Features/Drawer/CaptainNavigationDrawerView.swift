@@ -160,7 +160,6 @@ struct CaptainNavigationDrawerView: View {
             .task {
                 await store.refreshMobileUiFeatures()
             }
-            }
 
             // Bottom Actions (Red-bordered Sign Out + Close Menu)
             VStack(spacing: 10) {

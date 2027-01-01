@@ -498,7 +498,6 @@ struct ProfileSettingsAndLegalView: View {
                     }
                 }
             }
-            }
             .sheet(isPresented: $showPrivacyDialog) {
                 PrivacyAndTermsSheet()
             }
