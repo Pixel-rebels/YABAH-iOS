@@ -59,14 +59,8 @@ struct PassengerAuthView: View {
         let isRTL = language.isRTL
 
         ZStack {
-            LinearGradient(
-                colors: palette.isDark
-                    ? [YabaColors.darkCanvasDeep, YabaColors.deepNavySurface, YabaColors.splashDeepBg]
-                    : [YabaColors.sandBeigeLight, YabaColors.sandBeige, YabaColors.warmIvoryBg],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            palette.background
+                .ignoresSafeArea()
 
             switch authStep {
             case .phoneEntry:
@@ -373,6 +367,7 @@ struct PassengerAuthView: View {
                 }
                 .environment(\.layoutDirection, .leftToRight)
             }
+            .environment(\.layoutDirection, .leftToRight)
             .padding(.horizontal, 14)
             .frame(height: 56)
             .background(

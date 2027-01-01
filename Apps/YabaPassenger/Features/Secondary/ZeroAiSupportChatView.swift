@@ -231,14 +231,22 @@ struct ZeroAiSupportChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {
                         Task { await loadInitial() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.onSurface)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(palette.surfaceVariant))
+                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
+
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .task {

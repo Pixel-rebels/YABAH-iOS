@@ -18,8 +18,7 @@ enum PassengerDestinationRoute: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// 1:1 SwiftUI parity with `YabaNavigationDrawerContent` (`YabaNavigationDrawer.kt` vc23)
-/// styled in `#03 Baghdad Green on Sand Beige` (`#0F4D3F -> #072B23`, Cream canvas `#FAF8F4`).
+/// 1:1 SwiftUI parity with `PassengerSideDrawerV2.kt` (`Yaba-Passenger` Android V2).
 struct YabaNavigationDrawerView: View {
     @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
@@ -33,6 +32,11 @@ struct YabaNavigationDrawerView: View {
     var avatarUrl: String? = nil
     var uiFeatures: MobileUiFeaturesConfig = MobileUiFeaturesConfig()
     var vipEnabled: Bool = true
+    var vipLevel: Int = 1
+    var vipSpinsCount: Int = 0
+    var referralsEnabled: Bool = true
+    var onlinePaymentGatewaysEnabled: Bool = false
+    var onCloseDrawer: (() -> Void)? = nil
     let onSelectRoute: (PassengerDestinationRoute) -> Void
     let onSignOut: () -> Void
 
@@ -40,334 +44,338 @@ struct YabaNavigationDrawerView: View {
         let isRTL = language.isRTL
         let rawName = session?.fullName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let displayName = rawName.isEmpty
-            ? language.tr("مستخدم يابة", "YABA Passenger")
+            ? language.tr("مستخدم يابة", "YABA Passenger", "سەرنشینی یابە")
             : rawName
         let rawPhone = session?.phoneE164 ?? ""
         let displayPhone = rawPhone.isEmpty
-            ? language.tr("حساب يابة الرسمي", "Official YABA Account")
+            ? language.tr("حساب يابة الرسمي", "Official YABA Account", "هەژماری فەرمی یابە")
             : rawPhone
         let initials = Self.makeInitials(displayName, isRTL: isRTL)
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.22"
 
         VStack(spacing: 0) {
-            // Official #0F4D3F -> #072B23 Baghdad Green Brand Header
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    YabaBrandWordmark(
-                        lightOnDark: true,
-                        isEnglish: language == .english,
-                        width: 74,
-                        height: 30
-                    )
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    // 1. V2 Header: Theme Toggle Pill, Title, Circular Close Button
+                    HStack(spacing: 8) {
+                        YabaThemeQuickPill()
 
-                    Spacer()
+                        Spacer(minLength: 4)
 
-                    if session?.isPhoneVerified == true {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 12, weight: .bold))
-                            Text(language.tr("موثّق", "Verified"))
-                                .font(YabaTypography.labelSmallBold)
+                        Text(language.tr("القائمة الجانبية", "Passenger Menu", "لیستی سەرنشین"))
+                            .font(YabaTypography.titleSmallExtraBold)
+                            .foregroundColor(palette.onSurface)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        YabaV2CloseButton {
+                            if let onCloseDrawer {
+                                onCloseDrawer()
+                            } else {
+                                onSelectRoute(.homeMap)
+                            }
                         }
-                        .foregroundColor(YabaColors.sandBeigeLight)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(YabaColors.sandBeige.opacity(0.22)))
-                        .overlay(Capsule().stroke(YabaColors.sandBeige.opacity(0.55), lineWidth: 1))
                     }
-                }
 
-                HStack(spacing: 12) {
-                    Group {
-                        if let avatarUrl, let url = URL(string: avatarUrl) {
-                            AsyncImage(url: url) { phase in
-                                switch phase {
-                                case .success(let img):
-                                    img.resizable().scaledToFill()
-                                default:
-                                    Circle()
-                                        .fill(YabaColors.sandBeige)
-                                        .overlay(
-                                            Text(initials)
-                                                .font(YabaTypography.titleMediumExtraBold)
-                                                .foregroundColor(YabaColors.baghdadGreenDeep)
-                                        )
+                    // 2. V2 Elevated Profile Card: Gold-ring Avatar, Name, LTR Phone, Edit Pencil, Divider, Rank + Gold VIP Pill
+                    YabaV2Card(
+                        cornerRadius: 20,
+                        padding: 14,
+                        backgroundColor: palette.surfaceElevated,
+                        borderColor: palette.outline
+                    ) {
+                        VStack(spacing: 12) {
+                            HStack(spacing: 10) {
+                                Group {
+                                    if let avatarUrl, let url = URL(string: avatarUrl) {
+                                        AsyncImage(url: url) { phase in
+                                            switch phase {
+                                            case .success(let img):
+                                                img.resizable().scaledToFill()
+                                            default:
+                                                Circle()
+                                                    .fill(palette.primary)
+                                                    .overlay(
+                                                        Text(initials)
+                                                            .font(YabaTypography.titleMediumExtraBold)
+                                                            .foregroundColor(palette.onPrimary)
+                                                    )
+                                            }
+                                        }
+                                    } else {
+                                        Circle()
+                                            .fill(palette.primary)
+                                            .overlay(
+                                                Text(initials)
+                                                    .font(YabaTypography.titleMediumExtraBold)
+                                                    .foregroundColor(palette.onPrimary)
+                                            )
+                                    }
+                                }
+                                .frame(width: 48, height: 48)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(YabaColors.vipGoldBright, lineWidth: 2))
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(displayName)
+                                        .font(YabaTypography.titleMediumExtraBold)
+                                        .foregroundColor(palette.onSurface)
+                                        .lineLimit(1)
+
+                                    Text(displayPhone)
+                                        .font(YabaTypography.labelSmall)
+                                        .foregroundColor(palette.onSurfaceVariant)
+                                        .yabaTabularNumerals()
+                                        .environment(\.layoutDirection, .leftToRight)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 4)
+
+                                Button {
+                                    onSelectRoute(.profile)
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundColor(palette.accentText)
+                                        .frame(width: 36, height: 36)
+                                        .background(Circle().fill(palette.surface))
+                                        .overlay(Circle().stroke(palette.outline, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Rectangle()
+                                .fill(palette.outline)
+                                .frame(height: 1)
+
+                            HStack {
+                                Text(
+                                    language.tr(
+                                        "راكب يابة • \(completedTripsCount) رحلة",
+                                        "YABA Rider • \(completedTripsCount) trips",
+                                        "سەرنشینی یابە • \(completedTripsCount) گەشت"
+                                    )
+                                )
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                                .yabaTabularNumerals()
+
+                                Spacer()
+
+                                YabaV2BadgePill(
+                                    text: "VIP \(max(1, vipLevel))",
+                                    foreground: palette.isDark ? YabaColors.vipGoldBright : YabaColors.historicGold,
+                                    background: palette.isDark ? YabaColors.darkWarnBg : YabaColors.lightWarnBg,
+                                    border: (palette.isDark ? YabaColors.vipGoldBright : YabaColors.historicGold).opacity(0.35)
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Unified Menu List Card (ONE elevated rounded card, clean 5pt spacing, ZERO dividers)
+                    YabaV2Card(
+                        cornerRadius: 20,
+                        padding: 8,
+                        backgroundColor: palette.surfaceElevated,
+                        borderColor: palette.outline
+                    ) {
+                        VStack(spacing: 5) {
+                            v2MenuItem(
+                                icon: "map.fill",
+                                label: language.tr("الخريطة الرئيسية", "Main Map", "نەخشەی سەرەکی"),
+                                selected: true
+                            ) {
+                                onSelectRoute(.homeMap)
+                            }
+
+                            if vipEnabled && uiFeatures.vipCenterEnabled {
+                                v2MenuItem(
+                                    icon: "crown.fill",
+                                    label: language.tr("VIP وعجلة الحظ", "VIP & Lucky Wheel", "VIP و چەرخی بەخت"),
+                                    badgeText: language.tr("\(vipSpinsCount) لفة", "\(vipSpinsCount) Spins", "\(vipSpinsCount) خول"),
+                                    iconTint: palette.isDark ? YabaColors.vipGoldBright : YabaColors.historicGold
+                                ) {
+                                    onSelectRoute(.vipHub)
                                 }
                             }
-                        } else {
-                            Circle()
-                                .fill(YabaColors.sandBeige)
-                                .overlay(
-                                    Text(initials)
-                                        .font(YabaTypography.titleMediumExtraBold)
-                                        .foregroundColor(YabaColors.baghdadGreenDeep)
-                                )
-                        }
-                    }
-                    .frame(width: YabaMetrics.Size.avatarRing, height: YabaMetrics.Size.avatarRing)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(YabaColors.sandBeigeLight, lineWidth: 2))
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(displayName)
-                            .font(YabaTypography.titleMediumExtraBold)
-                            .foregroundColor(YabaColors.pureWhite)
-                            .lineLimit(1)
+                            if uiFeatures.walletEnabled {
+                                v2MenuItem(
+                                    icon: "wallet.pass.fill",
+                                    label: language.tr("محفظة يابة", "YABA Wallet", "جزدان یابە"),
+                                    badgeText: !onlinePaymentGatewaysEnabled
+                                        ? language.tr("قريباً", "Soon", "بەم زووانە")
+                                        : nil
+                                ) {
+                                    onSelectRoute(.wallet)
+                                }
+                            }
 
-                        Text(displayPhone)
-                            .font(YabaTypography.bodySmall)
-                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.9))
-                            .environment(\.layoutDirection, .leftToRight)
-                            .lineLimit(1)
-                    }
+                            v2MenuItem(
+                                icon: "medal.fill",
+                                label: language.tr("ميداليات وأوسمة يابة", "YABA Medals", "مەدالیاکانی یابە")
+                            ) {
+                                onSelectRoute(.medals)
+                            }
 
-                    Spacer(minLength: 0)
-                }
+                            v2MenuItem(
+                                icon: "clock.arrow.circlepath",
+                                label: language.tr("رحلاتي والأماكن المحفوظة", "My Trips & Saved Places", "گەشتەکانم و شوێنەکان")
+                            ) {
+                                onSelectRoute(.tripsAndPlaces)
+                            }
 
-                //Activity Summary Strip (Labels above counts matching `YabaNavigationDrawer.kt:238-280`)
-                HStack(spacing: 0) {
-                    VStack(alignment: .center, spacing: 2) {
-                        Text(language.tr("الرحلات المكتملة", "Completed trips"))
-                            .font(YabaTypography.labelSmall)
-                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
-                            .lineLimit(1)
-                        Text("\(completedTripsCount)")
-                            .font(YabaTypography.titleMediumExtraBold)
-                            .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.pureWhite)
-                    }
-                    .frame(maxWidth: .infinity)
+                            v2MenuItem(
+                                icon: "figure.2.and.child.holdinghands",
+                                label: language.tr("متابعة رحلة عائلية", "Follow Family Trip", "گەشتی خێزانی"),
+                                badgeText: followedTripsCount > 0 ? "\(followedTripsCount)" : nil
+                            ) {
+                                onSelectRoute(.familyTracking)
+                            }
 
-                    Rectangle()
-                        .fill(YabaColors.sandBeige.opacity(0.32))
-                        .frame(width: 1, height: 28)
+                            if uiFeatures.offersEnabled {
+                                v2MenuItem(
+                                    icon: "tag.fill",
+                                    label: language.tr("العروض وأكواد الخصم", "Offers & Promos", "داشکاندنەکان")
+                                ) {
+                                    onSelectRoute(.promos)
+                                }
+                            }
 
-                    VStack(alignment: .center, spacing: 2) {
-                        Text(language.tr("الأماكن المحفوظة", "Saved places"))
-                            .font(YabaTypography.labelSmall)
-                            .foregroundColor(YabaColors.sandBeigeLight.opacity(0.92))
-                            .lineLimit(1)
-                        Text("\(savedPlacesCount)")
-                            .font(YabaTypography.titleMediumExtraBold)
-                            .yabaTabularNumerals()
-                            .foregroundColor(YabaColors.sandBeigeLight)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
-                        .fill(YabaColors.pureWhite.opacity(0.11))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
-                        .stroke(YabaColors.sandBeige.opacity(0.28), lineWidth: 1)
-                )
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 52)
-            .padding(.bottom, 20)
-            .background(
-                LinearGradient(
-                    colors: [YabaColors.baghdadGreen, YabaColors.baghdadGreenDeep],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
+                            v2MenuItem(
+                                icon: "bell.fill",
+                                label: language.tr("الإشعارات", "Notifications", "ئاگادارکردنەوەکان"),
+                                badgeText: unreadNotificationsCount > 0 ? (unreadNotificationsCount > 9 ? "9+" : "\(unreadNotificationsCount)") : nil,
+                                badgeIsDanger: unreadNotificationsCount > 0
+                            ) {
+                                onSelectRoute(.notifications)
+                            }
 
-            // 6 Exact vc23 Navigation Menu Items
-            ScrollView {
-                VStack(spacing: 4) {
-                    drawerItem(
-                        icon: "map.fill",
-                        label: language.tr("الخريطة الرئيسية", "Main Map"),
-                        isSelected: true
-                    ) {
-                        onSelectRoute(.homeMap)
-                    }
+                            v2MenuItem(
+                                icon: "headphones",
+                                label: language.tr("الدعم والمساعدة", "Support & Help", "پشتگیری و یارمەتی")
+                            ) {
+                                onSelectRoute(.support)
+                            }
 
-                    drawerItem(
-                        icon: "figure.2.and.child.holdinghands",
-                        label: language.tr("متابعة رحلة عائلية", "Follow Family Trip"),
-                        badgeCount: followedTripsCount
-                    ) {
-                        onSelectRoute(.familyTracking)
-                    }
-
-                    drawerItem(
-                        icon: "clock.arrow.circlepath",
-                        label: language.tr("رحلاتي والأماكن المحفوظة", "My Trips & Saved Places")
-                    ) {
-                        onSelectRoute(.tripsAndPlaces)
-                    }
-
-                    if uiFeatures.walletEnabled {
-                        drawerItem(
-                            icon: "wallet.pass.fill",
-                            label: language.tr("المحفظة والرصيد", "Wallet & Balance")
-                        ) {
-                            onSelectRoute(.wallet)
+                            v2MenuItem(
+                                icon: "gearshape.fill",
+                                label: language.tr("الملف الشخصي والإعدادات", "Profile & Settings", "پرۆفایل و ڕێکخستنەکان")
+                            ) {
+                                onSelectRoute(.profile)
+                            }
                         }
                     }
 
-                    if uiFeatures.offersEnabled {
-                        drawerItem(
-                            icon: "tag.fill",
-                            label: language.tr("العروض وأكواد الخصم", "Promos & VIP Discounts")
-                        ) {
-                            onSelectRoute(.promos)
+                    if let activeCityLabel, !activeCityLabel.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(palette.accentText)
+                            Text("\(language.tr("المدينة النشطة:", "Active city:", "شاری چالاک:")) \(activeCityLabel)")
+                                .font(YabaTypography.labelSmall)
+                                .foregroundColor(palette.onSurfaceVariant)
+                            Spacer()
                         }
-                    }
-
-                    if uiFeatures.vipCenterEnabled {
-                        drawerItem(
-                            icon: "crown.fill",
-                            label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
-                        ) {
-                            onSelectRoute(.vipHub)
-                        }
-                    }
-
-                    drawerItem(
-                        icon: "medal.fill",
-                        label: language.tr("ميداليات وأوسمة يابه", "YABA Medals", "مەدالیاکانی یابە")
-                    ) {
-                        onSelectRoute(.medals)
-                    }
-
-                    if vipEnabled && uiFeatures.vipCenterEnabled {
-                        drawerItem(
-                            icon: "crown.fill",
-                            label: language.tr("مركز VIP والأوسمة", "VIP Hub & Medals", "ناوەندی VIP و مەدالیاکان")
-                        ) {
-                            onSelectRoute(.vipHub)
-                        }
-                    }
-
-                    drawerItem(
-                        icon: "bell.fill",
-                        label: language.tr("الإشعارات", "Notifications"),
-                        badgeCount: unreadNotificationsCount
-                    ) {
-                        onSelectRoute(.notifications)
-                    }
-
-                    drawerItem(
-                        icon: "headphones",
-                        label: language.tr("الدعم والمساعدة", "Support & Help")
-                    ) {
-                        onSelectRoute(.support)
-                    }
-
-                    drawerItem(
-                        icon: "person.fill",
-                        label: language.tr("الملف الشخصي والإعدادات", "Profile & Settings")
-                    ) {
-                        onSelectRoute(.profile)
+                        .padding(.horizontal, 4)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .padding(.top, 54)
+                .padding(.bottom, 16)
             }
 
-            Spacer(minLength: 0)
+            Rectangle()
+                .fill(palette.outline)
+                .frame(height: 1)
 
-            if let activeCityLabel, !activeCityLabel.isEmpty {
-                Text("\(language.tr("المدينة النشطة:", "Active city:")) \(activeCityLabel)")
-                .font(YabaTypography.labelSmall)
-                .foregroundColor(palette.onSurfaceVariant)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
-            }
-
+            // 4. Footer: Sign Out + Version
             HStack {
-                YabaThemeQuickPill()
+                Button(action: onSignOut) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.system(size: 15, weight: .bold))
+                        Text(language.tr("تسجيل الخروج", "Sign Out", "چوونەدەرەوە"))
+                            .font(YabaTypography.labelLargeBold)
+                    }
+                    .foregroundColor(YabaColors.dangerRed)
+                    .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+
                 Spacer()
+
+                Text("v\(appVersion)")
+                    .font(YabaTypography.labelSmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .yabaTabularNumerals()
+                    .environment(\.layoutDirection, .leftToRight)
             }
             .padding(.horizontal, 18)
-            .padding(.top, 4)
-
-            Divider()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-
-            Button(action: onSignOut) {
-                HStack(spacing: 12) {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(YabaColors.dangerRed)
-                    Text(language.tr("تسجيل الخروج", "Sign out"))
-                        .font(YabaTypography.titleSmallExtraBold)
-                        .foregroundColor(YabaColors.dangerRed)
-                    Spacer()
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.clear)
-                )
-            }
-            .buttonStyle(.plain)
+            .padding(.top, 6)
             .padding(.bottom, 22)
         }
         .frame(maxHeight: .infinity)
-        .background(
-            ZStack {
-                Rectangle().fill(.regularMaterial)
-                palette.background.opacity(palette.isDark ? 0.92 : 0.95)
-            }
-            .ignoresSafeArea()
-        )
+        .background(palette.surface.ignoresSafeArea())
         .clipShape(DrawerEndRoundedShape(radius: 28, isRTL: isRTL))
         .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.14), radius: 22, x: isRTL ? -6 : 6, y: 0)
     }
 
     @ViewBuilder
-    private func drawerItem(
+    private func v2MenuItem(
         icon: String,
         label: String,
-        badgeCount: Int = 0,
-        isSelected: Bool = false,
+        selected: Bool = false,
+        badgeText: String? = nil,
+        badgeIsDanger: Bool = false,
+        iconTint: Color? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        let fg = selected ? (palette.isDark ? palette.onSurface : palette.primary) : palette.onSurface
+        let resolvedIconTint = iconTint ?? (selected ? (palette.isDark ? palette.primary : palette.primary) : palette.onSurfaceVariant)
+
         Button(action: action) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? YabaColors.baghdadGreen : palette.surfaceVariant)
-                    .frame(width: 36, height: 36)
-                    .overlay(
-                        Image(systemName: icon)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(isSelected ? YabaColors.pureWhite : palette.accentText)
-                    )
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(resolvedIconTint)
+                    .frame(width: 22)
 
                 Text(label)
-                    .font(isSelected ? YabaTypography.titleSmallExtraBold : YabaTypography.titleSmallBold)
-                    .foregroundColor(isSelected ? palette.accentText : palette.onSurface)
+                    .font(selected ? YabaTypography.titleSmallExtraBold : YabaTypography.titleSmallBold)
+                    .foregroundColor(fg)
                     .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                if badgeCount > 0 {
-                    Text(badgeCount > 9 ? "9+" : "\(badgeCount)")
+                if let badgeText, !badgeText.isEmpty {
+                    Text(badgeText)
                         .font(YabaTypography.labelSmallExtraBold)
                         .yabaTabularNumerals()
-                        .foregroundColor(YabaColors.pureWhite)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(YabaColors.dangerRed))
+                        .foregroundColor(
+                            badgeIsDanger
+                                ? YabaColors.pureWhite
+                                : (palette.isDark ? YabaColors.vipGoldBright : YabaColors.historicGold)
+                        )
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule().fill(
+                                badgeIsDanger
+                                    ? YabaColors.dangerRed
+                                    : (palette.isDark ? YabaColors.darkWarnBg : YabaColors.lightWarnBg)
+                            )
+                        )
+                        .environment(\.layoutDirection, .leftToRight)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
             .background(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
-                    .fill(isSelected ? palette.accentBg : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.tile, style: .continuous)
-                    .stroke(isSelected ? YabaColors.baghdadGreen.opacity(0.25) : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected ? palette.accentBg : Color.clear)
             )
         }
         .buttonStyle(.plain)

@@ -761,11 +761,11 @@ struct ActiveTripPanelView: View {
 
                         Text(tierLabel)
                             .font(YabaTypography.labelSmallBold)
-                            .foregroundColor(YabaColors.baghdadGreenDeep)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(YabaColors.sandBeigeLight))
-                            .overlay(Capsule().stroke(palette.outline, lineWidth: 0.8))
+                            .foregroundColor(palette.accentText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(palette.accentBg))
+                            .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                     }
 
                     let vehicleLine = [captain?.vehicleMakeModel, captain?.vehicleColorAr]

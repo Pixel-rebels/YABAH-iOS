@@ -466,6 +466,15 @@ struct PassengerHomeView: View {
                         avatarUrl: sessionStore.passengerAvatarUrl,
                         uiFeatures: uiFeatures,
                         vipEnabled: sessionStore.phase4Bootstrap.vipEnabled,
+                        vipLevel: vipStatus.currentLevel,
+                        vipSpinsCount: vipStatus.unredeemedSpins,
+                        referralsEnabled: sessionStore.phase4Bootstrap.referralsEnabled,
+                        onlinePaymentGatewaysEnabled: sessionStore.phase4Bootstrap.onlinePaymentGatewaysEnabled,
+                        onCloseDrawer: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isDrawerOpen = false
+                            }
+                        },
                         onSelectRoute: { route in
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isDrawerOpen = false
@@ -796,33 +805,27 @@ struct PassengerHomeView: View {
                         isEnglish: language == .english,
                         width: 48,
                         height: 24,
-                        customColor: palette.isDark ? YabaColors.sandBeigeLight : nil
+                        customColor: palette.isDark ? Color(hex: 0xF4F7F5) : YabaColors.baghdadGreen
                     )
 
                     Rectangle()
-                        .fill(palette.accentText.opacity(0.32))
+                        .fill(palette.outline)
                         .frame(width: 1, height: 14)
 
                     Text(displayedGovernorateNameAr)
                         .font(YabaTypography.labelMediumExtraBold)
-                        .foregroundColor(palette.isDark ? YabaColors.sandBeigeLight : YabaColors.baghdadGreen)
+                        .foregroundColor(palette.onSurface)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 42)
                 .background(
-                    ZStack {
-                        Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(palette.isDark ? YabaColors.navyCard.opacity(0.86) : YabaColors.sandBeige.opacity(0.92))
-                    }
+                    Capsule().fill(palette.surface.opacity(0.96))
                 )
                 .overlay(
-                    Capsule().stroke(
-                        LinearGradient(colors: [palette.glassTopHighlight, palette.outline], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1
-                    )
+                    Capsule().stroke(palette.outline, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(palette.isDark ? 0.36 : 0.10), radius: 12, y: 4)
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.36 : 0.08), radius: 12, y: 4)
                 .onTapGesture {
                     if !homePickupInsideServiceArea, let allowed = selectedCity {
                         recenterToAllowedCity(allowed)
@@ -2131,8 +2134,12 @@ struct PassengerHomeView: View {
         let isRoundTripMode = (tripMode == .roundTrip)
         let isSamePickupDropoff = dropoffPoint.map { isPickupAndDropoffTooClose(pickup: pickupPoint, dropoff: $0) } ?? false
 
-        // Header Row: "تفاصيل المسار" + Swap + "ذهاب وعودة" / "وجهتين" compact pills
+        // Header Row: Circular Back + "تفاصيل المسار" + Swap + "ذهاب وعودة" / "وجهتين" compact pills
         HStack(spacing: 8) {
+            YabaV2BackButton {
+                stepBackFromBooking()
+            }
+
             Text(language.tr("تفاصيل المسار", "Route details"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
@@ -2702,6 +2709,10 @@ struct PassengerHomeView: View {
         let invalidFamilyPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
 
         HStack(spacing: 8) {
+            YabaV2BackButton {
+                stepBackFromBooking()
+            }
+
             Text(language.tr("اختر الفئة والتسعيرة", "Choose ride class & fare"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)
@@ -3169,7 +3180,11 @@ struct PassengerHomeView: View {
             : vipAdjustedFare
         let invalidFamilyPhone = bookingForOther && contactPreference == "rider" && GeoMath.normalizeIraqiPhone(riderContactPhone) == nil
 
-        HStack {
+        HStack(spacing: 8) {
+            YabaV2BackButton {
+                stepBackFromBooking()
+            }
+
             Text(language.tr("الدفع وتأكيد الطلب", "Payment & confirmation"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(palette.onSurface)

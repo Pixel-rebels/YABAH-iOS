@@ -40,13 +40,14 @@ struct FamilyTripShareOwnerDialog: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(language.tr("رمز المتابعة (مرة واحدة)", "One-time invite code"))
                                 .font(YabaTypography.labelLargeBold)
-                                .foregroundColor(YabaColors.baghdadGreenDeep)
+                                .foregroundColor(palette.onSurface)
 
                             HStack {
                                 Text(code)
                                     .font(YabaTypography.headlineLarge)
                                     .yabaTabularNumerals()
-                                    .foregroundColor(YabaColors.baghdadGreen)
+                                    .foregroundColor(palette.accentText)
+                                    .environment(\.layoutDirection, .leftToRight)
                                 Spacer()
                                 Button {
                                     UIPasteboard.general.string = code
@@ -66,8 +67,8 @@ struct FamilyTripShareOwnerDialog: View {
                             }
                         }
                         .padding(14)
-                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).fill(YabaColors.sandBeigeLight))
-                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).stroke(YabaColors.historicGold, lineWidth: 1.5))
+                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).fill(palette.warnBg))
+                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.card).stroke(palette.warnBorder, lineWidth: 1))
                     }
 
                     // Invite Recipient Card
@@ -211,7 +212,10 @@ struct FamilyTripShareOwnerDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .task { await loadStatus() }
@@ -391,7 +395,10 @@ struct FamilyTrackingJoinDialog: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .task {

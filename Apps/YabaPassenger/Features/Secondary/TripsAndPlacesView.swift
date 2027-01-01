@@ -145,7 +145,10 @@ struct TripsAndPlacesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .onAppear {
@@ -174,7 +177,10 @@ struct TripsAndPlacesView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            YabaBackButton { ratingTargetTrip = nil }
+                            YabaV2BackButton { ratingTargetTrip = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            YabaV2CloseButton { ratingTargetTrip = nil }
                         }
                     }
                 }
@@ -1039,7 +1045,10 @@ private struct SaveOrEditPlaceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .onAppear {
@@ -1358,15 +1367,16 @@ private struct SupportTicketThreadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
             .task {
                 messages = (try? await sessionStore.apiClient.fetchSupportMessages(ticketId: ticket.id)) ?? []
             }
         }
-        .environment(\.yabaPalette, YabaSemanticPalette.light)
-        .preferredColorScheme(.light)
         .environment(\.layoutDirection, language.layoutDirection)
     }
 }

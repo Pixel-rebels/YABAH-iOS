@@ -21,10 +21,10 @@ struct TripChatView: View {
 
     private var quickReplies: [String] {
         [
-            language.tr("أني واگف يم النقطة", "I am waiting at pickup"),
-            language.tr("دقيقتين وأطلع لك", "Coming out in 2 minutes"),
-            language.tr("وين وصلت كابتن؟", "Where have you reached, captain?"),
-            language.tr("أوكف يم الشارع الرئيسي", "Wait by the main street")
+            language.tr("أنا عند الباب", "I'm at the door", "من لە لای دەرگام"),
+            language.tr("انتظرني دقيقتين", "Wait 2 minutes", "دوو خولەک چاوەڕێم بە"),
+            language.tr("اتصل بي", "Call me", "پەیوەندیم پێوە بکە"),
+            language.tr("أين وصلت كابتن؟", "Where are you, captain?", "گەیشتیتە کوێ کاپتن؟")
         ]
     }
 
@@ -143,36 +143,27 @@ struct TripChatView: View {
                         }
 
                         HStack(spacing: 8) {
-                            TextField(language.tr("اكتب رسالتك هنا…", "Type your message…"), text: $draftText)
+                            TextField(language.tr("اكتب رسالتك هنا…", "Type your message…", "نامەکەت لێرە بنووسە…"), text: $draftText)
                                 .font(YabaTypography.bodyLarge)
-                                .padding(.horizontal, 14)
-                                .frame(height: 44)
-                                .background(
-                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                        .fill(palette.surfaceVariant)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                        .stroke(palette.outline, lineWidth: 1)
-                                )
+                                .padding(.horizontal, 16)
+                                .frame(height: 46)
+                                .background(Capsule().fill(palette.surfaceVariant))
+                                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
 
+                            let canSend = !isSending && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             Button {
                                 let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !text.isEmpty else { return }
                                 draftText = ""
                                 Task { await sendMessage(text) }
                             } label: {
-                                Text(language.tr("إرسال", "Send"))
-                                    .font(YabaTypography.labelLargeExtraBold)
+                                Image(systemName: "paperplane.fill")
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(YabaColors.pureWhite)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 44)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                                            .fill(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? YabaColors.mutedSlate : YabaColors.turquoise)
-                                    )
+                                    .frame(width: 46, height: 46)
+                                    .background(Circle().fill(canSend ? palette.primary : palette.onSurfaceVariant.opacity(0.4)))
                             }
-                            .disabled(isSending || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(!canSend)
                         }
                         .padding(.horizontal, 14)
                         .padding(.bottom, 10)
@@ -186,7 +177,7 @@ struct TripChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
+                    YabaV2BackButton { dismiss() }
                 }
                 if !isReadOnly {
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -194,8 +185,13 @@ struct TripChatView: View {
                             Task { await triggerCallOrSms(isSms: false) }
                         } label: {
                             Image(systemName: "phone.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(palette.accentText)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(palette.accentBg))
+                                .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                         }
-                        .accessibilityLabel(language.tr("اتصال", "Call"))
+                        .accessibilityLabel(language.tr("اتصال", "Call", "پەیوەندی"))
                     }
                 }
             }
@@ -214,6 +210,9 @@ struct TripChatView: View {
 
     @ViewBuilder
     private func chatBubble(msg: TripChatMessage, isMine: Bool) -> some View {
+        let outgoingFill = palette.isDark ? Color(hex: 0x14382B) : YabaColors.baghdadGreen
+        let outgoingBorder = palette.isDark ? YabaColors.baghdadGreenBright.opacity(0.45) : Color.clear
+
         HStack {
             if isMine { Spacer(minLength: 48) }
 
@@ -221,15 +220,15 @@ struct TripChatView: View {
                 Text(msg.body)
                     .font(YabaTypography.bodyMedium)
                     .foregroundColor(isMine ? YabaColors.pureWhite : palette.onSurface)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(isMine ? YabaColors.turquoise : palette.surface)
+                            .fill(isMine ? outgoingFill : palette.surfaceElevated)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(isMine ? Color.clear : palette.outline, lineWidth: 1)
+                            .stroke(isMine ? outgoingBorder : palette.outline, lineWidth: 1)
                     )
 
                 HStack(spacing: 4) {
@@ -238,6 +237,7 @@ struct TripChatView: View {
                             .font(YabaTypography.labelSmall)
                             .foregroundColor(palette.onSurfaceVariant)
                             .yabaTabularNumerals()
+                            .environment(\.layoutDirection, .leftToRight)
                     }
                     if isMine {
                         Text(
