@@ -29,8 +29,6 @@ struct ActiveTripPanelView: View {
     let onCancelTimedOutSearch: (ActiveTripSummary) async -> Void
 
     @State private var showCancelReasonsSheet = false
-    @State private var showCancelSearchConfirm = false
-    @State private var isCancellingSearch = false
     @State private var showTripChat = false
     @State private var showDestinationChange = false
     @State private var showMoreActions = false
@@ -47,7 +45,6 @@ struct ActiveTripPanelView: View {
     @State private var isMutating = false
     @State private var trustedCaptainAdded = false
     @State private var isAddingTrustedCaptain = false
-    @State private var searchPulse = false
     @State private var searchStartedAt = Date()
     @State private var searchStartedTripId: String = ""
     @State private var arrivedFallbackAt = Date()
@@ -83,7 +80,6 @@ struct ActiveTripPanelView: View {
                 if isSearchTimedOut {
                     noCaptainFoundSection(isFromTimeout: true)
                 } else {
-                    stageTimeline(activeIndex: 1)
                     searchingSection()
                 }
             case .accepted:
@@ -247,20 +243,15 @@ struct ActiveTripPanelView: View {
         }
         .task(id: "\(trip.tripId):\(trip.stage.rawValue):\(isSearchTimedOut)") {
             guard trip.stage == .requested, !isSearchTimedOut else { return }
-            if searchStartedTripId != trip.tripId {
-                searchStartedTripId = trip.tripId
-                let createdRaw = trip.createdAtIso.isEmpty ? trip.createdAtFormatted : trip.createdAtIso
-                if let parsedCreated = YabaDateParser.parseISO8601(createdRaw),
-                   abs(Date().timeIntervalSince(parsedCreated)) < 120 {
-                    searchStartedAt = parsedCreated
-                } else {
-                    searchStartedAt = Date()
-                }
-            }
+            beginSearchClock()
             let remaining = max(1.0, 120.0 - Date().timeIntervalSince(searchStartedAt))
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
             guard !Task.isCancelled, trip.stage == .requested else { return }
             onSearchTimedOut(trip.tripId)
+        }
+        .animation(.easeInOut(duration: 0.35), value: trip.stage)
+        .onChange(of: trip.stage) { newStage in
+            if newStage == .accepted { YabaHaptics.notify(.success) }
         }
         .task(id: trip.captain?.photoPath) {
             await loadCaptainAvatarIfAvailable()
@@ -279,9 +270,9 @@ struct ActiveTripPanelView: View {
             .environmentObject(sessionStore)
         }
         .sheet(isPresented: $showCancelReasonsSheet) {
-            ControlledCancelSheet(
+            CancelReasonSheet(
                 trip: trip,
-                policy: enforcement.policy,
+                gracePeriodSeconds: enforcement.policy.gracePeriodSeconds,
                 onCancelled: { result in
                     showCancelReasonsSheet = false
                     if result.penaltyApplied {
@@ -289,10 +280,11 @@ struct ActiveTripPanelView: View {
                     }
                     onTripCleared()
                 },
-                onForceResetLocally: {
+                onAlreadyOver: {
                     showCancelReasonsSheet = false
                     onTripCleared()
-                }
+                },
+                onRefreshTrip: onRefreshTrip
             )
             .environmentObject(sessionStore)
         }
@@ -368,22 +360,6 @@ struct ActiveTripPanelView: View {
                     "الرحلة رقم \(String(trip.tripId.prefix(8))) • الكابتن: \(capLabel) • لوحة: \(plateLabel)",
                     "Trip #\(String(trip.tripId.prefix(8))) • Captain: \(capLabel) • Plate: \(plateLabel)",
                     "گەشتی ژمارە \(String(trip.tripId.prefix(8))) • کاپتن: \(capLabel) • ژمارەی ئۆتۆمبێل: \(plateLabel)"
-                )
-            )
-        }
-        .alert(
-            language.tr("تأكيد إلغاء الطلب", "Confirm cancel request"),
-            isPresented: $showCancelSearchConfirm
-        ) {
-            Button(language.tr("تراجع", "Back"), role: .cancel) {}
-            Button(language.tr("نعم، إلغاء الطلب", "Yes, cancel request"), role: .destructive) {
-                Task { await cancelSearchingTripNow() }
-            }
-        } message: {
-            Text(
-                language.tr(
-                    "هل أنت متأكد من إلغاء البحث عن كابتن والعودة للشاشة الرئيسية؟",
-                    "Are you sure you want to cancel searching for a captain and return home?"
                 )
             )
         }
@@ -562,82 +538,29 @@ struct ActiveTripPanelView: View {
 
     // MARK: - Searching Captain (`requested`)
 
+    /// Starts the waiting clock once per trip, from the server's time when it is plausible.
+    private func beginSearchClock() {
+        guard searchStartedTripId != trip.tripId else { return }
+        searchStartedTripId = trip.tripId
+        let now = Date()
+        let createdRaw = trip.createdAtIso.isEmpty ? trip.createdAtFormatted : trip.createdAtIso
+        if let created = YabaDateParser.parseISO8601(createdRaw), created <= now, now.timeIntervalSince(created) < 120 {
+            searchStartedAt = created
+        } else {
+            searchStartedAt = now
+        }
+        YabaHaptics.impact(.light)
+    }
+
     @ViewBuilder
     private func searchingSection() -> some View {
-        SearchingTimerCardView(
-            tripId: trip.tripId,
-            searchStartedAt: searchStartedAt,
-            onAppearReset: {
-                if searchStartedTripId != trip.tripId {
-                    searchStartedTripId = trip.tripId
-                    searchStartedAt = Date()
-                }
-                searchPulse = true
-            }
+        SearchWaitingView(
+            trip: trip,
+            startedAt: searchStartedAt,
+            vehicleLabel: displayVehicleClassName(captain: nil)
         )
-        .onChange(of: trip.tripId) { newId in
-            if searchStartedTripId != newId {
-                searchStartedTripId = newId
-                searchStartedAt = Date()
-            }
-        }
-
-        // Trip summary card: Pickup -> Dropoff + clean RTL label/value rows (no trailing colons)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(YabaColors.baghdadGreen)
-                    .frame(width: 10, height: 10)
-
-                Text(trip.pickup.addressAr.isEmpty ? trip.pickup.addressEn : trip.pickup.addressAr)
-                    .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(palette.onSurface)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-            }
-
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(YabaColors.historicGold)
-                    .frame(width: 10, height: 10)
-
-                Text(trip.dropoff.addressAr.isEmpty ? trip.dropoff.addressEn : trip.dropoff.addressAr)
-                    .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(palette.onSurface)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-            }
-
-            Divider()
-                .background(palette.outline.opacity(0.6))
-
-            HStack {
-                Text(language.tr("الفئة المختارة", "Selected class", "جۆری هەڵبژێردراو"))
-                    .font(YabaTypography.bodySmall)
-                    .foregroundColor(palette.onSurfaceVariant)
-                Spacer()
-                Text(displayVehicleClassName(captain: nil))
-                    .font(YabaTypography.labelLargeExtraBold)
-                    .foregroundColor(palette.onSurface)
-            }
-
-            HStack {
-                Text(language.tr("الأجرة التقديرية", "Estimated fare", "کرێی خەمڵێنراو"))
-                    .font(YabaTypography.bodySmall)
-                    .foregroundColor(palette.onSurfaceVariant)
-                Spacer()
-                Text(language.currency(trip.fareIqd))
-                    .font(YabaTypography.labelLargeExtraBold)
-                    .yabaTabularNumerals()
-                    .foregroundColor(palette.accentText)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.outline, lineWidth: 1))
+        .onAppear(perform: beginSearchClock)
+        .onChange(of: trip.tripId) { _ in beginSearchClock() }
 
         // Quiet background notification hint (no yellow box)
         HStack(spacing: 6) {
@@ -710,12 +633,12 @@ struct ActiveTripPanelView: View {
                         .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous).stroke(palette.outline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .disabled(isRetryingSearch || isCancellingSearch)
+                .disabled(isRetryingSearch)
 
                 YabaPrimaryButton(
                     language.tr("إعادة المحاولة", "Retry"),
                     isLoading: isRetryingSearch,
-                    isEnabled: !isRetryingSearch && !isCancellingSearch
+                    isEnabled: !isRetryingSearch
                 ) {
                     Task { await onRetrySearch(trip) }
                 }
@@ -1404,79 +1327,28 @@ struct ActiveTripPanelView: View {
 
     @ViewBuilder
     private func cancelTripButton() -> some View {
-        let isSearching = (trip.stage == .requested)
+        let v2 = YabaV2Palette(isDark: palette.isDark)
         Button {
-            if isSearching {
-                showCancelSearchConfirm = true
-            } else {
-                showCancelReasonsSheet = true
-            }
+            showCancelReasonsSheet = true
         } label: {
-            HStack(spacing: 8) {
-                if isCancellingSearch {
-                    ProgressView().tint(YabaColors.dangerRed)
-                } else {
-                    Image(systemName: "xmark.circle")
-                }
-                Text(
-                    isSearching
-                        ? (isCancellingSearch ? language.tr("جاري الإلغاء...", "Cancelling...") : language.tr("إلغاء الطلب", "Cancel request"))
-                        : language.tr("إلغاء الرحلة", "Cancel trip")
-                )
-            }
+            Text(
+                trip.stage == .requested
+                    ? language.tr("إلغاء الطلب", "Cancel Ride", "هەڵوەشاندنەوەی گەشت")
+                    : language.tr("إلغاء الرحلة", "Cancel trip")
+            )
             .font(YabaTypography.titleSmallExtraBold)
-            .foregroundColor(YabaColors.dangerRed)
+            .foregroundColor(v2.dangerText)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .fill(YabaColors.dangerRed.opacity(0.08))
-            )
+            .frame(height: 50)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(v2.dangerFill))
             .overlay(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
-                    .stroke(YabaColors.dangerRed.opacity(0.45), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(YabaV2Palette.danger.opacity(0.55), lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isMutating || isCancellingSearch)
-    }
-
-    private func cancelSearchingTripNow() async {
-        guard !isCancellingSearch else { return }
-        actionError = nil
-        isCancellingSearch = true
-        defer { isCancellingSearch = false }
-        do {
-            _ = try await sessionStore.apiClient.cancelPassengerTripControlled(
-                tripId: trip.tripId,
-                reasonCode: "changed_mind",
-                reasonNote: nil,
-                reasonText: "إلغاء الطلب",
-                onlyIfSearching: true
-            )
-            onTripCleared()
-        } catch let apiError as ApiError {
-            let code = (apiError.errorCode ?? "").uppercased()
-            let status = apiError.statusCode ?? 0
-            let isAlreadyFinished = status == 404
-                || status == 409
-                || code.contains("CANCEL")
-                || code.contains("NOT_ACTIVE")
-                || code.contains("NOT_FOUND")
-                || code.contains("COMPLETED")
-                || code.contains("EXPIRED")
-                || code.contains("INVALID_TRANSITION")
-            if isAlreadyFinished {
-                onTripCleared()
-            } else if let refreshed = try? await sessionStore.apiClient.fetchTripDetails(tripId: trip.tripId),
-                      refreshed.stage.isTerminal {
-                onTripCleared()
-            } else {
-                actionError = apiError.localizedMessage(for: language)
-            }
-        } catch {
-            actionError = ApiError.networkUnavailable.localizedMessage(for: language)
-        }
+        .disabled(isMutating)
     }
 
     // MARK: - Helpers
@@ -1781,190 +1653,6 @@ struct TripFareBreakdownCard: View {
     }
 }
 
-// MARK: - Controlled Cancel Reasons Sheet (`ActiveTripPanel` & `PassengerEnforcementCatalog`)
-
-private struct ControlledCancelSheet: View {
-    @Environment(\.yabaPalette) private var palette
-    @Environment(\.yabaLanguage) private var language
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var sessionStore: PassengerSessionStore
-
-    let trip: ActiveTripSummary
-    let policy: EnforcementPolicyConfig
-    let onCancelled: (ControlledCancelResult) -> Void
-    let onForceResetLocally: () -> Void
-
-    @State private var selectedCode: String = "changed_mind"
-    @State private var noteText: String = ""
-    @State private var isSubmitting = false
-    @State private var showConfirmAlert = false
-    @State private var errorMessage: String?
-
-    var body: some View {
-        let isSearching = (trip.stage == .requested)
-
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(
-                        isSearching
-                            ? language.tr(
-                                "أنت الآن في مرحلة البحث عن كابتن — يمكنك إلغاء الطلب مجاناً بدون أي مخالفة.",
-                                "You are currently searching for a captain — you can cancel for free with no penalty."
-                            )
-                            : language.tr(
-                                "فترة السماح للإلغاء بدون مخالفة: \(policy.gracePeriodSeconds) ثانية من قبول الطلب.",
-                                "Penalty-free grace period: \(policy.gracePeriodSeconds) seconds after acceptance.",
-                                "ماوەی ڕێگەپێدراو بۆ هەڵوەشاندنەوە بێ سزا: \(policy.gracePeriodSeconds) چرکە دوای قەبووڵکردن."
-                            )
-                    )
-                    .font(YabaTypography.bodySmallBold)
-                    .foregroundColor(isSearching ? YabaColors.baghdadGreenDeep : YabaColors.lightWarnFg)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(isSearching ? YabaColors.mintSoft : YabaColors.softGoldSurface))
-
-                    ForEach(policy.allowedReasons) { option in
-                        let selected = selectedCode == option.code
-                        Button {
-                            selectedCode = option.code
-                            errorMessage = nil
-                        } label: {
-                            HStack {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundColor(selected ? YabaColors.turquoise : palette.onSurfaceVariant)
-                                Text(option.localizedLabel(for: language))
-                                    .font(YabaTypography.bodyMediumBold)
-                                    .foregroundColor(palette.onSurface)
-                                Spacer()
-                                if option.exempt {
-                                    Text(language.tr("معفى", "Exempt"))
-                                        .font(YabaTypography.labelSmallBold)
-                                        .foregroundColor(YabaColors.successGreen)
-                                }
-                            }
-                            .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(selected ? palette.accentBg : palette.surface))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? YabaColors.turquoise : palette.outline, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    YabaTextField(
-                        title: language.tr("ملاحظة إضافية", "Additional note"),
-                        placeholder: language.tr("اكتب توضيحاً للسبب (اختياري)...", "Write an explanation (optional)..."),
-                        text: $noteText
-                    )
-
-                    if let errorMessage {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(errorMessage)
-                                .font(YabaTypography.bodySmallBold)
-                                .foregroundColor(YabaColors.dangerRed)
-
-                            Button {
-                                onForceResetLocally()
-                            } label: {
-                                Text(language.tr("العودة للشاشة الرئيسية وتصفير الحالة", "Return home & reset trip"))
-                                    .font(YabaTypography.labelLargeBold)
-                                    .foregroundColor(YabaColors.baghdadGreen)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 42)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(YabaColors.mintSoft))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    YabaPrimaryButton(
-                        language.tr("إلغاء الرحلة", "Cancel trip"),
-                        isLoading: isSubmitting,
-                        backgroundColor: YabaColors.dangerRed
-                    ) {
-                        let chosen = policy.allowedReasons.first { $0.code == selectedCode }
-                        let trimmedNote = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
-                        if chosen?.requiresNote == true && trimmedNote.count < 3 {
-                            errorMessage = language.tr("يرجى كتابة السبب (3 أحرف على الأقل).", "Please write a reason (at least 3 characters).")
-                            return
-                        }
-                        errorMessage = nil
-                        showConfirmAlert = true
-                    }
-                }
-                .padding(YabaMetrics.Spacing.lg)
-            }
-            .background(palette.background.ignoresSafeArea())
-            .navigationTitle(language.tr("سبب إلغاء الرحلة", "Trip cancellation reason"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    YabaBackButton { dismiss() }
-                }
-            }
-            .alert(language.tr("تأكيد إلغاء الرحلة", "Confirm trip cancellation"), isPresented: $showConfirmAlert) {
-                Button(language.tr("تراجع", "Back"), role: .cancel) {}
-                Button(language.tr("نعم، إلغاء الرحلة", "Yes, cancel ride"), role: .destructive) {
-                    Task { await confirmCancel() }
-                }
-            } message: {
-                Text(
-                    isSearching
-                        ? language.tr(
-                            "هل أنت متأكد من إلغاء البحث عن كابتن والعودة للشاشة الرئيسية؟",
-                            "Cancel searching for a captain and return to home?"
-                        )
-                        : language.tr(
-                            "هل أنت متأكد من رغبتك بإلغاء هذا المشوار؟ سيتم مسح المسار والعودة للشاشة الرئيسية.",
-                            "Are you sure you want to cancel this trip? The route will be cleared."
-                        )
-                )
-            }
-        }
-        .environment(\.layoutDirection, language.layoutDirection)
-    }
-
-    private func confirmCancel() async {
-        guard !isSubmitting else { return }
-        let chosen = policy.allowedReasons.first { $0.code == selectedCode }
-        let trimmedNote = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(250))
-        errorMessage = nil
-        isSubmitting = true
-        defer { isSubmitting = false }
-
-        do {
-            let result = try await sessionStore.apiClient.cancelPassengerTripControlled(
-                tripId: trip.tripId,
-                reasonCode: selectedCode,
-                reasonNote: trimmedNote.isEmpty ? nil : trimmedNote,
-                reasonText: chosen?.labelAr ?? selectedCode,
-                onlyIfSearching: trip.stage == .requested
-            )
-            onCancelled(result)
-        } catch let apiError as ApiError {
-            let code = (apiError.errorCode ?? "").uppercased()
-            let status = apiError.statusCode ?? 0
-            let isAlreadyFinished = status == 404
-                || status == 409
-                || code.contains("CANCEL")
-                || code.contains("NOT_ACTIVE")
-                || code.contains("NOT_FOUND")
-                || code.contains("COMPLETED")
-                || code.contains("EXPIRED")
-                || code.contains("INVALID_TRANSITION")
-            if isAlreadyFinished {
-                onForceResetLocally()
-            } else if let refreshed = try? await sessionStore.apiClient.fetchTripDetails(tripId: trip.tripId),
-                      refreshed.stage.isTerminal {
-                onForceResetLocally()
-            } else {
-                errorMessage = apiError.localizedMessage(for: language)
-            }
-        } catch {
-            errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
-        }
-    }
-}
-
 // MARK: - Edit Pickup Spot Sheet (`update_pickup_spot` + `list_nearby_venue_gates`)
 
 private struct EditPickupSpotSheet: View {
@@ -2141,102 +1829,6 @@ private struct CashDisputeSheet: View {
             }
         }
         .environment(\.layoutDirection, language.layoutDirection)
-    }
-}
-
-private struct SearchingGradualProgressLine: View {
-    let startedAt: Date
-    private let cycleDurationSeconds: TimeInterval = 1.8
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let elapsed = max(0.0, context.date.timeIntervalSince(startedAt))
-            let t = elapsed.truncatingRemainder(dividingBy: cycleDurationSeconds) / cycleDurationSeconds
-            // Smooth ease-in-out slide across the bar
-            let eased = 0.5 - 0.5 * cos(t * .pi * 2.0)
-
-            GeometryReader { geo in
-                let totalWidth = max(0, geo.size.width)
-                let segmentWidth = max(44, totalWidth * 0.34)
-                let travel = max(0, totalWidth - segmentWidth)
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(YabaColors.turquoise.opacity(0.14))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    HStack(spacing: 0) {
-                        Color.clear
-                            .frame(width: travel * eased, height: 4)
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        YabaColors.turquoise.opacity(0.65),
-                                        YabaColors.turquoise,
-                                        YabaColors.turquoise.opacity(0.65)
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(width: segmentWidth, height: 4)
-                        Spacer(minLength: 0)
-                    }
-                }
-                .clipped()
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 4)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 4)
-    }
-}
-
-private struct SearchingTimerCardView: View {
-    @Environment(\.yabaPalette) private var palette
-    @Environment(\.yabaLanguage) private var language
-
-    let tripId: String
-    let searchStartedAt: Date
-    let onAppearReset: () -> Void
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let elapsedSeconds = max(0, Int(context.date.timeIntervalSince(searchStartedAt)))
-            let timerString = String(format: "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Text(
-                        language.tr(
-                            "جاري البحث عن كابتن قريب...",
-                            "Searching for a nearby captain...",
-                            "گەڕان بەدوای کاپتنی نزیکدا..."
-                        )
-                    )
-                    .font(YabaTypography.titleMediumExtraBold)
-                    .foregroundColor(palette.onSurface)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Text(timerString)
-                        .font(YabaTypography.labelMediumExtraBold)
-                        .yabaTabularNumerals()
-                        .foregroundColor(palette.accentText)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.accentBg))
-                        .overlay(Capsule().stroke(palette.accentBorder.opacity(0.35), lineWidth: 1))
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-
-                SearchingGradualProgressLine(startedAt: searchStartedAt)
-            }
-        }
-        .onAppear(perform: onAppearReset)
     }
 }
 

@@ -1082,8 +1082,9 @@ fileprivate final class SafeMapContainerView: UIView {
 }
 
 private final class SearchingPulseRingView: UIView {
-    private let ring1 = CAShapeLayer()
-    private let ring2 = CAShapeLayer()
+    /// Three emerald radar rings and a soft glow, all around the pickup pin.
+    private let rings = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private let glow = CAShapeLayer()
     private var isAnimating = false
 
     override init(frame: CGRect) {
@@ -1099,42 +1100,76 @@ private final class SearchingPulseRingView: UIView {
     }
 
     private func setupLayers() {
-        let turquoise = UIColor(hex: 0x1AB3D9)
-        for ring in [ring1, ring2] {
-            ring.frame = bounds
-            ring.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 8, dy: 8)).cgPath
-            ring.fillColor = turquoise.withAlphaComponent(0.10).cgColor
-            ring.strokeColor = turquoise.cgColor
+        let emerald = UIColor(hex: 0x16A37A)
+        glow.fillColor = emerald.withAlphaComponent(0.30).cgColor
+        glow.shadowColor = emerald.cgColor
+        glow.shadowOpacity = 0.9
+        glow.shadowRadius = 10
+        glow.shadowOffset = .zero
+        glow.opacity = 0
+        layer.addSublayer(glow)
+        for ring in rings {
+            ring.fillColor = emerald.withAlphaComponent(0.20).cgColor
+            ring.strokeColor = emerald.cgColor
             ring.lineWidth = 2.0
             ring.opacity = 0
             layer.addSublayer(ring)
         }
+        layoutRings()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        layoutRings()
+    }
+
+    private func layoutRings() {
         let path = UIBezierPath(ovalIn: bounds.insetBy(dx: 8, dy: 8)).cgPath
-        for ring in [ring1, ring2] {
+        for ring in rings {
             ring.frame = bounds
             ring.path = path
         }
+        glow.frame = bounds
+        glow.path = UIBezierPath(ovalIn: bounds.insetBy(dx: bounds.width * 0.36, dy: bounds.height * 0.36)).cgPath
     }
 
     func startAnimatingIfNeeded() {
         guard !isAnimating else { return }
         isAnimating = true
-        addPulseAnimation(to: ring1, delay: 0.0)
-        addPulseAnimation(to: ring2, delay: 0.9)
+        if UIAccessibility.isReduceMotionEnabled {
+            for (index, ring) in rings.enumerated() {
+                let scale = 0.4 + 0.3 * CGFloat(index)
+                ring.transform = CATransform3DMakeScale(scale, scale, 1)
+                ring.opacity = 0.30 - 0.10 * Float(index)
+            }
+            glow.opacity = 0.8
+            return
+        }
+        for (index, ring) in rings.enumerated() {
+            ring.transform = CATransform3DIdentity
+            addPulseAnimation(to: ring, delay: Self.cycle * Double(index) / Double(rings.count))
+        }
+        let breathe = CABasicAnimation(keyPath: "opacity")
+        breathe.fromValue = 0.45
+        breathe.toValue = 1.0
+        breathe.duration = 1.1
+        breathe.autoreverses = true
+        breathe.repeatCount = .infinity
+        breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        breathe.isRemovedOnCompletion = false
+        glow.add(breathe, forKey: "yabaRadarGlow")
     }
 
     func stopAnimating() {
         guard isAnimating else { return }
         isAnimating = false
-        ring1.removeAllAnimations()
-        ring2.removeAllAnimations()
-        ring1.opacity = 0
-        ring2.opacity = 0
+        for target in rings + [glow] {
+            target.removeAllAnimations()
+            target.opacity = 0
+        }
     }
+
+    private static let cycle: CFTimeInterval = 2.7
 
     private func addPulseAnimation(to target: CAShapeLayer, delay: CFTimeInterval) {
         target.removeAllAnimations()
@@ -1144,12 +1179,12 @@ private final class SearchingPulseRingView: UIView {
         scale.toValue = 1.0
 
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.62
+        fade.fromValue = 0.45
         fade.toValue = 0.0
 
         let group = CAAnimationGroup()
         group.animations = [scale, fade]
-        group.duration = 1.9
+        group.duration = Self.cycle
         group.repeatCount = .infinity
         group.beginTime = CACurrentMediaTime() + delay
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)

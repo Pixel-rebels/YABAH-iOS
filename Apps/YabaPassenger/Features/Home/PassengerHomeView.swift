@@ -429,6 +429,20 @@ struct PassengerHomeView: View {
                             }
                             .frame(maxHeight: UIScreen.main.bounds.height * 0.52)
                         }
+                        .overlay(alignment: .top) {
+                            if trip.stage == .requested, !timedOutSearchTripIds.contains(trip.tripId) {
+                                SearchSweepLine()
+                                    .frame(maxHeight: .infinity, alignment: .top)
+                                    .clipShape(
+                                        UnevenRoundedRectangle(
+                                            topLeadingRadius: YabaMetrics.Radius.journeySheet,
+                                            topTrailingRadius: YabaMetrics.Radius.journeySheet,
+                                            style: .continuous
+                                        )
+                                    )
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
                         bookingBottomSheet(isRTL: isRTL)

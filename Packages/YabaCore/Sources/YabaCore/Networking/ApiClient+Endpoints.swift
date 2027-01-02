@@ -376,7 +376,8 @@ public extension ApiClient {
         reasonNote: String? = nil,
         reasonText: String? = nil,
         onlyIfSearching: Bool = false,
-        idempotencyKey: String = UUID().uuidString
+        idempotencyKey: String = UUID().uuidString,
+        cancelStage: TripCancelStage? = nil
     ) async throws -> ControlledCancelResult {
         struct ControlledCancelBody: Encodable {
             let action: String
@@ -387,6 +388,7 @@ public extension ApiClient {
             let reason: String?
             let idempotencyKey: String
             let onlyIfSearching: Bool?
+            let cancelStage: TripCancelStage?
 
             enum CodingKeys: String, CodingKey {
                 case action
@@ -397,6 +399,7 @@ public extension ApiClient {
                 case reason
                 case idempotencyKey = "idempotency_key"
                 case onlyIfSearching = "only_if_searching"
+                case cancelStage = "cancel_stage"
             }
         }
 
@@ -411,7 +414,8 @@ public extension ApiClient {
                 reasonNote: reasonNote,
                 reason: reasonText ?? reasonNote ?? reasonCode,
                 idempotencyKey: idempotencyKey,
-                onlyIfSearching: onlyIfSearching ? true : nil
+                onlyIfSearching: onlyIfSearching ? true : nil,
+                cancelStage: cancelStage
             ),
             requireUserToken: true
         )

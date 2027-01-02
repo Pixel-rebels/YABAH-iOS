@@ -603,6 +603,14 @@ public final class ApiClient: Sendable {
                 messageEn: "This ride request is no longer available."
             )
         }
+        if code == "TRIP_ALREADY_ACCEPTED" {
+            return .backendCode(
+                statusCode: statusCode,
+                code: code,
+                messageAr: serverMessageAr ?? "الكابتن قَبِل طلبك! رحلتك الآن فعّالة.",
+                messageEn: "A captain accepted your ride! Your trip is now active."
+            )
+        }
         if code == "CAPTAIN_HAS_ACTIVE_TRIP" {
             return .backendCode(
                 statusCode: statusCode,
