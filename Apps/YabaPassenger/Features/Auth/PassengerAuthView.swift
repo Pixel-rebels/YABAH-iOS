@@ -32,6 +32,7 @@ struct PassengerAuthView: View {
     @State private var showLostItemSheet: Bool = false
     @State private var capabilities: AuthCapabilities?
     @State private var isLoadingCapabilities: Bool = true
+    @State private var otpShakeOffset: CGFloat = 0
     @FocusState private var isPhoneFieldFocused: Bool
     @FocusState private var isNameFieldFocused: Bool
 
@@ -61,6 +62,20 @@ struct PassengerAuthView: View {
         ZStack {
             palette.background
                 .ignoresSafeArea()
+                .onTapGesture {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+
+            RadialGradient(
+                colors: [
+                    palette.primary.opacity(palette.isDark ? 0.14 : 0.08),
+                    Color.clear
+                ],
+                center: .top,
+                startRadius: 10,
+                endRadius: 340
+            )
+            .ignoresSafeArea()
 
             switch authStep {
             case .phoneEntry:
@@ -137,162 +152,147 @@ struct PassengerAuthView: View {
     @ViewBuilder
     private func welcomeLoginView(isRTL: Bool) -> some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
-                HStack {
-                    YabaThemeQuickPill()
-                    Spacer()
-                    Menu {
-                        ForEach(YabaAppLanguage.allCases, id: \.self) { lang in
-                            Button(lang.displayName) {
-                                sessionStore.setLanguage(lang)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "globe")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(palette.accentText)
-                            Text(language.displayName)
-                                .font(YabaTypography.labelMediumBold)
-                                .foregroundColor(palette.onSurface)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .yabaGlassCard(cornerRadius: 99, tintOpacity: palette.isDark ? 0.80 : 0.88)
+            VStack(spacing: 16) {
+                // Top Utility Bar: Theme Toggle Pill + Trilingual Switcher (العربية / کوردی / EN)
+                authTopUtilityBar
+
+                // V2 Brand Hero with Subtle Emerald Glow + Title «تكسي يابة» + Step Progress
+                VStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(palette.primary.opacity(palette.isDark ? 0.22 : 0.12))
+                            .frame(width: 112, height: 112)
+                            .blur(radius: 22)
+
+                        YabaBrandWordmark(
+                            lightOnDark: palette.isDark,
+                            isEnglish: language == .english,
+                            width: 160,
+                            height: 74,
+                            customColor: palette.isDark ? Color(hex: 0xF4F7F5) : YabaColors.baghdadGreen
+                        )
                     }
-                }
+                    .shadow(color: palette.primary.opacity(palette.isDark ? 0.35 : 0.18), radius: 14, y: 6)
 
-                // Official #03 Baghdad Green / Warm Cream Vector Wordmark (`160x74dp`)
-                YabaBrandWordmark(
-                    lightOnDark: palette.isDark,
-                    isEnglish: language == .english,
-                    width: 160,
-                    height: 74,
-                    customColor: palette.isDark ? YabaColors.sandBeigeLight : nil
-                )
+                    Text(language.tr("تكسي يابة", "YABA Taxi", "تاکسی یابە"))
+                        .font(YabaTypography.headlineMediumExtraBold)
+                        .foregroundColor(palette.onSurface)
 
-                // Stylized Baghdad Route + Studio 3D Car Illustration Card
-                YabaCarIllustrationCard()
-
-                Text(language.tr("وين وجهتك اليوم؟", "Where to today?"))
-                    .font(YabaTypography.headlineMediumExtraBold)
-                    .foregroundColor(palette.onSurface)
+                    Text(
+                        language.tr(
+                            "تنقّل في كل العراق بكل ثقة وأناقة",
+                            "Move across all of Iraq with confidence",
+                            "بە متمانە و شێوازێکی سەردەمیانە لە هەموو عێراق بگەڕێ"
+                        )
+                    )
+                    .font(YabaTypography.bodySmall)
+                    .foregroundColor(palette.onSurfaceVariant)
                     .multilineTextAlignment(.center)
 
-                Text(
-                    language.tr(
-                        "مشاوير سريعة وآمنة في كل العراق بتسعيرة واضحة",
-                        "Fast, safe rides across all of Iraq with clear pricing"
-                    )
-                )
-                .font(YabaTypography.bodyMedium)
-                .foregroundColor(palette.onSurfaceVariant)
-                .multilineTextAlignment(.center)
+                    authStepIndicator(activeStep: 1)
+                }
+                .padding(.top, 4)
 
-                // Elevated #FFFFFF 24.dp Login Card matching `AuthFlowScreens.kt`
-                VStack(alignment: .leading, spacing: 12) {
-                    if capabilities == nil && isLoadingCapabilities {
+                // Elevated V2 Auth Card (#111915 Dark / #FFFFFF Light, 24pt radius, 1pt border)
+                YabaV2Card(
+                    cornerRadius: 24,
+                    padding: 20,
+                    backgroundColor: palette.surface,
+                    borderColor: palette.outline
+                ) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text(language.tr("تسجيل الدخول أو حساب جديد", "Sign in or create account", "چوونەژوورەوە یان هەژماری نوێ"))
+                                .font(YabaTypography.titleMediumExtraBold)
+                                .foregroundColor(palette.onSurface)
+                            Spacer()
+                            if capabilities == nil && isLoadingCapabilities {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                    .tint(palette.primary)
+                            }
+                        }
+
+                        iraqiPhoneOutlinedField(isRTL: isRTL)
+
+                        // Terms & Privacy Consent Row
                         HStack(spacing: 8) {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                                .tint(palette.accentText)
-                            Text(language.tr("جارٍ تجهيز خيارات الدخول…", "Preparing sign-in options…"))
-                                .font(YabaTypography.labelSmallBold)
-                                .foregroundColor(palette.onSurfaceVariant)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(palette.subtleBg))
-                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
-                    }
-
-                    iraqiPhoneOutlinedField(isRTL: isRTL)
-
-                    // Terms & Privacy Consent Row matching `WelcomeLoginView`
-                    HStack(spacing: 8) {
-                        Button {
-                            acceptedTerms.toggle()
-                        } label: {
-                            Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundColor(acceptedTerms ? palette.accentText : YabaColors.historicGold)
-                        }
-                        .buttonStyle(.plain)
-
-                        HStack(spacing: 0) {
-                            Text(language.tr("بالمتابعة أنت توافق على ", "By continuing you agree to "))
-                                .font(YabaTypography.labelSmall)
-                                .foregroundColor(palette.onSurfaceVariant)
-
                             Button {
-                                showTermsSheet = true
+                                acceptedTerms.toggle()
+                                YabaHaptics.impact(.light)
                             } label: {
-                                Text(language.tr("الشروط والخصوصية", "Terms & Privacy"))
-                                    .font(YabaTypography.labelSmallBold)
-                                    .underline()
-                                    .foregroundColor(palette.accentText)
+                                Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 19, weight: .bold))
+                                    .foregroundColor(acceptedTerms ? palette.primary : palette.onSurfaceVariant)
                             }
                             .buttonStyle(.plain)
+
+                            HStack(spacing: 0) {
+                                Text(language.tr("بالمتابعة أنت توافق على ", "By continuing you agree to ", "بە بەردەوامبوون ڕازیت بە "))
+                                    .font(YabaTypography.labelSmall)
+                                    .foregroundColor(palette.onSurfaceVariant)
+
+                                Button {
+                                    showTermsSheet = true
+                                } label: {
+                                    Text(language.tr("الشروط والخصوصية", "Terms & Privacy", "مەرجەکان و نهێنی"))
+                                        .font(YabaTypography.labelSmallBold)
+                                        .underline()
+                                        .foregroundColor(palette.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Spacer(minLength: 0)
                         }
 
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 2)
+                        if let errorMessage, !errorMessage.isEmpty {
+                            v2ErrorBanner(errorMessage)
+                        }
 
-                    if let errorMessage, !errorMessage.isEmpty {
-                        Text(errorMessage)
-                            .font(YabaTypography.bodySmallBold)
-                            .foregroundColor(YabaColors.dangerRed)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(YabaColors.dangerSurface)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(YabaColors.dangerRed.opacity(0.35), lineWidth: 1)
-                            )
-                    }
-
-                    YabaPrimaryButton(
-                        language.tr("متابعة", "Continue"),
-                        isLoading: isLoading,
-                        height: YabaMetrics.Height.primaryButton
-                    ) {
-                        Task { await handleContinue() }
+                        v2PrimaryButton(
+                            title: language.tr("متابعة", "Continue", "بەردەوامبوون"),
+                            isLoading: isLoading,
+                            isEnabled: isPhoneValid && acceptedTerms
+                        ) {
+                            Task { await handleContinue() }
+                        }
                     }
                 }
-                .padding(18)
-                .yabaGlassCard(cornerRadius: YabaMetrics.Radius.authCard, prominent: true)
 
+                // Alternate Device Lost Item Link
                 Button {
                     showLostItemSheet = true
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "briefcase")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(palette.accentText)
+                        Image(systemName: "briefcase.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(palette.primary)
                         Text(
                             language.tr(
                                 "فقدت غرضك؟ بلّغ من جهاز آخر",
-                                "Lost an item? Report from another device"
+                                "Lost an item? Report from another device",
+                                "شتێکت ون کردووە؟ لە ئامێرێکی ترەوە ئاگادار بکەرەوە"
                             )
                         )
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(palette.accentText)
+                        .foregroundColor(palette.primary)
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(palette.surface))
+                    .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 4)
+                .padding(.top, 2)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
-            .padding(.bottom, 18)
+            .padding(.bottom, 28)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top) {
             Color.clear.frame(height: 4)
         }
@@ -366,16 +366,28 @@ struct PassengerAuthView: View {
                     .multilineTextAlignment(.leading)
                 }
                 .environment(\.layoutDirection, .leftToRight)
+
+                if !phoneInput.isEmpty {
+                    Button {
+                        phoneInput = ""
+                        errorMessage = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(palette.onSurfaceVariant)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .environment(\.layoutDirection, .leftToRight)
             .padding(.horizontal, 14)
             .frame(height: 56)
             .background(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
-                    .fill(palette.subtleBg)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(palette.surfaceVariant)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: YabaMetrics.Radius.button, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(borderColor, lineWidth: isPhoneFieldFocused || showInvalid ? 1.5 : 1)
             )
             .contentShape(Rectangle())
@@ -412,18 +424,25 @@ struct PassengerAuthView: View {
                     showPhoneConfirmAlert = false
                 }
 
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
+                HStack {
+                    Spacer()
+                    YabaV2CloseButton {
+                        showPhoneConfirmAlert = false
+                    }
+                }
+
                 Circle()
-                    .fill(YabaColors.sandBeigeSoft)
+                    .fill(palette.accentBg)
                     .frame(width: 52, height: 52)
                     .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     .overlay(
                         Image(systemName: "phone.fill")
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundColor(YabaColors.baghdadGreen)
+                            .foregroundColor(palette.accentText)
                     )
 
-                Text(language.tr("هل هذا رقمك؟", "Is this your number?"))
+                Text(language.tr("هل هذا رقمك؟", "Is this your number?", "ئەمە ژمارەکەتە؟"))
                     .font(YabaTypography.headlineMediumExtraBold)
                     .foregroundColor(palette.onSurface)
                     .multilineTextAlignment(.center)
@@ -431,7 +450,8 @@ struct PassengerAuthView: View {
                 Text(
                     language.tr(
                         "يرجى التأكد من صحة رقم موبايلك قبل إرسال رمز التحقق:",
-                        "Please verify your mobile number before we send the verification code:"
+                        "Please verify your mobile number before we send the verification code:",
+                        "تکایە پێش ناردنی کۆدی دڵنیاکردنەوە، ژمارەکەت بپشکنە:"
                     )
                 )
                 .font(YabaTypography.bodyMedium)
@@ -523,21 +543,12 @@ struct PassengerAuthView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
                 HStack(spacing: YabaMetrics.Spacing.sm) {
-                    Button {
+                    YabaV2BackButton {
                         changePhoneNumber()
-                    } label: {
-                        Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(palette.onSurface)
-                            .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
-                            .background(Circle().fill(palette.surface))
-                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
                     .disabled(isLoading)
-                    .accessibilityLabel(language.tr("تغيير الرقم", "Change number"))
 
-                    Text(language.tr("إنشاء حساب جديد", "Create New Account"))
+                    Text(language.tr("إنشاء حساب جديد", "Create New Account", "دروستکردنی هەژماری نوێ"))
                         .font(YabaTypography.titleLargeExtraBold)
                         .foregroundColor(palette.onSurface)
                 }
@@ -750,21 +761,12 @@ struct PassengerAuthView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: YabaMetrics.Spacing.lg) {
                 HStack(spacing: YabaMetrics.Spacing.sm) {
-                    Button {
+                    YabaV2BackButton {
                         goBackFromOtp()
-                    } label: {
-                        Image(systemName: isRTL ? "arrow.right" : "arrow.left")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(palette.onSurface)
-                            .frame(width: YabaMetrics.Size.floatingBackButton, height: YabaMetrics.Size.floatingBackButton)
-                            .background(Circle().fill(palette.surface))
-                            .overlay(Circle().stroke(palette.outline, lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
                     .disabled(isLoading)
-                    .accessibilityLabel(language.tr("رجوع", "Back"))
 
-                    Text(language.tr("رمز التحقق", "Verification Code"))
+                    Text(language.tr("رمز التحقق", "Verification Code", "کۆدی دڵنیاکردنەوە"))
                         .font(YabaTypography.titleLargeExtraBold)
                         .foregroundColor(palette.onSurface)
                 }
@@ -867,11 +869,15 @@ struct PassengerAuthView: View {
                         .frame(maxWidth: 316)
                         .frame(height: YabaMetrics.Size.otpBox)
                     }
+                    .offset(x: otpShakeOffset)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         isOtpFieldFocused = true
                     }
                     .onChange(of: cleanOtpCode) { nextCode in
+                        if !nextCode.isEmpty {
+                            YabaHaptics.impact(.light)
+                        }
                         if nextCode.count == 6 && !isLoading {
                             Task { await handleVerifyOtp() }
                         }
@@ -879,14 +885,11 @@ struct PassengerAuthView: View {
                     .environment(\.layoutDirection, .leftToRight)
 
                     if let errorMessage, !errorMessage.isEmpty {
-                        Text(errorMessage)
-                            .font(YabaTypography.bodySmallBold)
-                            .foregroundColor(YabaColors.dangerRed)
-                            .multilineTextAlignment(.center)
+                        v2ErrorBanner(errorMessage)
                     }
 
-                    YabaPrimaryButton(
-                        language.tr("تأكيد الدخول", "Verify & sign in"),
+                    v2PrimaryButton(
+                        title: language.tr("تأكيد الدخول", "Verify & sign in", "دڵنیاکردن و چوونەژوورەوە"),
                         isLoading: isLoading,
                         isEnabled: !isLoading && cleanOtpCode.count == 6
                     ) {
@@ -894,27 +897,34 @@ struct PassengerAuthView: View {
                     }
 
                     let remaining = resendSecondsRemaining
+                    let countdownText = String(format: "00:%02d", remaining)
                     Button {
                         Task { await handleResendOtp() }
                     } label: {
-                        Text(
-                            remaining > 0
-                                ? language.tr(
-                                    "إعادة الإرسال بعد \(remaining) ثانية",
-                                    "Resend in \(remaining)s",
-                                    "دووبارە ناردنەوە دوای \(remaining) چرکە"
-                                )
-                                : language.tr("إعادة إرسال الرمز", "Resend code")
-                        )
+                        HStack(spacing: 6) {
+                            Image(systemName: remaining > 0 ? "clock.fill" : "arrow.clockwise")
+                                .font(.system(size: 13, weight: .bold))
+                            if remaining > 0 {
+                                Text(language.tr("إعادة الإرسال بعد", "Resend in", "دووبارە ناردنەوە دوای"))
+                                Text(countdownText)
+                                    .yabaTabularNumerals()
+                                    .environment(\.layoutDirection, .leftToRight)
+                            } else {
+                                Text(language.tr("إعادة إرسال الرمز", "Resend code", "دووبارە ناردنەوەی کۆد"))
+                            }
+                        }
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(remaining == 0 ? palette.accentText : palette.onSurfaceVariant)
-                        .yabaTabularNumerals()
+                        .foregroundColor(remaining == 0 ? palette.primary : palette.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
-                        .frame(height: YabaMetrics.Height.resendButton)
+                        .frame(height: 48)
                         .background(
-                            RoundedRectangle(cornerRadius: YabaMetrics.Radius.input, style: .continuous)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(remaining == 0 ? palette.accentBg : palette.surfaceVariant)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .stroke(
-                                    remaining == 0 ? palette.accentBorder.opacity(0.45) : palette.outline,
+                                    remaining == 0 ? palette.primary.opacity(0.45) : palette.outline,
                                     lineWidth: 1
                                 )
                         )
@@ -934,7 +944,14 @@ struct PassengerAuthView: View {
                     .disabled(isLoading)
                 }
                 .padding(YabaMetrics.Spacing.xl)
-                .yabaGlassCard(cornerRadius: YabaMetrics.Radius.authCard, prominent: true)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(palette.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(palette.outline, lineWidth: 1)
+                )
             }
             .padding(.horizontal, YabaMetrics.Spacing.authHorizontal)
             .padding(.vertical, YabaMetrics.Spacing.xl)
@@ -1212,11 +1229,131 @@ struct PassengerAuthView: View {
             showPhoneConfirmAlert = false
             showTermsSheet = false
             isOtpFieldFocused = false
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             await sessionStore.finalizeAuthenticatedSession(session)
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
+            triggerOtpShake()
         } catch {
             errorMessage = ApiError.networkUnavailable.localizedMessage(for: language)
+            triggerOtpShake()
+        }
+    }
+
+    // MARK: - V2 Auth Subcomponents
+
+    private var authTopUtilityBar: some View {
+        HStack(spacing: 8) {
+            YabaThemeQuickPill()
+
+            Spacer()
+
+            HStack(spacing: 4) {
+                languageChip(.arabic, title: "العربية")
+                languageChip(.kurdish, title: "کوردی")
+                languageChip(.english, title: "EN")
+            }
+            .padding(4)
+            .background(Capsule().fill(palette.surface))
+            .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder
+    private func languageChip(_ lang: YabaAppLanguage, title: String) -> some View {
+        let selected = (language == lang)
+        Button {
+            YabaHaptics.impact(.light)
+            withAnimation(.easeInOut(duration: 0.2)) {
+                sessionStore.setLanguage(lang)
+            }
+        } label: {
+            Text(title)
+                .font(YabaTypography.labelSmallExtraBold)
+                .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurfaceVariant)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(selected ? palette.primary : Color.clear))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func authStepIndicator(activeStep: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(1...3, id: \.self) { step in
+                Capsule()
+                    .fill(step <= activeStep ? palette.primary : palette.outline)
+                    .frame(width: step == activeStep ? 24 : 10, height: 5)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder
+    private func v2ErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(YabaColors.dangerRed)
+            Text(message)
+                .font(YabaTypography.bodySmallBold)
+                .foregroundColor(palette.isDark ? Color(hex: 0xFCA5A5) : YabaColors.dangerRed)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.isDark ? Color(hex: 0x3B1518) : Color(hex: 0xFEE2E2))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(YabaColors.dangerRed.opacity(0.45), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func v2PrimaryButton(
+        title: String,
+        isLoading: Bool,
+        isEnabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .tint(YabaColors.pureWhite)
+                } else {
+                    Text(title)
+                        .font(YabaTypography.titleMediumExtraBold)
+                }
+            }
+            .foregroundColor(YabaColors.pureWhite)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(isEnabled && !isLoading ? palette.primary : palette.primary.opacity(0.42))
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled || isLoading)
+    }
+
+    private func triggerOtpShake() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        withAnimation(.default) { otpShakeOffset = -10 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            withAnimation(.default) { otpShakeOffset = 10 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.default) { otpShakeOffset = -6 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { otpShakeOffset = 0 }
         }
     }
 

@@ -11,6 +11,7 @@ private enum CaptainAuthStep: Equatable {
 /// Android-parity Welcome Intro + Pre-Auth Phone Check + Onboarding / OTP screen (`AuthAndProfileScreens.kt`)
 /// styled in the official YABA Captain adaptive palette (`CaptainColors`), IBM Plex Sans Arabic typography, and full RTL.
 struct CaptainAuthView: View {
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var store: CaptainStore
@@ -30,6 +31,7 @@ struct CaptainAuthView: View {
     @State private var capabilities: AuthCapabilities?
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
+    @State private var otpShakeOffset: CGFloat = 0
 
     @State private var isOtpFieldFocused: Bool = false
     @FocusState private var isPhoneFocused: Bool
@@ -68,18 +70,16 @@ struct CaptainAuthView: View {
     }
 
     var body: some View {
-        let isDark = (colorScheme == .dark)
         ZStack {
-            LinearGradient(
-                colors: [CaptainColors.bgDeep, CaptainColors.surface, CaptainColors.bgDeep],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            palette.background
+                .ignoresSafeArea()
+                .onTapGesture {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
 
             RadialGradient(
                 colors: [
-                    CaptainColors.cream.opacity(isDark ? 0.08 : 0.05),
+                    palette.primary.opacity(palette.isDark ? 0.14 : 0.08),
                     Color.clear
                 ],
                 center: .top,
@@ -98,7 +98,7 @@ struct CaptainAuthView: View {
                 )
             } else {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 16) {
                         headerBar
 
                         switch authStep {
@@ -113,7 +113,10 @@ struct CaptainAuthView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
                     .padding(.bottom, 28)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
 
             if showPhoneConfirmAlert {
@@ -135,386 +138,397 @@ struct CaptainAuthView: View {
         }
     }
 
-    // MARK: - Top Header
+    // MARK: - Top Utility & Brand Header
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                YabaBrandWordmark(
-                    lightOnDark: true,
-                    isEnglish: language == .english,
-                    width: 112,
-                    height: 46,
-                    customColor: CaptainColors.brandWordmarkTint
-                )
+        let stepNum = authStep == .phoneEntry ? 1 : (authStep == .signUpOnboarding ? 2 : 3)
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                YabaThemeQuickPill()
+
+                Spacer()
+
+                HStack(spacing: 4) {
+                    captainLanguageChip(.arabic, title: "العربية")
+                    captainLanguageChip(.kurdish, title: "کوردی")
+                    captainLanguageChip(.english, title: "EN")
+                }
+                .padding(4)
+                .background(Capsule().fill(palette.surface))
+                .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
+            }
+
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(palette.primary.opacity(palette.isDark ? 0.22 : 0.12))
+                        .frame(width: 100, height: 100)
+                        .blur(radius: 20)
+
+                    YabaBrandWordmark(
+                        lightOnDark: palette.isDark,
+                        isEnglish: language == .english,
+                        width: 146,
+                        height: 64,
+                        customColor: palette.isDark ? Color(hex: 0xF4F7F5) : YabaColors.baghdadGreen
+                    )
+                }
+                .shadow(color: palette.primary.opacity(palette.isDark ? 0.35 : 0.18), radius: 12, y: 5)
+
+                Text(language.tr("كابتن يابة", "YABA Captain", "کاپتنی یابە"))
+                    .font(YabaTypography.headlineMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
+
                 Text(language.tr("شريك القيادة الذكي • بغداد والعراق", "Smart Captain Cockpit • Baghdad & Iraq", "شۆفێری زیرەکی یابە • بەغدا و عێراق"))
                     .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(CaptainColors.textMuted)
-            }
+                    .foregroundColor(palette.onSurfaceVariant)
 
-            Spacer()
-
-            YabaThemeQuickPill(
-                foreground: CaptainColors.textPrimary,
-                background: CaptainColors.surfaceElevated,
-                border: CaptainColors.cardBorder
-            )
-
-            Menu {
-                ForEach(YabaAppLanguage.allCases, id: \.self) { lang in
-                    Button(lang.displayName) {
-                        store.language = lang
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { step in
+                        Capsule()
+                            .fill(step <= stepNum ? palette.primary : palette.outline)
+                            .frame(width: step == stepNum ? 24 : 10, height: 5)
                     }
                 }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "globe")
-                    Text(language.displayName)
-                }
-                .font(YabaTypography.labelMediumBold)
-                .foregroundColor(CaptainColors.textPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Capsule().fill(CaptainColors.surfaceElevated.opacity(0.88)))
-                .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                .padding(.top, 2)
             }
         }
+    }
+
+    @ViewBuilder
+    private func captainLanguageChip(_ lang: YabaAppLanguage, title: String) -> some View {
+        let selected = (language == lang)
+        Button {
+            YabaHaptics.impact(.light)
+            withAnimation(.easeInOut(duration: 0.2)) {
+                store.language = lang
+            }
+        } label: {
+            Text(title)
+                .font(YabaTypography.labelSmallExtraBold)
+                .foregroundColor(selected ? YabaColors.pureWhite : palette.onSurfaceVariant)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(selected ? palette.primary : Color.clear))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Phone Entry Card (Pre-Auth Check -> Login / Captain Onboarding)
 
     private var signInCard: some View {
-        let isDark = (colorScheme == .dark)
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(language.tr("دخول الكابتن أو التسجيل الجديد", "Captain Sign In or Join", "چوونەژوورەوە یان تۆمارکردنی شۆفێر"))
-                .font(YabaTypography.headlineSmall)
-                .foregroundColor(CaptainColors.textPrimary)
-
-            Text(
-                language.tr(
-                    "أدخل رقم الموبايل العراقي فقط، وسنوجّهك تلقائياً إلى تسجيل الدخول أو استمارة انضمام الكابتن.",
-                    "Enter your Iraqi mobile number and we will route you to Captain Sign In or Onboarding automatically.",
-                    "تەنها ژمارەی مۆبایلی عێراقی بنووسە و خۆکارانە ئاڕاستەت دەکەین."
-                )
-            )
-            .font(YabaTypography.bodyMedium)
-            .foregroundColor(CaptainColors.textMuted)
-
-            if capabilities == nil {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                        .tint(CaptainColors.cream)
-                    Text(language.tr("جارٍ تجهيز خيارات الدخول…", "Preparing sign-in options…"))
-                        .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(CaptainColors.textMuted)
-                }
-            }
-
-            // Iraqi Phone Input (Strict LTR for digits)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(language.tr("رقم الموبايل العراقي", "Iraqi Mobile Number", "ژمارەی مۆبایلی عێراقی"))
-                        .font(YabaTypography.labelLarge)
-                        .foregroundColor(CaptainColors.textSecondary)
-                    Spacer()
-                    Text("\(sanitizedPhoneDigits.count)/10")
-                        .font(YabaTypography.labelSmallBold)
-                        .foregroundColor(isPhoneValid ? CaptainColors.greenBright : CaptainColors.textMuted)
-                        .yabaTabularNumerals()
-                }
-
-                HStack(spacing: 10) {
-                    Text("+964")
-                        .font(YabaTypography.titleSmallBold)
-                        .foregroundColor(CaptainColors.creamDarkInk)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CaptainColors.cream))
-
-                    TextField("7701234567", text: $phoneInput)
-                        .font(YabaTypography.titleMedium)
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                        .focused($isPhoneFocused)
-                        .onChange(of: phoneInput) { next in
-                            let ascii = Self.normalizeAsciiDigits(next, maxLength: 16)
-                            if ascii != next {
-                                phoneInput = ascii
-                            }
-                        }
-                        .disabled(isLoading)
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.card))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(
-                            isPhoneFocused ? CaptainColors.cream : CaptainColors.cardBorder,
-                            lineWidth: isPhoneFocused ? 1.6 : 1.1
-                        )
-                )
+        YabaV2Card(
+            cornerRadius: 24,
+            padding: 20,
+            backgroundColor: palette.surface,
+            borderColor: palette.outline
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(language.tr("دخول الكابتن أو التسجيل الجديد", "Captain Sign In or Join", "چوونەژوورەوە یان تۆمارکردنی شۆفێر"))
+                    .font(YabaTypography.titleMediumExtraBold)
+                    .foregroundColor(palette.onSurface)
 
                 Text(
                     language.tr(
-                        "زين، آسيا سيل، أو كورك (10 أرقام تبدأ بـ 7 أو 07، مثال: 7701234567)",
-                        "Zain, Asiacell, or Korek (10 digits starting with 7, e.g. 7701234567)",
-                        "زین، ئاسیاسێڵ، یان کۆڕەک (١٠ ژمارە)"
+                        "أدخل رقم الموبايل العراقي فقط، وسنوجّهك تلقائياً إلى تسجيل الدخول أو استمارة انضمام الكابتن.",
+                        "Enter your Iraqi mobile number and we will route you to Captain Sign In or Onboarding automatically.",
+                        "تەنها ژمارەی مۆبایلی عێراقی بنووسە و خۆکارانە ئاڕاستەت دەکەین."
                     )
                 )
-                .font(YabaTypography.labelSmall)
-                .foregroundColor(CaptainColors.textMuted)
-            }
+                .font(YabaTypography.bodySmall)
+                .foregroundColor(palette.onSurfaceVariant)
 
-            // Terms & Privacy Consent
-            HStack(alignment: .center, spacing: 10) {
-                Button {
-                    acceptedTerms.toggle()
-                } label: {
-                    Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(acceptedTerms ? CaptainColors.greenBright : CaptainColors.cream)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    showTermsSheet = true
-                } label: {
-                    Text(
-                        language.tr(
-                            "أوافق على شروط الكباتن وسياسة الخصوصية لـ يابة",
-                            "I agree to YABA Captain Terms & Privacy Policy",
-                            "ڕازیم بە مەرجەکانی شۆفێر و سیاسەتی تایبەتمەندی یابە"
-                        )
-                    )
-                    .font(YabaTypography.labelMedium)
-                    .foregroundColor(CaptainColors.textSecondary)
-                    .underline()
-                    .multilineTextAlignment(.leading)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 2)
-
-            if let errorMessage, !errorMessage.isEmpty {
-                errorBanner(errorMessage)
-            }
-
-            // Primary Action CTA
-            Button {
-                Task { await handleContinueTapped() }
-            } label: {
-                HStack(spacing: 8) {
-                    if isLoading {
-                        ProgressView().tint(CaptainColors.creamDarkInk)
-                    } else {
-                        Text(language.tr("متابعة", "Continue", "بەردەوامبوون"))
-                            .font(YabaTypography.titleMediumExtraBold)
+                if capabilities == nil {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                            .tint(palette.primary)
+                        Text(language.tr("جارٍ تجهيز خيارات الدخول…", "Preparing sign-in options…"))
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(palette.onSurfaceVariant)
                     }
                 }
-                .foregroundColor(CaptainColors.creamDarkInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(canSubmitPhoneForm && !isLoading ? CaptainColors.cream : CaptainColors.cream.opacity(0.42))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(CaptainColors.glassTopHighlight, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.12), radius: 12, y: 5)
+
+                // Iraqi Phone Input (Strict LTR for prefix + digits)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(language.tr("رقم الموبايل العراقي", "Iraqi Mobile Number", "ژمارەی مۆبایلی عێراقی"))
+                            .font(YabaTypography.labelLarge)
+                            .foregroundColor(palette.onSurface)
+                        Spacer()
+                        Text("\(sanitizedPhoneDigits.count)/10")
+                            .font(YabaTypography.labelSmallBold)
+                            .foregroundColor(isPhoneValid ? palette.primary : palette.onSurfaceVariant)
+                            .yabaTabularNumerals()
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+
+                    HStack(spacing: 10) {
+                        Text("🇮🇶 +964")
+                            .font(YabaTypography.labelLargeExtraBold)
+                            .foregroundColor(palette.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accentBg))
+
+                        TextField("7701234567", text: Binding(
+                            get: { phoneInput },
+                            set: { next in
+                                let ascii = Self.normalizeAsciiDigits(next, maxLength: 16)
+                                if ascii == "0" {
+                                    phoneInput = "0"
+                                } else if ascii.hasPrefix("964"), ascii.count > 10 {
+                                    phoneInput = String(ascii.dropFirst(3).prefix(10))
+                                } else if ascii.hasPrefix("0") {
+                                    phoneInput = String(ascii.drop(while: { $0 == "0" }).prefix(10))
+                                } else {
+                                    phoneInput = String(ascii.prefix(10))
+                                }
+                            }
+                        ))
+                        .font(YabaTypography.titleMedium)
+                        .yabaTabularNumerals()
+                        .foregroundColor(palette.onSurface)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                        .focused($isPhoneFocused)
+                        .disabled(isLoading)
+
+                        if !phoneInput.isEmpty {
+                            Button {
+                                phoneInput = ""
+                                errorMessage = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(palette.onSurfaceVariant)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .environment(\.layoutDirection, .leftToRight)
+                    .padding(.horizontal, 14)
+                    .frame(height: 56)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(isPhoneFocused ? palette.primary : palette.outline, lineWidth: isPhoneFocused ? 1.5 : 1)
+                    )
+
+                    Text(
+                        language.tr(
+                            "زين، آسيا سيل، أو كورك (10 أرقام تبدأ بـ 7 أو 07، مثال: 7701234567)",
+                            "Zain, Asiacell, or Korek (10 digits starting with 7, e.g. 7701234567)",
+                            "زین، ئاسیاسێڵ، یان کۆڕەک (١٠ ژمارە)"
+                        )
+                    )
+                    .font(YabaTypography.labelSmall)
+                    .foregroundColor(palette.onSurfaceVariant)
+                }
+
+                // Terms & Privacy Consent
+                HStack(alignment: .center, spacing: 10) {
+                    Button {
+                        acceptedTerms.toggle()
+                        YabaHaptics.impact(.light)
+                    } label: {
+                        Image(systemName: acceptedTerms ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(acceptedTerms ? palette.primary : palette.onSurfaceVariant)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showTermsSheet = true
+                    } label: {
+                        Text(
+                            language.tr(
+                                "أوافق على شروط الكباتن وسياسة الخصوصية لـ يابة",
+                                "I agree to YABA Captain Terms & Privacy Policy",
+                                "ڕازیم بە مەرجەکانی شۆفێر و سیاسەتی تایبەتمەندی یابە"
+                            )
+                        )
+                        .font(YabaTypography.labelMedium)
+                        .foregroundColor(palette.onSurfaceVariant)
+                        .underline()
+                        .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if let errorMessage, !errorMessage.isEmpty {
+                    errorBanner(errorMessage)
+                }
+
+                Button {
+                    Task { await handleContinueTapped() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isLoading {
+                            ProgressView().tint(YabaColors.pureWhite)
+                        } else {
+                            Text(language.tr("متابعة", "Continue", "بەردەوامبوون"))
+                                .font(YabaTypography.titleMediumExtraBold)
+                        }
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(canSubmitPhoneForm && !isLoading ? palette.primary : palette.primary.opacity(0.42))
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSubmitPhoneForm || isLoading)
             }
-            .disabled(!canSubmitPhoneForm || isLoading)
         }
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(CaptainColors.surface.opacity(0.92))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.08), radius: 22, y: 10)
     }
 
     // MARK: - Captain Sign Up / Onboarding Card (exists == false)
 
     private var signUpOnboardingCard: some View {
         let displayPhone = normalizedIraqiPhone ?? "+964 \(sanitizedPhoneDigits)"
-        let isDark = (colorScheme == .dark)
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(language.tr("إنشاء حساب كابتن جديد", "New Captain Registration", "تۆمارکردنی شۆفێری نوێ"))
-                        .font(YabaTypography.headlineSmall)
-                        .foregroundColor(CaptainColors.textPrimary)
-                    Text(displayPhone)
-                        .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(CaptainColors.amberGold)
-                        .environment(\.layoutDirection, .leftToRight)
+        return YabaV2Card(
+            cornerRadius: 24,
+            padding: 20,
+            backgroundColor: palette.surface,
+            borderColor: palette.outline
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    YabaV2BackButton {
+                        changePhoneNumber()
+                    }
+                    .disabled(isLoading)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(language.tr("إنشاء حساب كابتن جديد", "New Captain Registration", "تۆمارکردنی شۆفێری نوێ"))
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .foregroundColor(palette.onSurface)
+                        Text(displayPhone)
+                            .font(YabaTypography.labelLargeBold)
+                            .foregroundColor(palette.primary)
+                            .yabaTabularNumerals()
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    Spacer()
                 }
-                Spacer()
+
+                Text(
+                    language.tr(
+                        "هذا الرقم غير مسجل مسبقاً. أدخل اسمك الكامل ثم أكد رمز OTP لفتح معالج تسجيل الكابتن ورفع المستمسكات (4 خطوات).",
+                        "This number is not registered yet. Enter your full legal name and verify OTP to open the 4-step Captain onboarding & document upload wizard.",
+                        "ئەم ژمارەیە تۆمار نەکراوە. ناوی تەواوت بنووسە و دوای OTP هەنگاوەکانی تۆمارکردن تەواو بکە."
+                    )
+                )
+                .font(YabaTypography.bodySmall)
+                .foregroundColor(palette.onSurfaceVariant)
+
+                // Full Name Field
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(language.tr("الاسم الكامل كما في الهوية", "Full Legal Name", "ناوی تەواو وەک ناسنامە"))
+                        .font(YabaTypography.labelLarge)
+                        .foregroundColor(palette.onSurface)
+
+                    TextField(language.tr("مثال: علي حسين محمد", "e.g. Ali Hussein"), text: $fullNameInput)
+                        .font(YabaTypography.bodyLarge)
+                        .foregroundColor(palette.onSurface)
+                        .focused($isNameFocused)
+                        .textContentType(.name)
+                        .onChange(of: fullNameInput) { next in
+                            let cleaned = Self.sanitizePersonNameInput(next)
+                            if cleaned != next { fullNameInput = cleaned }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 52)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .stroke(isNameFocused ? palette.primary : palette.outline, lineWidth: isNameFocused ? 1.5 : 1)
+                        )
+                        .disabled(isLoading)
+                }
+
+                // Optional VIP Referral Code Field (Strict LTR)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(language.tr("رمز الدعوة (اختياري)", "Referral Code (Optional)", "کۆدی بانگهێشت (ئارەزوومەندانە)"))
+                        .font(YabaTypography.labelLarge)
+                        .foregroundColor(palette.onSurface)
+
+                    TextField("YABA-XXXXXX", text: $referralCodeInput)
+                        .font(YabaTypography.bodyLarge)
+                        .foregroundColor(palette.onSurface)
+                        .autocapitalization(.allCharacters)
+                        .disableAutocorrection(true)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .onChange(of: referralCodeInput) { next in
+                            let filtered = String(next.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(24))
+                            if filtered != next { referralCodeInput = filtered }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 52)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceVariant))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.outline, lineWidth: 1))
+                        .disabled(isLoading)
+                }
+
+                // 4-Step Onboarding Preview Pills
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(language.tr("خطوات التقديم بعد تأكيد الرقم:", "Onboarding steps after OTP:", "هەنگاوەکان دوای پشتڕاستکردنەوە:"))
+                        .font(YabaTypography.labelSmallBold)
+                        .foregroundColor(palette.onSurfaceVariant)
+                    HStack(spacing: 6) {
+                        onboardingPreviewChip("1", language.tr("البيانات", "Profile"))
+                        onboardingPreviewChip("2", language.tr("المركبة", "Vehicle"))
+                        onboardingPreviewChip("3", language.tr("المستمسكات", "Docs"))
+                        onboardingPreviewChip("4", language.tr("الإرسال", "Submit"))
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
+
+                if let errorMessage, !errorMessage.isEmpty {
+                    errorBanner(errorMessage)
+                }
+
+                Button {
+                    Task { await submitSignUpOnboarding() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isLoading {
+                            ProgressView().tint(YabaColors.pureWhite)
+                        } else {
+                            Text(language.tr("إرسال رمز التحقق والمتابعة", "Send Code & Continue", "ناردنی کۆد و بەردەوامبوون"))
+                                .font(YabaTypography.titleMediumExtraBold)
+                        }
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 && !isLoading ? palette.primary : palette.primary.opacity(0.42))
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || isLoading)
+
                 Button {
                     changePhoneNumber()
                 } label: {
-                    Text(language.tr("تغيير الرقم", "Change number", "گۆڕینی ژمارە"))
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(CaptainColors.creamDarkInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(CaptainColors.cream))
+                    Text(language.tr("تغيير الرقم", "Change phone number", "گۆڕینی ژمارەی مۆبایل"))
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(palette.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                 }
                 .disabled(isLoading)
             }
-
-            Text(
-                language.tr(
-                    "هذا الرقم غير مسجل مسبقاً. أدخل اسمك الكامل ثم أكد رمز OTP لفتح معالج تسجيل الكابتن ورفع المستمسكات (4 خطوات).",
-                    "This number is not registered yet. Enter your full legal name and verify OTP to open the 4-step Captain onboarding & document upload wizard.",
-                    "ئەم ژمارەیە تۆمار نەکراوە. ناوی تەواوت بنووسە و دوای OTP هەنگاوەکانی تۆمارکردن تەواو بکە."
-                )
-            )
-            .font(YabaTypography.bodySmall)
-            .foregroundColor(CaptainColors.textMuted)
-
-            // Full Name Field
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.tr("الاسم الكامل كما في الهوية", "Full Legal Name", "ناوی تەواو وەک ناسنامە"))
-                    .font(YabaTypography.labelLarge)
-                    .foregroundColor(CaptainColors.textSecondary)
-
-                TextField(language.tr("مثال: علي حسين محمد", "e.g. Ali Hussein"), text: $fullNameInput)
-                    .font(YabaTypography.bodyLarge)
-                    .foregroundColor(CaptainColors.textPrimary)
-                    .focused($isNameFocused)
-                    .textContentType(.name)
-                    .onChange(of: fullNameInput) { next in
-                        let cleaned = Self.sanitizePersonNameInput(next)
-                        if cleaned != next { fullNameInput = cleaned }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.card))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(isNameFocused ? CaptainColors.cream : CaptainColors.cardBorder, lineWidth: 1.2)
-                    )
-                    .disabled(isLoading)
-            }
-
-            // Optional VIP Referral Code Field (Captain Recruitment Reward)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.tr("رمز الدعوة (اختياري)", "Referral Code (Optional)", "کۆدی بانگهێشت (ئارەزوومەندانە)"))
-                    .font(YabaTypography.labelLarge)
-                    .foregroundColor(CaptainColors.textSecondary)
-
-                TextField("YABA-XXXXXX", text: $referralCodeInput)
-                    .font(YabaTypography.bodyLarge)
-                    .foregroundColor(CaptainColors.textPrimary)
-                    .autocapitalization(.allCharacters)
-                    .disableAutocorrection(true)
-                    .onChange(of: referralCodeInput) { next in
-                        let filtered = String(next.uppercased().filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(24))
-                        if filtered != next { referralCodeInput = filtered }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(CaptainColors.card))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
-                    .disabled(isLoading)
-            }
-
-            // 4-Step Onboarding Preview Pills
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.tr("خطوات التقديم بعد تأكيد الرقم:", "Onboarding steps after OTP:", "هەنگاوەکان دوای پشتڕاستکردنەوە:"))
-                    .font(YabaTypography.labelSmallBold)
-                    .foregroundColor(CaptainColors.textMuted)
-                HStack(spacing: 6) {
-                    onboardingPreviewChip("1", language.tr("البيانات", "Profile"))
-                    onboardingPreviewChip("2", language.tr("المركبة", "Vehicle"))
-                    onboardingPreviewChip("3", language.tr("المستمسكات", "Docs"))
-                    onboardingPreviewChip("4", language.tr("الإرسال", "Submit"))
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.surfaceElevated.opacity(0.88)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1))
-
-            if let errorMessage, !errorMessage.isEmpty {
-                errorBanner(errorMessage)
-            }
-
-            Button {
-                Task { await submitSignUpOnboarding() }
-            } label: {
-                HStack(spacing: 8) {
-                    if isLoading {
-                        ProgressView().tint(CaptainColors.creamDarkInk)
-                    } else {
-                        Text(language.tr("إرسال رمز التحقق والمتابعة", "Send Code & Continue", "ناردنی کۆد و بەردەوامبوون"))
-                            .font(YabaTypography.titleMediumExtraBold)
-                    }
-                }
-                .foregroundColor(CaptainColors.creamDarkInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 && !isLoading ? CaptainColors.cream : CaptainColors.cream.opacity(0.42))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(CaptainColors.glassTopHighlight, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.12), radius: 12, y: 5)
-            }
-            .disabled(fullNameInput.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 || isLoading)
-
-            Button {
-                changePhoneNumber()
-            } label: {
-                Text(language.tr("تغيير الرقم", "Change phone number", "گۆڕینی ژمارەی مۆبایل"))
-                    .font(YabaTypography.labelLarge)
-                    .foregroundColor(CaptainColors.cream)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .disabled(isLoading)
         }
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(CaptainColors.surface.opacity(0.92))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.08), radius: 22, y: 10)
         .onAppear {
             isNameFocused = true
         }
@@ -524,12 +538,12 @@ struct CaptainAuthView: View {
         HStack(spacing: 4) {
             Text(number)
                 .font(YabaTypography.labelSmallBold)
-                .foregroundColor(CaptainColors.creamDarkInk)
+                .foregroundColor(YabaColors.pureWhite)
                 .frame(width: 18, height: 18)
-                .background(Circle().fill(CaptainColors.cream))
+                .background(Circle().fill(palette.primary))
             Text(title)
                 .font(YabaTypography.labelSmall)
-                .foregroundColor(CaptainColors.textSecondary)
+                .foregroundColor(palette.onSurface)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
@@ -538,251 +552,239 @@ struct CaptainAuthView: View {
     // MARK: - OTP Verification Card
 
     private var otpCard: some View {
-        let isDark = (colorScheme == .dark)
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Button {
-                    errorMessage = nil
-                    otpCode = ""
-                    isOtpFieldFocused = false
-                    if detectedNextStep == .signup {
-                        authStep = .signUpOnboarding
-                        isNameFocused = true
-                    } else {
-                        authStep = .phoneEntry
-                        isPhoneFocused = true
+        YabaV2Card(
+            cornerRadius: 24,
+            padding: 20,
+            backgroundColor: palette.surface,
+            borderColor: palette.outline
+        ) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    YabaV2BackButton {
+                        errorMessage = nil
+                        otpCode = ""
+                        isOtpFieldFocused = false
+                        if detectedNextStep == .signup {
+                            authStep = .signUpOnboarding
+                            isNameFocused = true
+                        } else {
+                            authStep = .phoneEntry
+                            isPhoneFocused = true
+                        }
                     }
+                    .disabled(isLoading)
+
+                    Text(language.tr("تأكيد رمز التحقق", "Verify Code", "سەلماندنی کۆدی دڵنیایی"))
+                        .font(YabaTypography.titleMediumExtraBold)
+                        .foregroundColor(palette.onSurface)
+                    Spacer()
+                    Text(normalizedIraqiPhone ?? phoneInput)
+                        .font(YabaTypography.labelMediumBold)
+                        .foregroundColor(palette.primary)
+                        .yabaTabularNumerals()
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+
+                Text(
+                    language.tr(
+                        "أدخل الرمز المرسل إلى رقم هاتفك العراقي للمتابعة إلى لوحة الكابتن.",
+                        "Enter the verification code sent to your Iraqi mobile number.",
+                        "کۆدی نێردراو بۆ ژمارەکەت بنووسە."
+                    )
+                )
+                .font(YabaTypography.bodySmall)
+                .foregroundColor(palette.onSurfaceVariant)
+
+                // Strict LTR 6-Box OTP Input with Shake + Haptics + Auto-Submit
+                let chars = Array(cleanOtpCode)
+                ZStack {
+                    HStack(spacing: 8) {
+                        ForEach(0..<otpLength, id: \.self) { idx in
+                            let digit = idx < chars.count ? String(chars[idx]) : ""
+                            let isFilled = !digit.isEmpty
+                            let isCurrentTarget = isOtpFieldFocused && idx == min(chars.count, otpLength - 1) && chars.count < otpLength
+
+                            ZStack {
+                                if isFilled {
+                                    Text(digit)
+                                        .font(YabaTypography.font(size: 22, weight: .bold))
+                                        .foregroundColor(palette.onSurface)
+                                        .yabaTabularNumerals()
+                                } else if isCurrentTarget {
+                                    RoundedRectangle(cornerRadius: 1)
+                                        .fill(palette.primary)
+                                        .frame(width: 2, height: 22)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 56)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isFilled ? palette.accentBg : palette.surfaceVariant)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(
+                                        (isFilled || isCurrentTarget) ? palette.primary : palette.outline,
+                                        lineWidth: (isFilled || isCurrentTarget) ? 1.8 : 1
+                                    )
+                            )
+                        }
+                    }
+
+                    CaptainOtpBackingTextField(
+                        text: Binding(
+                            get: { cleanOtpCode },
+                            set: { next in
+                                let normalized = Self.normalizeAsciiDigits(next, maxLength: otpLength)
+                                if otpCode != normalized {
+                                    otpCode = normalized
+                                }
+                                if errorMessage != nil {
+                                    errorMessage = nil
+                                }
+                            }
+                        ),
+                        isFocused: $isOtpFieldFocused,
+                        maxLength: otpLength,
+                        isDisabled: isLoading
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                }
+                .offset(x: otpShakeOffset)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !isLoading {
+                        isOtpFieldFocused = true
+                    }
+                }
+                .onChange(of: cleanOtpCode) { nextCode in
+                    if !nextCode.isEmpty {
+                        YabaHaptics.impact(.light)
+                    }
+                    if nextCode.count == otpLength && !isLoading {
+                        Task { await verifyOtp() }
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+
+                CaptainOtpResendBar(
+                    resendAvailableAt: resendAvailableAt,
+                    isLoading: isLoading
+                ) {
+                    Task { await requestOtp(createUser: detectedNextStep == .signup) }
+                }
+
+                if let errorMessage, !errorMessage.isEmpty {
+                    errorBanner(errorMessage)
+                }
+
+                Button {
+                    Task { await verifyOtp() }
                 } label: {
-                    Image(systemName: language.isRTL ? "arrow.right" : "arrow.left")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(CaptainColors.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(CaptainColors.surfaceElevated))
-                        .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                    HStack(spacing: 8) {
+                        if isLoading {
+                            ProgressView().tint(YabaColors.pureWhite)
+                        } else {
+                            Text(language.tr("تأكيد الدخول", "Verify & Sign In", "دڵنیاکردن و چوونەژوورەوە"))
+                                .font(YabaTypography.titleMediumExtraBold)
+                        }
+                    }
+                    .foregroundColor(YabaColors.pureWhite)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(isOtpComplete && !isLoading ? palette.primary : palette.primary.opacity(0.42))
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!isOtpComplete || isLoading)
+
+                Button {
+                    changePhoneNumber()
+                } label: {
+                    Text(language.tr("تغيير الرقم", "Change phone number", "گۆڕینی ژمارەی مۆبایل"))
+                        .font(YabaTypography.labelLargeBold)
+                        .foregroundColor(palette.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                 }
                 .disabled(isLoading)
-
-                Text(language.tr("تأكيد رمز التحقق", "Verify Code", "سەلماندنی کۆدی دڵنیایی"))
-                    .font(YabaTypography.headlineSmall)
-                    .foregroundColor(CaptainColors.textPrimary)
-                Spacer()
-                Text(normalizedIraqiPhone ?? phoneInput)
-                    .font(YabaTypography.labelMediumBold)
-                    .foregroundColor(CaptainColors.amberGold)
-                    .environment(\.layoutDirection, .leftToRight)
             }
-
-            Text(
-                language.tr(
-                    "أدخل الرمز المرسل إلى رقم هاتفك العراقي للمتابعة إلى لوحة الكابتن.",
-                    "Enter the verification code sent to your Iraqi mobile number.",
-                    "کۆدی نێردراو بۆ ژمارەکەت بنووسە."
-                )
-            )
-            .font(YabaTypography.bodyMedium)
-            .foregroundColor(CaptainColors.textMuted)
-
-            // Crash/Freeze-proof single backing field + visual LTR digit boxes (isolated from resend timer ticks)
-            let chars = Array(cleanOtpCode)
-            ZStack {
-                HStack(spacing: 8) {
-                    ForEach(0..<otpLength, id: \.self) { idx in
-                        let digit = idx < chars.count ? String(chars[idx]) : ""
-                        let isFilled = !digit.isEmpty
-                        let isCurrentTarget = isOtpFieldFocused && idx == min(chars.count, otpLength - 1) && chars.count < otpLength
-
-                        ZStack {
-                            if isFilled {
-                                Text(digit)
-                                    .font(YabaTypography.font(size: 22, weight: .bold))
-                                    .foregroundColor(CaptainColors.textPrimary)
-                                    .yabaTabularNumerals()
-                            } else if isCurrentTarget {
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(CaptainColors.cream)
-                                    .frame(width: 2, height: 22)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(CaptainColors.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(
-                                    (isFilled || isCurrentTarget) ? CaptainColors.cream : CaptainColors.cardBorder,
-                                    lineWidth: (isFilled || isCurrentTarget) ? 2.0 : 1.2
-                                )
-                        )
-                        .shadow(
-                            color: isCurrentTarget ? CaptainColors.cream.opacity(isDark ? 0.18 : 0.10) : Color.clear,
-                            radius: 8,
-                            y: 2
-                        )
-                    }
-                }
-
-                CaptainOtpBackingTextField(
-                    text: Binding(
-                        get: { cleanOtpCode },
-                        set: { next in
-                            let normalized = Self.normalizeAsciiDigits(next, maxLength: otpLength)
-                            if otpCode != normalized {
-                                otpCode = normalized
-                            }
-                            if errorMessage != nil {
-                                errorMessage = nil
-                            }
-                        }
-                    ),
-                    isFocused: $isOtpFieldFocused,
-                    maxLength: otpLength,
-                    isDisabled: isLoading
-                )
-                .frame(maxWidth: .infinity)
-                .frame(height: 56)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if !isLoading {
-                    isOtpFieldFocused = true
-                }
-            }
-            .onChange(of: cleanOtpCode) { nextCode in
-                if nextCode.count == otpLength && !isLoading {
-                    Task { await verifyOtp() }
-                }
-            }
-            .environment(\.layoutDirection, .leftToRight)
-
-            CaptainOtpResendBar(
-                resendAvailableAt: resendAvailableAt,
-                isLoading: isLoading
-            ) {
-                Task { await requestOtp(createUser: detectedNextStep == .signup) }
-            }
-
-            if let errorMessage, !errorMessage.isEmpty {
-                errorBanner(errorMessage)
-            }
-
-            Button {
-                Task { await verifyOtp() }
-            } label: {
-                HStack(spacing: 8) {
-                    if isLoading {
-                        ProgressView().tint(CaptainColors.creamDarkInk)
-                    } else {
-                        Text(language.tr("تأكيد الدخول", "Verify & Sign In", "دڵنیاکردن و چوونەژوورەوە"))
-                            .font(YabaTypography.titleMediumExtraBold)
-                    }
-                }
-                .foregroundColor(CaptainColors.creamDarkInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isOtpComplete && !isLoading ? CaptainColors.cream : CaptainColors.cream.opacity(0.42))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(CaptainColors.glassTopHighlight, lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(isDark ? 0.34 : 0.12), radius: 12, y: 5)
-            }
-            .disabled(!isOtpComplete || isLoading)
-
-            Button {
-                changePhoneNumber()
-            } label: {
-                Text(language.tr("تغيير الرقم", "Change phone number", "گۆڕینی ژمارەی مۆبایل"))
-                    .font(YabaTypography.labelLarge)
-                    .foregroundColor(CaptainColors.cream)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .disabled(isLoading)
         }
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(CaptainColors.surface.opacity(0.92))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.08), radius: 22, y: 10)
     }
 
     // MARK: - Confirmation Dialog Overlay
 
     private var phoneConfirmOverlay: some View {
         ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 14) {
-                Text(language.tr("تأكيد رقم الموبايل", "Confirm Mobile Number"))
-                    .font(YabaTypography.titleMediumExtraBold)
-                    .foregroundColor(CaptainColors.textPrimary)
-
-                Text(
-                    language.tr(
-                        "سيتم المتابعة بالرقم التالي:",
-                        "Proceed with the following number:"
-                    )
-                )
-                .font(YabaTypography.bodyMedium)
-                .foregroundColor(CaptainColors.textSecondary)
-
-                Text(GeoMath.normalizeIraqiPhone(phoneInput) ?? "+964\(sanitizedPhoneDigits)")
-                    .font(YabaTypography.headlineSmall)
-                    .foregroundColor(CaptainColors.amberGold)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.card))
-
-                HStack(spacing: 10) {
-                    Button {
-                        showPhoneConfirmAlert = false
-                    } label: {
-                        Text(language.tr("تعديل", "Edit"))
-                            .font(YabaTypography.labelLargeBold)
-                            .foregroundColor(CaptainColors.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
+            Color.black.opacity(0.55).ignoresSafeArea()
+            YabaV2Card(
+                cornerRadius: 24,
+                padding: 20,
+                backgroundColor: palette.surface,
+                borderColor: palette.outline
+            ) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text(language.tr("تأكيد رقم الموبايل", "Confirm Mobile Number"))
+                            .font(YabaTypography.titleMediumExtraBold)
+                            .foregroundColor(palette.onSurface)
+                        Spacer()
+                        YabaV2CloseButton {
+                            showPhoneConfirmAlert = false
+                        }
                     }
 
-                    Button {
-                        showPhoneConfirmAlert = false
-                        Task { await performAuthContinue() }
-                    } label: {
-                        Text(language.tr("نعم، متابعة", "Yes, Continue"))
-                            .font(YabaTypography.labelLargeBold)
-                            .foregroundColor(CaptainColors.creamDarkInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.cream))
+                    Text(
+                        language.tr(
+                            "سيتم المتابعة بالرقم التالي:",
+                            "Proceed with the following number:"
+                        )
+                    )
+                    .font(YabaTypography.bodyMedium)
+                    .foregroundColor(palette.onSurfaceVariant)
+
+                    Text(GeoMath.normalizeIraqiPhone(phoneInput) ?? "+964\(sanitizedPhoneDigits)")
+                        .font(YabaTypography.headlineSmall)
+                        .yabaTabularNumerals()
+                        .foregroundColor(palette.primary)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surfaceVariant))
+
+                    HStack(spacing: 10) {
+                        Button {
+                            showPhoneConfirmAlert = false
+                        } label: {
+                            Text(language.tr("تعديل", "Edit"))
+                                .font(YabaTypography.labelLargeBold)
+                                .foregroundColor(palette.onSurface)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
+                        }
+
+                        Button {
+                            showPhoneConfirmAlert = false
+                            Task { await performAuthContinue() }
+                        } label: {
+                            Text(language.tr("نعم، متابعة", "Yes, Continue"))
+                                .font(YabaTypography.labelLargeBold)
+                                .foregroundColor(YabaColors.pureWhite)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.primary))
+                        }
                     }
                 }
             }
-            .padding(20)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(CaptainColors.surface.opacity(0.95)))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(CaptainColors.cardBorder, lineWidth: 1.2))
-            .shadow(color: Color.black.opacity(0.35), radius: 24, y: 12)
             .padding(24)
+            .frame(maxWidth: 420)
         }
     }
 
@@ -793,13 +795,34 @@ struct CaptainAuthView: View {
     }
 
     private func errorBanner(_ message: String) -> some View {
-        Text(message)
-            .font(YabaTypography.bodySmallBold)
-            .foregroundColor(CaptainColors.redSoftInk)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(CaptainColors.redBg))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(CaptainColors.redDanger.opacity(0.55), lineWidth: 1))
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(YabaColors.dangerRed)
+            Text(message)
+                .font(YabaTypography.bodySmallBold)
+                .foregroundColor(palette.isDark ? Color(hex: 0xFCA5A5) : YabaColors.dangerRed)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.isDark ? Color(hex: 0x3B1518) : Color(hex: 0xFEE2E2)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(YabaColors.dangerRed.opacity(0.45), lineWidth: 1))
+    }
+
+    private func triggerOtpShake() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        withAnimation(.default) { otpShakeOffset = -10 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            withAnimation(.default) { otpShakeOffset = 10 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.default) { otpShakeOffset = -6 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { otpShakeOffset = 0 }
+        }
     }
 
     private func changePhoneNumber() {
@@ -1083,15 +1106,18 @@ struct CaptainAuthView: View {
                 let resolvedName = trimmedName.isEmpty ? session.fullName : trimmedName
                 store.prepareNewCaptainOnboarding(fullName: resolvedName)
             }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             await store.activateAuthenticatedSession(session)
         } catch let apiError as ApiError {
             errorMessage = apiError.localizedMessage(for: language)
+            triggerOtpShake()
         } catch {
             errorMessage = language.tr(
                 "تعذر التحقق من الرمز حالياً. تأكد من الاتصال بالإنترنت وحاول مجدداً.",
                 "Could not verify the code right now. Check your connection and try again.",
                 "نەتوانرا کۆدەکە بپشکنرێت. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵبدەرەوە."
             )
+            triggerOtpShake()
         }
     }
 
@@ -1155,6 +1181,7 @@ struct CaptainAuthView: View {
 // MARK: - 3-Slide Android-Parity Welcome Intro Screen (`YabahWelcomeIntroScreen`)
 
 private struct CaptainWelcomeIntroView: View {
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     let onFinish: () -> Void
 
@@ -1190,27 +1217,22 @@ private struct CaptainWelcomeIntroView: View {
         VStack(spacing: 20) {
             HStack(spacing: 10) {
                 YabaBrandWordmark(
-                    lightOnDark: true,
+                    lightOnDark: palette.isDark,
                     isEnglish: language == .english,
                     width: 110,
                     height: 44,
-                    customColor: CaptainColors.brandWordmarkTint
+                    customColor: palette.isDark ? Color(hex: 0xF4F7F5) : YabaColors.baghdadGreen
                 )
                 Spacer()
-                YabaThemeQuickPill(
-                    foreground: CaptainColors.textPrimary,
-                    background: CaptainColors.surfaceElevated,
-                    border: CaptainColors.cardBorder
-                )
+                YabaThemeQuickPill()
                 Button(action: onFinish) {
                     Text(language.tr("تخطي · لدي حساب", "Skip · Sign In"))
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(CaptainColors.textPrimary)
+                        .foregroundColor(palette.onSurface)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .background(Capsule().fill(CaptainColors.surfaceElevated.opacity(0.88)))
-                        .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                        .background(Capsule().fill(palette.surface))
+                        .overlay(Capsule().stroke(palette.outline, lineWidth: 1))
                 }
             }
             .padding(.horizontal, 20)
@@ -1222,24 +1244,24 @@ private struct CaptainWelcomeIntroView: View {
                         Spacer()
                         ZStack {
                             Circle()
-                                .fill(CaptainColors.cream.opacity(0.11))
+                                .fill(palette.accentBg)
                                 .frame(width: 124, height: 124)
                             Circle()
-                                .stroke(CaptainColors.cream.opacity(0.38), lineWidth: 1.5)
+                                .stroke(palette.primary.opacity(0.38), lineWidth: 1.5)
                                 .frame(width: 124, height: 124)
                             Image(systemName: slide.icon)
                                 .font(.system(size: 48, weight: .bold))
-                                .foregroundColor(CaptainColors.cream)
+                                .foregroundColor(palette.primary)
                         }
 
                         Text(language.tr(slide.titleAr, slide.titleEn))
                             .font(YabaTypography.headlineMedium)
-                            .foregroundColor(CaptainColors.textPrimary)
+                            .foregroundColor(palette.onSurface)
                             .multilineTextAlignment(.center)
 
                         Text(language.tr(slide.bodyAr, slide.bodyEn))
                             .font(YabaTypography.bodyLarge)
-                            .foregroundColor(CaptainColors.textSecondary)
+                            .foregroundColor(palette.onSurfaceVariant)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                         Spacer()
@@ -1262,13 +1284,12 @@ private struct CaptainWelcomeIntroView: View {
                         : language.tr("ابدأ التسجيل الآن", "Get Started")
                 )
                 .font(YabaTypography.titleMediumExtraBold)
-                .foregroundColor(CaptainColors.creamDarkInk)
+                .foregroundColor(YabaColors.pureWhite)
                 .frame(maxWidth: .infinity)
                 .frame(height: 54)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(CaptainColors.cream))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(CaptainColors.glassTopHighlight, lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.24), radius: 12, y: 5)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.primary))
             }
+            .buttonStyle(.plain)
             .padding(.horizontal, 20)
             .padding(.bottom, 26)
         }
@@ -1279,6 +1300,7 @@ private struct CaptainWelcomeIntroView: View {
 
 private struct CaptainTermsAndPrivacySheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
 
     var body: some View {
@@ -1287,7 +1309,7 @@ private struct CaptainTermsAndPrivacySheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(language.tr("شروط انضمام الكابتن وسياسة الخصوصية", "Captain Terms & Privacy Policy"))
                         .font(YabaTypography.headlineSmall)
-                        .foregroundColor(CaptainColors.textPrimary)
+                        .foregroundColor(palette.onSurface)
 
                     Text(
                         language.tr(
@@ -1306,18 +1328,17 @@ private struct CaptainTermsAndPrivacySheet: View {
                         )
                     )
                     .font(YabaTypography.bodyMedium)
-                    .foregroundColor(CaptainColors.textSecondary)
+                    .foregroundColor(palette.onSurfaceVariant)
                     .lineSpacing(6)
                 }
                 .padding(20)
             }
-            .background(CaptainColors.bgDeep.ignoresSafeArea())
+            .background(palette.background.ignoresSafeArea())
             .navigationTitle(language.tr("الشروط والخصوصية", "Terms & Privacy"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(language.tr("إغلاق", "Close")) { dismiss() }
-                        .foregroundColor(CaptainColors.cream)
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { dismiss() }
                 }
             }
         }
@@ -1328,6 +1349,7 @@ private struct CaptainTermsAndPrivacySheet: View {
 // MARK: - Isolated Resend Countdown Bar (Never Rebuilds OTP Input / FocusState)
 
 private struct CaptainOtpResendBar: View {
+    @Environment(\.yabaPalette) private var palette
     @Environment(\.yabaLanguage) private var language
     let resendAvailableAt: Date
     let isLoading: Bool
@@ -1336,24 +1358,38 @@ private struct CaptainOtpResendBar: View {
     @State private var remainingSeconds: Int = 0
 
     var body: some View {
+        let countdownText = String(format: "00:%02d", remainingSeconds)
         Group {
             if remainingSeconds > 0 {
-                Text(
-                    language.tr(
-                        "إعادة الإرسال بعد \(remainingSeconds) ثانية",
-                        "Resend in \(remainingSeconds)s",
-                        "دووبارە ناردنەوە پاش \(remainingSeconds) چرکە"
-                    )
-                )
-                .font(YabaTypography.labelMedium)
-                .foregroundColor(CaptainColors.textMuted)
-                .yabaTabularNumerals()
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    Text(language.tr("إعادة الإرسال بعد", "Resend in", "دووبارە ناردنەوە پاش"))
+                    Text(countdownText)
+                        .yabaTabularNumerals()
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .font(YabaTypography.labelLargeBold)
+                .foregroundColor(palette.onSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.surfaceVariant))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.outline, lineWidth: 1))
             } else {
                 Button(action: onResend) {
-                    Text(language.tr("إعادة إرسال الرمز", "Resend code", "دووبارە ناردنی کۆد"))
-                        .font(YabaTypography.labelMediumBold)
-                        .foregroundColor(CaptainColors.greenBright)
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(language.tr("إعادة إرسال الرمز", "Resend code", "دووبارە ناردنی کۆد"))
+                    }
+                    .font(YabaTypography.labelLargeBold)
+                    .foregroundColor(palette.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.accentBg))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.primary.opacity(0.45), lineWidth: 1))
                 }
+                .buttonStyle(.plain)
                 .disabled(isLoading)
             }
         }

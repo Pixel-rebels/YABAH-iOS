@@ -217,10 +217,11 @@ struct ActiveTripPanelView: View {
                             systemImage: "arrow.uturn.left.circle"
                         )
                         .font(YabaTypography.labelLargeBold)
-                        .foregroundColor(YabaColors.historicGold)
+                        .foregroundColor(palette.warnFg)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(YabaColors.sandBeigeLight))
+                        .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(palette.warnBg))
+                        .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(palette.warnBorder, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -1264,22 +1265,22 @@ struct ActiveTripPanelView: View {
                 }
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(YabaColors.sandBeigeLight))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(YabaColors.historicGold, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 14).fill(palette.warnBg))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.warnBorder, lineWidth: 1))
         }
 
-        // Baghdad Green Success Hero Header (`TripRatingSheet.kt` / `RatingSummaryStepCard`)
+        // V2 Emerald Success Hero Header (`TripRatingSheet.kt`)
         VStack(spacing: 8) {
             Circle()
-                .fill(YabaColors.sandBeige)
+                .fill(YabaColors.pureWhite.opacity(0.20))
                 .frame(width: 50, height: 50)
                 .overlay(
                     Image(systemName: "checkmark")
                         .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(YabaColors.baghdadGreenDeep)
+                        .foregroundColor(YabaColors.pureWhite)
                 )
 
-            Text(language.tr("وصلت بالسلامة مع يابة!", "Arrived safely with YABA!"))
+            Text(language.tr("وصلت بالسلامة مع يابة!", "Arrived safely with YABA!", "بە سەلامەتی گەیشتیت لەگەڵ یابە!"))
                 .font(YabaTypography.titleMediumExtraBold)
                 .foregroundColor(YabaColors.pureWhite)
                 .multilineTextAlignment(.center)
@@ -1287,18 +1288,18 @@ struct ActiveTripPanelView: View {
             Text(trip.fareIqd > 0 ? language.currency(trip.fareIqd) : "—")
                 .font(YabaTypography.headlineMediumExtraBold)
                 .yabaTabularNumerals()
-                .foregroundColor(YabaColors.sandBeigeLight)
+                .foregroundColor(YabaColors.pureWhite)
 
             Text(
                 trip.paymentMethod.lowercased() == "wallet"
-                    ? language.tr("محفظة يابة", "YABA Wallet")
-                    : language.tr("الدفع نقداً", "Cash payment")
+                    ? language.tr("محفظة يابة", "YABA Wallet", "جزدان یابە")
+                    : language.tr("الدفع نقداً", "Cash payment", "پارەدان بە کاش")
             )
             .font(YabaTypography.labelSmallExtraBold)
-            .foregroundColor(YabaColors.sandBeigeLight)
+            .foregroundColor(YabaColors.pureWhite)
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(Capsule().fill(YabaColors.pureWhite.opacity(0.14)))
+            .background(Capsule().fill(YabaColors.pureWhite.opacity(0.16)))
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
@@ -1350,11 +1351,11 @@ struct ActiveTripPanelView: View {
                          : language.tr("إضافة للموثوقين", "Add to Trusted Captains"))
                 }
                 .font(YabaTypography.titleSmallExtraBold)
-                .foregroundColor(trustedCaptainAdded ? YabaColors.pureWhite : YabaColors.baghdadGreenDeep)
+                .foregroundColor(trustedCaptainAdded ? YabaColors.pureWhite : palette.accentText)
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
-                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(trustedCaptainAdded ? YabaColors.baghdadGreen : YabaColors.sandBeigeSoft))
-                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(YabaColors.baghdadGreen.opacity(0.35), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).fill(trustedCaptainAdded ? YabaColors.baghdadGreen : palette.accentBg))
+                .overlay(RoundedRectangle(cornerRadius: YabaMetrics.Radius.input).stroke(palette.outline, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(trustedCaptainAdded || isAddingTrustedCaptain)
@@ -2228,6 +2229,8 @@ private struct SearchingTimerCardView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(Capsule().fill(palette.accentBg))
+                        .overlay(Capsule().stroke(palette.accentBorder.opacity(0.35), lineWidth: 1))
+                        .environment(\.layoutDirection, .leftToRight)
                 }
 
                 SearchingGradualProgressLine(startedAt: searchStartedAt)
