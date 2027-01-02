@@ -5864,12 +5864,12 @@ private struct PassengerDraggableSheetContainer<Content: View>: View {
                 .padding(.horizontal, YabaMetrics.Spacing.sheetHorizontal)
         }
         .background(
-            RoundedCorner(cornerRadius: 28, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(palette.surface)
                 .ignoresSafeArea(edges: .bottom)
         )
         .overlay(
-            RoundedCorner(cornerRadius: 28, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .stroke(palette.outline, lineWidth: 1)
                 .ignoresSafeArea(edges: .bottom)
         )
