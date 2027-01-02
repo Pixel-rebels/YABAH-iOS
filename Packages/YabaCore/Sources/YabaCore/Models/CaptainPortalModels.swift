@@ -822,7 +822,7 @@ public struct RadarRequestItem: Codable, Sendable, Equatable, Identifiable {
         expiresAtIso: String? = nil,
         tripMode: TripBookingMode = .oneWay,
         stopAreas: [String] = [],
-        passengerDisplayName: String = "راكب يابه",
+        passengerDisplayName: String = "راكب يابة",
         pickupGateLabel: String? = nil,
         pickupLandmarkNote: String? = nil,
         familyRide: Bool = false,

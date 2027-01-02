@@ -83,7 +83,7 @@ public enum YabaMedalsAssetCatalog {
         case "medal_cap_rafeeq_alsahara":
             return Signature(primaryHex: "#38C7D6", secondaryHex: "#FDE68A", sfSymbol: "moon.fill", chimeHz: [392.0, 493.88, 783.99])
         default:
-            return Signature(primaryHex: "#0E5F47", secondaryHex: "#E7D7B1", sfSymbol: "rosette", chimeHz: [523.25, 659.25, 783.99])
+            return Signature(primaryHex: "#0E5F47", secondaryHex: "#F5D061", sfSymbol: "rosette", chimeHz: [523.25, 659.25, 783.99])
         }
     }
 

@@ -57,8 +57,8 @@ public enum YabaColors {
     public static let maintGreenTop = Color(hex: 0x1B6C59)
     public static let maintGreenDeep = Color(hex: 0x072B23)
     public static let maintGold = Color(hex: 0xB88A4B)
-    public static let maintSand = Color(hex: 0xE7D7B1)
-    public static let maintCream = Color(hex: 0xFAF8F4)
+    public static let maintSand = Color(hex: 0xF5D061)
+    public static let maintCream = Color(hex: 0xF6F8F7)
     public static let smartUpdateEmerald = Color(hex: 0x0D3329)
     public static let smartUpdateDeepBg = Color(hex: 0x061E18)
     public static let smartUpdateForest = Color(hex: 0x1B4332)
@@ -92,7 +92,7 @@ public enum YabaColors {
     public static let pinHaloIvory = Color(hex: 0xFFFDF8)
     public static let dropoffPinGold = Color(hex: 0xB88A4B)
     public static let dropoffPinInner = Color(hex: 0x141918)
-    public static let dropoffStemDark = Color(hex: 0xE7D7B1)
+    public static let dropoffStemDark = Color(hex: 0xF5D061)
     public static let userLocationBlue = Color(hex: 0x1D74F5)
 
     // MARK: - Backward-Compatible Semantic Aliases

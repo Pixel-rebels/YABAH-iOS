@@ -270,13 +270,13 @@ public struct MapboxMapView: UIViewRepresentable {
         // Guard against Mapbox v11 fatal assertion when accessToken is empty/slow to fetch.
         guard Self.ensureMapboxTokenConfigured() else {
             let fallback = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-            fallback.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
+            fallback.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xF6F8F7)
             return fallback
         }
 
         let initialFrame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let container = SafeMapContainerView(frame: initialFrame)
-        container.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xFAF8F4)
+        container.backgroundColor = UIColor(hex: isDark ? 0x141E1C : 0xF6F8F7)
 
         let safeZoom = Self.validatedZoom(cameraZoom)
         let safeTarget = Self.validatedCoordinate(cameraTarget) ?? GeoMath.baghdadCenter.coordinate
@@ -792,7 +792,7 @@ public struct MapboxMapView: UIViewRepresentable {
             case "TRAFFIC_JAM":
                 return UIColor(hex: isDark ? 0xEF4444 : 0xDC2626)
             default:
-                return UIColor(hex: isDark ? 0xE7D7B1 : 0x0F4D3F)
+                return UIColor(hex: isDark ? 0xF5D061 : 0x0F4D3F)
             }
         }
 
@@ -1367,7 +1367,7 @@ private enum YabaMapMarkerImages {
         let size = CGSize(width: 34, height: 34)
         return UIGraphicsImageRenderer(size: size).image { ctx in
             let cg = ctx.cgContext
-            cg.setFillColor(UIColor(hex: 0xE7D7B1).cgColor)
+            cg.setFillColor(UIColor(hex: 0xF5D061).cgColor)
             cg.fillEllipse(in: CGRect(x: 1, y: 1, width: 32, height: 32))
             cg.setFillColor(UIColor(hex: 0x0F4D3F).cgColor)
             cg.fillEllipse(in: CGRect(x: 4, y: 4, width: 26, height: 26))

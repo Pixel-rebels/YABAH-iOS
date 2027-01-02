@@ -189,19 +189,9 @@ struct CaptainHomeView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(CaptainColors.textPrimary)
                         .frame(width: 46, height: 46)
-                        .background(
-                            ZStack {
-                                Circle().fill(.ultraThinMaterial)
-                                Circle().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
-                            }
-                        )
-                        .overlay(
-                            Circle().stroke(
-                                LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 1.1
-                            )
-                        )
-                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
+                        .background(Circle().fill(CaptainColors.surface))
+                        .overlay(Circle().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 10, y: 4)
 
                     if store.unreadNotificationCount > 0 {
                         Circle()
@@ -239,21 +229,16 @@ struct CaptainHomeView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
                 .background(
-                    ZStack {
-                        if !store.isOnline {
-                            Capsule().fill(.ultraThinMaterial)
-                        }
-                        Capsule()
-                            .fill(store.isOnline ? CaptainColors.greenOnline : CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
-                    }
+                    Capsule()
+                        .fill(store.isOnline ? CaptainColors.greenOnline : CaptainColors.surface)
                 )
                 .overlay(
                     Capsule()
                         .stroke(
                             store.isOnline
-                                ? Color.white.opacity(0.32)
+                                ? Color.white.opacity(0.28)
                                 : CaptainColors.cardBorder,
-                            lineWidth: 1.1
+                            lineWidth: 1
                         )
                 )
                 .shadow(
@@ -277,19 +262,9 @@ struct CaptainHomeView: View {
                         .yabaTabularNumerals()
                         .padding(.horizontal, 14)
                         .frame(height: 46)
-                        .background(
-                            ZStack {
-                                Capsule().fill(.ultraThinMaterial)
-                                Capsule().fill(CaptainColors.surface.opacity(colorScheme == .dark ? 0.88 : 0.92))
-                            }
-                        )
-                        .overlay(
-                            Capsule().stroke(
-                                LinearGradient(colors: [CaptainColors.glassTopHighlight, CaptainColors.cardBorder], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 1.1
-                            )
-                        )
-                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
+                        .background(Capsule().fill(CaptainColors.surface))
+                        .overlay(Capsule().stroke(CaptainColors.cardBorder, lineWidth: 1))
+                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.08), radius: 10, y: 4)
                 }
             }
         }

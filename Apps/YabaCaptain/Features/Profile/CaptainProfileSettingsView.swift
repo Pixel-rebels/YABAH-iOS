@@ -819,8 +819,8 @@ struct CaptainProfileSettingsView: View {
             .navigationTitle(language.tr("تفاصيل مستويات يابة", "YABA Captain Tiers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(language.tr("إغلاق", "Close")) { showTierDetails = false }
+                ToolbarItem(placement: .confirmationAction) {
+                    YabaV2CloseButton { showTierDetails = false }
                 }
             }
         }

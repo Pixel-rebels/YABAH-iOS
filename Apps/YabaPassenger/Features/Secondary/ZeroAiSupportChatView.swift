@@ -78,8 +78,8 @@ struct ZeroAiSupportChatView: View {
                                             sender: mine
                                                 ? language.tr("أنت", "You")
                                                 : (msg.isAutoReply
-                                                    ? language.tr("رد تلقائي من يابه", "YABA Auto-Reply")
-                                                    : language.tr("دعم يابه", "YABA Support")),
+                                                    ? language.tr("رد تلقائي من يابة", "YABA Auto-Reply")
+                                                    : language.tr("دعم يابة", "YABA Support")),
                                             text: msg.body,
                                             timestamp: YabaDateParser.formatLocalDateTime(msg.createdAt),
                                             isMine: mine,

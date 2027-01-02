@@ -183,7 +183,7 @@ public extension ApiClient {
             case "rejected":
                 return AvatarUploadOutcome(
                     ok: false,
-                    messageAr: r.message_ar ?? "تم رفض الصورة لاحتوائها على محتوى غير لائق (+18) مخالف لسياسة يابه.",
+                    messageAr: r.message_ar ?? "تم رفض الصورة لاحتوائها على محتوى غير لائق (+18) مخالف لسياسة يابة.",
                     rejectionCode: r.rejection_code ?? "REJECTED"
                 )
             case "failed", "expired":

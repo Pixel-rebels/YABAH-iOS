@@ -634,8 +634,8 @@ struct CaptainSupportView: View {
                                                     Text(mine
                                                         ? language.tr("أنت", "You")
                                                         : (msg.isAutoReply
-                                                            ? language.tr("رد تلقائي من يابه", "YABA Auto-Reply")
-                                                            : language.tr("دعم يابه", "YABA Support")))
+                                                            ? language.tr("رد تلقائي من يابة", "YABA Auto-Reply")
+                                                            : language.tr("دعم يابة", "YABA Support")))
                                                         .font(YabaTypography.labelSmallBold)
                                                         .foregroundColor(CaptainColors.cream)
                                                 }

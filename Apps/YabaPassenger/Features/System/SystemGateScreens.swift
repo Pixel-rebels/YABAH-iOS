@@ -570,7 +570,7 @@ struct YabaMaintenanceBlockingView: View {
                     .background(Capsule().fill(YabaColors.pureWhite.opacity(0.10)))
                     .overlay(Capsule().stroke(YabaColors.maintGold.opacity(0.65), lineWidth: 1))
 
-                    // Solid `MaintCream` (`#FAF8F4` 97%) 22pt card with `1.5pt MaintGold` border
+                    // Solid `MaintCream` (`#F6F8F7` 97%) 22pt card with `1.5pt MaintGold` border
                     VStack(spacing: 16) {
                         Circle()
                             .fill(YabaColors.sandBeigeLight)

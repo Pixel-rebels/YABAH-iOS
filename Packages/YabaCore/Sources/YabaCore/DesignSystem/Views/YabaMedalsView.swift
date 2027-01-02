@@ -104,7 +104,7 @@ public struct YabaMedalsView: View {
                 .padding(.bottom, 28)
             }
             .background(palette.background.ignoresSafeArea())
-            .navigationTitle(language.tr("ميداليات وأوسمة يابه", "YABA Medals"))
+            .navigationTitle(language.tr("ميداليات وأوسمة يابة", "YABA Medals"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -172,7 +172,7 @@ public struct YabaMedalsView: View {
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(language.tr("سجل إنجازاتك في يابه", "Your YABA Achievements"))
+                    Text(language.tr("سجل إنجازاتك في يابة", "Your YABA Achievements"))
                         .font(YabaTypography.titleMediumExtraBold)
                         .foregroundColor(palette.onSurface)
                     Text(
@@ -357,7 +357,7 @@ public struct YabaMedalsView: View {
 
                         ShareLink(
                             item: language.tr(
-                                "انضم إلى تطبيق يابه واستخدم كود الدعوة الخاص بي: \(dash.referralCode)",
+                                "انضم إلى تطبيق يابة واستخدم كود الدعوة الخاص بي: \(dash.referralCode)",
                                 "Join YABA Taxi using my referral code: \(dash.referralCode)"
                             )
                         ) {
@@ -658,7 +658,7 @@ private struct YabaMedalEmblemView: View {
     var body: some View {
         let sig = YabaMedalsAssetCatalog.signature(for: assetSlug)
         let primary = YabaMedalsAssetCatalog.color(fromHex: primaryGlowHex, fallback: Color(hex: 0x0E5F47))
-        let secondary = YabaMedalsAssetCatalog.color(fromHex: secondaryGlowHex, fallback: Color(hex: 0xE7D7B1))
+        let secondary = YabaMedalsAssetCatalog.color(fromHex: secondaryGlowHex, fallback: Color(hex: 0xF5D061))
         let frameAccent: Color = {
             switch tier {
             case 1: return Color(hex: 0xC27B3B) // Bronze
